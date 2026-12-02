@@ -1606,14 +1606,31 @@ test('bottom inset lands on non-tab page content; tab pages stay lean behind the
   }
 })
 
-test('record dashboard uses three equal tracks with middle-column hairlines', () => {
+test('record dashboards center short separators within three- and two-column value rows', () => {
   const rules = parseWxssRules(readRepo('pages/period/period.wxss'))
   const stats = findDecls(rules, '.cycle-stats')
   assert.equal(stats.display, 'grid')
   assert.equal(stats['grid-template-columns'].replaceAll(' ', ''), 'repeat(3,minmax(0,1fr))')
+  const memory = findDecls(rules, '.memory-stats')
+  assert.equal(memory['grid-template-columns'].replaceAll(' ', ''), 'repeat(2,minmax(0,1fr))')
+
+  const value = findDecls(rules, '.cycle-value')
+  assert.equal(value.position, 'relative')
+  assert.equal(value.height, '52.8rpx')
+  assert.equal(value['align-items'], 'baseline')
+  const separator = findDecls(rules, '.cycle-item + .cycle-item .cycle-value::before')
+  assert.equal(separator.content, "''")
+  assert.equal(separator.position, 'absolute')
+  assert.equal(separator.left, '0')
+  assert.equal(separator.top, '50%')
+  assert.equal(separator.width, '1px')
+  assert.equal(separator.height, '48rpx')
+  assert.equal(separator.transform, 'translateY(-50%)')
+  assert.equal(separator.background, 'rgba(255,255,255,0.07)')
+
   const middle = findDecls(rules, '.cycle-item:nth-child(2)')
-  assert.equal(middle['border-left'], '1px solid rgba(255,255,255,0.07)')
-  assert.equal(middle['border-right'], '1px solid rgba(255,255,255,0.07)')
+  assert.equal(middle['border-left'], undefined)
+  assert.equal(middle['border-right'], undefined)
   assert.equal(middle['box-sizing'], 'border-box')
   assert.equal(middle.padding, '0 16rpx')
 })

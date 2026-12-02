@@ -43,23 +43,30 @@
 .cycle-item:nth-child(2) {
   box-sizing: border-box;
   padding: 0 16rpx;
-  border-left: 1px solid rgba(255,255,255,0.07);
-  border-right: 1px solid rgba(255,255,255,0.07);
 }
 .memory-stats {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.memory-stats .cycle-item:nth-child(2) {
-  border-right: 0;
-}
 /* 三列统一标签在上、数字在下；加载与加载后共用固定高度，单位与数字基线对齐。 */
 .cycle-value {
   box-sizing: border-box;
+  position: relative;
   height: 52.8rpx;
   margin-top: var(--space-xs);
   display: flex;
   align-items: baseline;
   justify-content: center;
+}
+/* 只为后续列绘制数值区内的短分隔，三列两条、两列一条，不碰外侧。 */
+.cycle-item + .cycle-item .cycle-value::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 48rpx;
+  transform: translateY(-50%);
+  background: rgba(255,255,255,0.07);
 }
 .cycle-num {
   line-height: 52.8rpx;
@@ -69,7 +76,7 @@
   font-variant-numeric: tabular-nums;
 }
 .cycle-unit {
-  margin-left: 4rpx;
+  margin-left: 6rpx;
   font-size: 24rpx;
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-title);
@@ -193,19 +200,18 @@
   justify-content: center;
   line-height: 1;
   padding: 4rpx 12rpx;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   box-sizing: border-box;
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   color: var(--text-secondary);
-  background: var(--glass-bg);
-  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(255,255,255,0.07);
+  border: 0;
 }
-/* 经量标签 = 分段选中态的弱态玫瑰角色；症状标签保持上面的中性样式（issue #225） */
+/* 只读分类标签：经量用淡玫瑰平涂，症状保持中性；不沿用可点芯片的胶囊描边。 */
 .item-tag.flow {
   color: var(--aurora-pink);
-  background: rgba(232,144,158,0.08);
-  border-color: rgba(232,144,158,0.45);
+  background: rgba(232,144,158,0.12);
 }
 .item-right {
   display: flex;

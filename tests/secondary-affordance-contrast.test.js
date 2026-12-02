@@ -218,6 +218,24 @@ test('every clickable arrow and secondary entry meets the secondary-text contras
   assert.deepEqual(failures, [])
 })
 
+test('bind incomplete room-code action keeps neutral text at 4.5:1 on canvas and aurora-peak glass', () => {
+  const caseItem = {
+    file: 'pages/bind/bind.wxss',
+    selector: '.btn-premium.join-code-inert',
+    surfaces: [['app.wxss', '.premium-card']]
+  }
+  assert.equal(declarationsFor(caseItem.file, caseItem.selector).color, 'var(--text-secondary)')
+  const failures = []
+  for (const [index, ground] of GROUNDS.entries()) {
+    const { fg, bg } = effectivePair(caseItem, ground)
+    const ratio = contrastRatio(fg, bg)
+    if (ratio < MIN_SECONDARY_RATIO) {
+      failures.push(`${index === 0 ? 'canvas' : 'aurora peak'}: ${fg} on ${bg} = ${ratio.toFixed(2)}:1`)
+    }
+  }
+  assert.deepEqual(failures, [])
+})
+
 test('input placeholder color is a registered token no weaker than secondary text', () => {
   const design = readFile('DESIGN.md')
   assert.match(design, /--text-placeholder/)
