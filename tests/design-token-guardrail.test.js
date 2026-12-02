@@ -879,6 +879,7 @@ const INDEX_GOLD_ALLOWLIST = new Set([
   '.calendar-days.calendar-emphasis-predict-b .predict-mark::after',
   '.predict-date',
   '.prediction-hero',
+  '.prediction-hero-rail',
   '.detail-meaning.predict',
   '.detail-meaning.holiday',
   '.detail-meaning.predict .detail-meaning-title',
