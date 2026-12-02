@@ -190,6 +190,7 @@
 
   <view wx:elif="{{infoSheetMode == 'prediction'}}" class="prediction-explanation">
     <view class="prediction-hero">
+      <view class="prediction-hero-rail" aria-hidden="true"></view>
       <text class="text-pair-title prediction-summary">{{predictionExplanation.summary}}</text>
     </view>
     <text
