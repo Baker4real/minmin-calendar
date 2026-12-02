@@ -1462,12 +1462,22 @@ button.home-share-invite {
   overflow-wrap: normal;
 }
 .prediction-hero {
+  position: relative;
   box-sizing: border-box;
   padding: 20rpx 24rpx;
   border-radius: var(--radius-md);
   background: var(--glass-bg);
   border: 1px solid rgba(212,165,116,0.28);
-  border-left: 4rpx solid var(--aurora-gold);
+}
+.prediction-hero-rail {
+  position: absolute;
+  top: 20rpx;
+  bottom: 20rpx;
+  left: 12rpx;
+  width: 4rpx;
+  border-radius: var(--radius-full);
+  background: var(--aurora-gold);
+  pointer-events: none;
 }
 .prediction-summary {
   min-width: 0;
@@ -1536,7 +1546,7 @@ button.home-share-invite {
   overflow-wrap: normal;
 }
 .recap-highlight-memory .recap-date-badge {
-  color: var(--memory-gold);
+  color: var(--color-memory);
 }
 .recap-highlight {
   flex: 1;
