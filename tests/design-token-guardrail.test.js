@@ -700,6 +700,8 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     // issue #162：图例样本格铺日历网格同一层玻璃
     ['pages/index/index.wxss', '.legend-sample.day-cell'],
     ['pages/bind/bind.wxss', '.code-input'],
+    // #293：仅 Bind 未满六位加入按钮的 5% 白平涂叠玻璃回退；不改变其他 disabled 主按钮。
+    ['pages/bind/bind.wxss', '.btn-premium.join-code-inert'],
     ['pages/bind/bind.wxss', '.error-msg'],
     // #233：画布上变体只有这一处；共享文件及 @import 调用页都按展开结果核对。
     ['pages/shared/segmented-control.wxss', '.segment-control'],

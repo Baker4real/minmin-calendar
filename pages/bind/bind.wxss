@@ -136,6 +136,22 @@
   line-height: 88rpx;
 }
 
+/* #293：未满六位且非加载中的加入入口保持禁用语义，但退为不透明的中性轻玻璃；
+   玻璃回退保证双表面文字对比度，静止与按下都不缩放、不变色、不发光。 */
+.btn-premium.join-code-inert {
+  background: linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: var(--text-secondary);
+  opacity: 1;
+  transform: none;
+  transition: none;
+  box-shadow: none;
+}
+.btn-premium.join-code-inert::before {
+  opacity: 0;
+  box-shadow: none;
+}
+
 /* Bound Status — 成功态用主色玫瑰，不引入色板外绿色 */
 .bound-status {
   font-size: var(--font-size-body-lg);

@@ -203,6 +203,42 @@ test('bind buttons ride the app-level rose primary and warning-red danger famili
   assert.match(unbindInline['margin-top'], /^\d+rpx$/)
 })
 
+test('incomplete join action uses opaque quiet glass with no glow or pressed visual change', () => {
+  const css = readPageFile('pages/bind/bind.wxss')
+  const inert = findRule(css, '.btn-premium.join-code-inert')
+  assert.equal(
+    inert.background,
+    'linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback)'
+  )
+  assert.equal(inert.border, '1px solid rgba(255,255,255,0.12)')
+  assert.equal(inert.color, 'var(--text-secondary)')
+  assert.equal(inert.opacity, '1')
+  assert.equal(inert.transform, 'none')
+  assert.equal(inert.transition, 'none')
+  assert.equal(inert['box-shadow'], 'none')
+
+  const glow = findRule(css, '.btn-premium.join-code-inert::before')
+  assert.equal(glow.opacity, '0')
+  assert.equal(glow['box-shadow'], 'none')
+  assert.equal(
+    parseWxssRules(css).some(rule => rule.selectors.includes('.btn-premium.join-code-inert:active')),
+    false,
+    'the inert state needs no clickable hover-class or pressed-only visual rule'
+  )
+
+  const appCss = readPageFile('app.wxss')
+  const disabledPressed = findRule(appCss, '.btn-premium:active.disabled')
+  assert.equal(disabledPressed.transform, 'none')
+  for (const property of ['background', 'color', 'border', 'opacity', 'box-shadow']) {
+    assert.equal(disabledPressed[property], undefined, `${property} stays at the quiet static value on press`)
+  }
+  assert.equal(
+    findRule(appCss, '.btn-premium.disabled').opacity,
+    '0.55',
+    'the global disabled family remains unchanged for save and date-panel actions'
+  )
+})
+
 // 按压底色把 :active 与 hover-class 并进同一条规则。查找任一选择器都要读到同一组声明。
 test('findRule treats an :active selector and its hover-class as one rule', () => {
   const css = [
@@ -328,6 +364,67 @@ test('join room-code input switches between 2rpx placeholder and 12rpx uppercase
   await app.dispatch(page, 'onCodeInput', { detail: { value: '' } })
   assert.equal(classes().includes('code-input-empty'), true)
   assert.equal(classes().includes('code-input-filled'), false)
+})
+
+test('join room-code action is inert at zero and five characters and submits the rose action at six', async (t) => {
+  const app = bindPlatform(t)
+  const page = app.launch('/pages/bind/bind')
+  await app.settle()
+  await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+
+  const assertInert = expectedLength => {
+    const action = visibleJoinAction(page.data)
+    const classes = renderWxmlClasses(action.attrs.class, page.data)
+    assert.equal(page.data.joinCode.length, expectedLength)
+    assert.ok(classes.includes('disabled'))
+    assert.ok(classes.includes('join-code-inert'))
+    assert.equal(action.attrs['aria-role'], 'button')
+    assert.equal(action.attrs['aria-disabled'], 'true')
+    assert.equal(action.attrs.bindtap, undefined, 'an incomplete code exposes no submit handler')
+    assert.equal(action.attrs['hover-class'], undefined, 'an incomplete code exposes no press class')
+  }
+
+  assertInert(0)
+  await app.dispatch(page, 'onCodeInput', { detail: { value: 'ABC12' } })
+  assertInert(5)
+  assert.equal(app.cloud.calls.some(call => call.name === 'joinRoom'), false)
+
+  await app.dispatch(page, 'onCodeInput', { detail: { value: 'abc123' } })
+  const action = visibleJoinAction(page.data)
+  const classes = renderWxmlClasses(action.attrs.class, page.data)
+  assert.equal(page.data.joinCode, 'ABC123')
+  assert.equal(classes.includes('join-code-inert'), false)
+  assert.equal(classes.includes('disabled'), false)
+  assert.equal(classes.includes('loading'), false)
+  assert.equal(action.attrs.bindtap, 'joinRoom')
+  assert.equal(action.attrs['aria-label'], '加入房间')
+  assert.equal(renderWxmlAttribute(action.attrs['aria-disabled'], page.data), 'false')
+  await app.dispatch(page, action.attrs.bindtap)
+  const join = app.cloud.calls.find(call => call.name === 'joinRoom')
+  assert.equal(join.data.roomCode, 'ABC123')
+})
+
+test('join loading keeps its original loading branch without the incomplete-code inert class', async (t) => {
+  const app = bindPlatform(t)
+  const page = app.launch('/pages/bind/bind?roomCode=ROOM05')
+  await app.settle()
+  const pending = app.cloud.when('joinRoom').defer()
+  const joining = app.dispatch(page, 'joinRoom')
+  await app.settle()
+
+  assert.equal(page.data.loading, true)
+  const action = visibleJoinAction(page.data)
+  const classes = renderWxmlClasses(action.attrs.class, page.data)
+  assert.ok(classes.includes('loading'))
+  assert.equal(classes.includes('join-code-inert'), false)
+  assert.equal(classes.includes('disabled'), false)
+  assert.equal(action.attrs['aria-disabled'], 'true')
+  assert.equal(action.attrs.bindtap, undefined)
+
+  pending.resolve({ code: 0, roomCode: 'ROOM05' })
+  await joining
+  await app.settle()
+  assert.equal(page.data.loading, false)
 })
 
 // issue #138：加入房间时六位码完整可见、在框内居中，输入框与上方说明、下方主按钮同宽。
@@ -1210,6 +1307,22 @@ function boundCardActions(data) {
     })
   }
   return actions
+}
+
+function visibleJoinAction(data) {
+  const wxml = readPageFile('pages/bind/bind.wxml')
+  const joinPanel = sliceBetween(wxml, 'data-flow="join"', 'wx:if="{{needUnbind}}"')
+  const actions = wxmlOpeningTags(joinPanel).filter(tag => tag.classes.includes('btn-premium'))
+  assert.equal(actions.length, 3, 'incomplete, loading and ready actions remain one conditional chain')
+  let chainShown = false
+  for (const action of actions) {
+    const condition = action.attrs['wx:if'] || action.attrs['wx:elif']
+    assert.ok(condition, 'every join action belongs to the conditional chain')
+    const shown = !chainShown && Boolean(evaluateWxmlExpression(condition.slice(2, -2), data))
+    chainShown = chainShown || shown
+    if (shown) return action
+  }
+  assert.fail('expected one visible join action')
 }
 
 // issue #167：bind.wxml 里类名以 firstClass 开头（并且属性满足 where）的第一个开始标签，按页面数据渲染出的类名
