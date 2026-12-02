@@ -449,7 +449,7 @@ button.share-invite::after {
 /* 首页与记录页共用同一份骨架脉冲；几何和挂载节点仍由各页保留。 */
 @keyframes skeletonPulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+  50% { opacity: 0.65; }
 }
 
 /* ===== List/Menu Item Press ===== */

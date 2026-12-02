@@ -431,8 +431,6 @@
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-body);
   background: linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback);
-  border-style: dashed;
-  border-color: rgba(255,255,255,0.14);
   border-radius: var(--radius-card);
 }
 

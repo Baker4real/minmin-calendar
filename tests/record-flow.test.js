@@ -135,30 +135,36 @@ test('period list failure retry is a recognizable operation, distinct from the q
   assert.match(periodWxml, /class="btn-premium button-primary retry-btn" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">重试</)
 
   // 真空态仍是安静说明：不带重试按钮，也不可点；失败期间不显示断言式空态句（!loadFailed）
-  const emptyBlock = /wx:elif="\{\{periodCount === 0 && !loading && !loadFailed\}\}" class="empty-state record-empty">([\s\S]*?)<\/view>/.exec(periodWxml)
+  const emptyBlock = /wx:elif="\{\{hasLoaded && periodCount === 0 && !loading && !loadFailed\}\}" class="empty-state record-empty">\s*<view class="record-empty-heart" aria-hidden="true"><\/view>([\s\S]*?)<\/view>/.exec(periodWxml)
   assert.ok(emptyBlock, 'expected the genuine empty state block')
   assert.match(emptyBlock[1], /经期开始那天点「\{\{periodQuickLabel\}\}」；\{\{predictionThresholdText\}\}/)
   assert.doesNotMatch(emptyBlock[1], /点上面按钮新增/)
   assert.doesNotMatch(emptyBlock[1], /retry-btn|bindtap/)
 
-  // 三类空态共用一份结构；record-empty、empty-guide、day-detail-empty 只保留各自渲染值。
+  // 三类空态共用 1px 实线弱白边；修饰类只保留各自布局与既有玻璃底。
   const sharedEmpty = readPageFile('pages/shared/empty-state.wxss')
   const sharedRules = parseWxssRules(sharedEmpty)
   const base = sharedRules.find(rule => rule.selectors.includes('.empty-state'))
   assert.ok(base, 'expected the shared empty-state structure')
-  assert.deepEqual(base.decls, { display: 'block', 'border-width': '1px' })
+  assert.deepEqual(base.decls, {
+    display: 'block',
+    'border-width': '1px',
+    'border-style': 'solid',
+    'border-color': 'rgba(255,255,255,0.08)'
+  })
   for (const [file, modifier] of [
     ['pages/period/period.wxss', '.record-empty'],
     ['pages/index/index.wxss', '.empty-guide'],
     ['pages/index/index.wxss', '.day-detail-empty']
   ]) {
     const rules = parseWxssRules(readPageFile(file))
-    assert.ok(rules.some(rule => rule.selectors.includes(modifier)), `${modifier} keeps its values in ${file}`)
+    const rule = rules.find(candidate => candidate.selectors.includes(modifier))
+    assert.ok(rule, `${modifier} keeps its values in ${file}`)
+    assert.equal(rule.decls['border-style'], undefined, `${modifier} inherits the shared solid border`)
+    assert.equal(rule.decls['border-color'], undefined, `${modifier} inherits the shared quiet white border`)
   }
   const recordEmpty = parseWxssRules(periodWxss).find(rule => rule.selectors.includes('.record-empty'))
   assert.ok(recordEmpty, 'both record segments share the quiet empty-card treatment')
-  assert.equal(recordEmpty.decls['border-style'], 'dashed')
-  assert.equal(recordEmpty.decls['border-color'], 'rgba(255,255,255,0.14)')
   assert.match(readRawPageFile('pages/period/period.wxss'), /@import '\.\.\/shared\/empty-state\.wxss';/)
   assert.match(readRawPageFile('pages/index/index.wxss'), /@import '\.\.\/shared\/empty-state\.wxss';/)
   assert.match(readPageFile('pages/index/index.wxml'), /class="empty-state empty-guide"/)
@@ -176,6 +182,23 @@ test('period list failure retry is a recognizable operation, distinct from the q
   const sharedButton = readPageFile('app.wxss')
   assert.match(sharedButton, /\.btn-premium::before\s*\{[^}]*box-shadow:/)
   assert.match(sharedButton, /\.btn-premium:active,\s*\.btn-premium\.btn-premium-hover\s*\{[^}]*transform:\s*scale\(0\.96\)/)
+})
+
+test('confirmed empty states share a monochrome 56rpx inline SVG heart without animation', () => {
+  const sharedEmpty = readPageFile('pages/shared/empty-state.wxss')
+  const heartSource = /\.record-empty-heart\s*\{[^}]*\}/.exec(sharedEmpty)
+  assert.ok(heartSource, 'the two record segments share one heart treatment')
+  const heart = parseWxssRules(sharedEmpty).find(rule => rule.selectors.includes('.record-empty-heart'))
+  assert.ok(heart)
+  assert.equal(heart.decls.width, '56rpx')
+  assert.equal(heart.decls.height, '56rpx')
+  assert.equal(heart.decls['background-color'], 'var(--aurora-pink)')
+  for (const property of ['-webkit-mask-image', 'mask-image']) {
+    assert.match(heart.decls[property] || '', /^url\("data:image\/svg\+xml,/, `${property} embeds the SVG without a request`)
+  }
+  assert.equal(heart.decls.animation, undefined)
+  assert.equal(heart.decls.transition, undefined)
+  assert.doesNotMatch(heartSource[0], /linearGradient|radialGradient|@keyframes|box-shadow/)
 })
 
 test('period list keeps last data on refresh failure and offers retry in the list area', () => {
@@ -211,7 +234,7 @@ test('record tab memory segment mirrors the standalone memory list state contrac
   assert.match(periodWxml, /class="btn-premium button-primary retry-btn" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">重试</)
 
   // 空列表说明保持安静：没有按钮、不可点；失败期间不显示断言式空态句
-  const emptyBlock = /wx:elif="\{\{memoryCount === 0 && !memoryLoading && !memoryLoadFailed\}\}" class="empty-state record-empty">([\s\S]*?)<\/view>/.exec(periodWxml)
+  const emptyBlock = /wx:elif="\{\{memoryHasLoaded && memoryCount === 0 && !memoryLoading && !memoryLoadFailed\}\}" class="empty-state record-empty">\s*<view class="record-empty-heart" aria-hidden="true"><\/view>([\s\S]*?)<\/view>/.exec(periodWxml)
   assert.ok(emptyBlock, 'expected the memory segment empty state block')
   assert.match(emptyBlock[1], /想记的那天点「记欢乐时光」，写一句就留在日历上/)
   assert.doesNotMatch(emptyBlock[1], /点上面按钮新增/)

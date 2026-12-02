@@ -678,6 +678,24 @@ test('home and record skeletons pulse only at their parent containers', () => {
   ])
 })
 
+test('shared skeleton pulse keeps a 0.65 trough and reduced-motion matte placeholders', () => {
+  const keyframes = topLevelBlocks(readRepo('app.wxss')).find(block => block.header === '@keyframes skeletonPulse')
+  assert.ok(keyframes, 'the shared skeleton keyframes exist')
+  const midpoint = topLevelBlocks(keyframes.body).find(frame => frame.header === '50%')
+  assert.ok(midpoint, 'the skeleton pulse has one midpoint trough')
+  assert.equal(parseDecls(midpoint.body).opacity, '0.65')
+
+  for (const [relative, selector] of [
+    ['pages/index/index.wxss', '.calendar-skeleton'],
+    ['pages/period/period.wxss', '.record-skeleton']
+  ]) {
+    const file = analyzedWxssFiles().find(candidate => candidate.relative === relative)
+    const reduced = file.rules.find(rule => rule.inReducedMotion && rule.selectors.includes(selector))
+    assert.ok(reduced, `${selector} has a reduced-motion override`)
+    assert.equal(reduced.decls.animation, 'none', `${selector} becomes a static matte placeholder`)
+  }
+})
+
 test('retired decoration, loading and month-change animations stay gone', () => {
   for (const file of listWxssFiles(repoRoot)) {
     const relative = path.relative(repoRoot, file).replaceAll('\\', '/')

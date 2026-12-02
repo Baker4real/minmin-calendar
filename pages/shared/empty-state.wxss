@@ -1,5 +1,24 @@
-/* 三类空态只共用结构；各页修饰类保留既有渲染值。 */
+/* 三类空态共用静谧实线细边；各页修饰类保留既有玻璃底与布局。 */
 .empty-state {
   display: block;
   border-width: 1px;
+  border-style: solid;
+  border-color: rgba(255,255,255,0.08);
+}
+
+/* 确认零记录时的单色琉璃微心；内联 SVG 不发起资源请求。 */
+.record-empty-heart {
+  width: 56rpx;
+  height: 56rpx;
+  margin: 0 auto 24rpx;
+  background-color: var(--aurora-pink);
+  opacity: 0.72;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-100 -105 200 205'%3E%3Cpath d='M 0 82 C -11 69 -82 19 -82 -34 C -82 -76 -28 -92 0 -50 C 28 -92 82 -76 82 -34 C 82 19 11 69 0 82 Z' fill='black'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-100 -105 200 205'%3E%3Cpath d='M 0 82 C -11 69 -82 19 -82 -34 C -82 -76 -28 -92 0 -50 C 28 -92 82 -76 82 -34 C 82 19 11 69 0 82 Z' fill='black'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
 }
