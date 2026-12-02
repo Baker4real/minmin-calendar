@@ -170,6 +170,24 @@ function nearbyIndices(colors) {
   })
 }
 
+function smoothstep(min, max, value) {
+  const t = Math.max(0, Math.min(1, (value - min) / (max - min)))
+  return t * t * (3 - 2 * t)
+}
+
+// #296: only the dark outer radial field gets denser palette-level microdither.
+// Bright brand colors, the hearts and both lettering baselines keep the original sparse treatment.
+function inviteDitherProfile(x, y, width, height, color) {
+  const inHeart = x >= 300 && x <= 700 && y >= 180 && y <= 475
+  const inLettering = x >= 250 && x <= 750 && y >= 535 && y <= 750
+  if (inHeart || inLettering) return { protected: true, threshold: null }
+  const radius = Math.hypot((x - width / 2) / (width / 2), (y - height / 2) / (height / 2))
+  const radial = smoothstep(0.45, 1.1, radius)
+  const mean = (color[0] + color[1] + color[2]) / 3
+  const darkness = 1 - smoothstep(32, 96, mean)
+  return { protected: false, threshold: 1.1 - 0.08 * radial * darkness }
+}
+
 // Floyd-Steinberg supplies the base quantization. Sparse high-pass palette shifts add about
 // one-percent peak luminance dither without randomizing the palette or the crisp lettering.
 function addIndexedBlueNoise(png, seed = 2651000) {
@@ -177,22 +195,25 @@ function addIndexedBlueNoise(png, seed = 2651000) {
   const colors = paletteColors(image.palette)
   const nearby = nearbyIndices(colors)
   let changedPixels = 0
+  let darkRadialPixels = 0
+  let darkRadialChangedPixels = 0
   let absoluteDelta = 0
   let maximumDelta = 0
   for (let y = 0; y < image.height; y++) {
     for (let x = 0; x < image.width; x++) {
-      const inHeart = x >= 300 && x <= 700 && y >= 180 && y <= 475
-      const inLettering = x >= 270 && x <= 730 && y >= 545 && y <= 715
-      if (inHeart || inLettering) continue
-      const noise = highPass(x, y, seed)
-      if (Math.abs(noise) < 1.1) continue
       const offset = y * image.width + x
       const before = image.pixels[offset]
+      const profile = inviteDitherProfile(x, y, image.width, image.height, colors[before])
+      if (profile.protected) continue
+      if (profile.threshold < 1.1) darkRadialPixels++
+      const noise = highPass(x, y, seed)
+      if (Math.abs(noise) < profile.threshold) continue
       const after = nearby[before][noise < 0 ? 0 : 1]
       if (before === after) continue
       const delta = Math.abs(colors[after].reduce((sum, value, channel) => sum + value - colors[before][channel], 0) / 3)
       image.pixels[offset] = after
       changedPixels++
+      if (profile.threshold < 1.1) darkRadialChangedPixels++
       absoluteDelta += delta
       maximumDelta = Math.max(maximumDelta, delta)
     }
@@ -202,10 +223,12 @@ function addIndexedBlueNoise(png, seed = 2651000) {
     stats: {
       changedPixels,
       changedFraction: changedPixels / (image.width * image.height),
+      darkRadialPixels,
+      darkRadialChangedPixels,
       meanAbsoluteDelta: changedPixels ? absoluteDelta / changedPixels : 0,
       maximumDelta
     }
   }
 }
 
-module.exports = { addIndexedBlueNoise, highPass }
+module.exports = { addIndexedBlueNoise, highPass, inviteDitherProfile }

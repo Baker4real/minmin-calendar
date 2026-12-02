@@ -66,7 +66,7 @@ function artworkSvg(width, height, applicationIcon = false) {
     <text x="500" y="625" text-anchor="middle" fill="#FFFFFF" fill-opacity=".94"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="66" font-weight="600"
       letter-spacing="2">美少女的日历</text>
-    <text x="500" y="688" text-anchor="middle" fill="#F0C4C0" fill-opacity=".88"
+    <text x="500" y="716" text-anchor="middle" fill="#F0C4C0" fill-opacity=".88"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="31" font-weight="400"
       letter-spacing="2">把这一份温柔，留给我们</text>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
