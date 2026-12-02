@@ -63,6 +63,7 @@ test('record list pages show load-failed retry copy and reserve period stats whi
   assert.match(placeholderRule[0], /background:\s*rgba\(255,255,255,0\.08\)/)
   const unitRule = /\.cycle-unit\s*\{[^}]*\}/.exec(periodWxss)
   assert.ok(unitRule, 'the day unit is separate from the display number')
+  assert.match(unitRule[0], /margin-left:\s*6rpx/)
   assert.match(unitRule[0], /font-size:\s*24rpx/)
   assert.match(unitRule[0], /color:\s*var\(--text-secondary\)/)
 })

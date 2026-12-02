@@ -621,6 +621,9 @@ test('every longest home status form fits one line and the 88rpx ledger stays un
   const sticky = findDecls(rules, '.home-sticky')
   const status = findDecls(rules, '.home-status')
   const main = findDecls(rules, '.home-status-text')
+  const noCountdown = findDecls(rules, '.home-status.no-countdown')
+  const noCountdownMain = findDecls(rules, '.home-status.no-countdown .home-status-text')
+  const hasCountdownMain = findDecls(rules, '.home-status.has-countdown .home-status-text')
   const countdown = findDecls(rules, '.home-status-countdown')
   const arrow = findDecls(rules, '.home-status-arrow')
   assert.equal(rpxNumber(status, 'height'), 88)
@@ -628,6 +631,10 @@ test('every longest home status form fits one line and the 88rpx ledger stays un
   assert.equal(main['font-size'], '32rpx', 'issue #247 keeps the old body-lg size for the one-line status ledger')
   assert.equal(main['font-weight'], 'var(--font-weight-control)')
   assert.equal(main['white-space'], 'nowrap')
+  assert.equal(main.overflow, 'hidden', 'the unknown-copy overflow fallback stays in place')
+  assert.equal(main['text-overflow'], 'ellipsis', 'the fallback does not replace the longest-copy width checks below')
+  assert.equal(noCountdownMain.flex, '0 1 auto')
+  assert.equal(hasCountdownMain.flex, '1')
   assert.equal(countdown['font-size'], 'var(--font-size-caption)')
   assert.equal(countdown['white-space'], 'nowrap')
 
@@ -668,13 +675,16 @@ test('every longest home status form fits one line and the 88rpx ledger stays un
   const widthRpx = (copy, fontRpx) => [...copy].reduce((sum, ch) => sum + (ch === String.fromCharCode(0x2060) ? 0 : /\d/.test(ch) ? 0.6 : /\s/.test(ch) ? 0.5 : 1), 0) * fontRpx
   const availableRpx = 750 - 2 * horizontalPaddingRpx(sticky, appTokens)[0] - 2 * parseFloat(horizontalPaddingTokens(status)[0] || '0')
   const gapRpx = rpxNumber(status, 'gap')
+  const noCountdownGapRpx = rpxNumber(noCountdown, 'gap')
+  assert.equal(noCountdownGapRpx, 8, 'without a countdown the arrow follows the main sentence by 8rpx')
   const iconRules = parseWxssRules(readRepo('pages/shared/vector-icons.wxss'))
   const arrowRpx = rpxNumber(findDecls(iconRules, '.ui-icon-24'), 'width')
   assert.equal(arrowRpx, 24)
   assert.equal(arrow.width, undefined, 'the arrow box comes from the shared icon size')
   for (const form of forms) {
     const requiredRpx = widthRpx(form.text, mainFont) +
-      (form.countdownText ? widthRpx(form.countdownText, countdownFont) + gapRpx : 0) + gapRpx + arrowRpx
+      (form.countdownText ? widthRpx(form.countdownText, countdownFont) + gapRpx : 0) +
+      (form.countdownText ? gapRpx : noCountdownGapRpx) + arrowRpx
     assert.ok(requiredRpx <= availableRpx, `${form.status}「${form.text} ${form.countdownText}」 needs ${requiredRpx.toFixed(1)}rpx, more than ${availableRpx.toFixed(1)}rpx`)
   }
 })
@@ -1596,14 +1606,31 @@ test('bottom inset lands on non-tab page content; tab pages stay lean behind the
   }
 })
 
-test('record dashboard uses three equal tracks with middle-column hairlines', () => {
+test('record dashboards center short separators within three- and two-column value rows', () => {
   const rules = parseWxssRules(readRepo('pages/period/period.wxss'))
   const stats = findDecls(rules, '.cycle-stats')
   assert.equal(stats.display, 'grid')
   assert.equal(stats['grid-template-columns'].replaceAll(' ', ''), 'repeat(3,minmax(0,1fr))')
+  const memory = findDecls(rules, '.memory-stats')
+  assert.equal(memory['grid-template-columns'].replaceAll(' ', ''), 'repeat(2,minmax(0,1fr))')
+
+  const value = findDecls(rules, '.cycle-value')
+  assert.equal(value.position, 'relative')
+  assert.equal(value.height, '52.8rpx')
+  assert.equal(value['align-items'], 'baseline')
+  const separator = findDecls(rules, '.cycle-item + .cycle-item .cycle-value::before')
+  assert.equal(separator.content, "''")
+  assert.equal(separator.position, 'absolute')
+  assert.equal(separator.left, '0')
+  assert.equal(separator.top, '50%')
+  assert.equal(separator.width, '1px')
+  assert.equal(separator.height, '48rpx')
+  assert.equal(separator.transform, 'translateY(-50%)')
+  assert.equal(separator.background, 'rgba(255,255,255,0.07)')
+
   const middle = findDecls(rules, '.cycle-item:nth-child(2)')
-  assert.equal(middle['border-left'], '1px solid rgba(255,255,255,0.07)')
-  assert.equal(middle['border-right'], '1px solid rgba(255,255,255,0.07)')
+  assert.equal(middle['border-left'], undefined)
+  assert.equal(middle['border-right'], undefined)
   assert.equal(middle['box-sizing'], 'border-box')
   assert.equal(middle.padding, '0 16rpx')
 })
