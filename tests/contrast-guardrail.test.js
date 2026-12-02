@@ -154,11 +154,11 @@ test('R5 sticky hairline composites white 8% beyond the observed 8-channel trigg
   }
 })
 
-test('home status text clears 4.5:1 at both sticky stops without relying on blur', () => {
+test('home status text, countdown and arrow clear 4.5:1 at both sticky stops without relying on blur', () => {
   const file = 'pages/index/index.wxss'
   const stops = gradientStops(exactDeclaration(file, '.home-sticky', 'background'))
   const grounds = contrastGrounds(readSource('app.wxss'))
-  for (const selector of ['.home-status', '.home-status.neutral']) {
+  for (const selector of ['.home-status', '.home-status.neutral', '.home-status-countdown', '.home-status-arrow']) {
     const text = layerPaint(exactDeclaration(file, selector, 'color'))
     for (const [groundName, groundValue] of grounds) {
       for (const stop of stops) {
@@ -215,6 +215,26 @@ test('compact density period band uses about 60% rose and clears 3:1 on the grid
   const painted = composite(grid, fill, fill.a)
   const ratio = contrastRatio(toHex(painted), toHex(grid))
   assert.ok(ratio >= 3, `compact band on the grid is ${ratio.toFixed(2)}:1, need ≥3:1`)
+})
+
+test('quick period sample keeps its navy disc and warm rose band distinguishable in both densities', () => {
+  const file = 'pages/index/index.wxss'
+  const disc = cssColor(exactDeclaration(file, '.quick-btn.button-primary .quick-icon.sample-plate', 'background'))
+  assert.deepEqual([disc.r, disc.g, disc.b].map(channel => Math.round(channel * 255)), [10, 14, 39])
+  assert.ok(disc.a >= 0.78, `quick sample disc alpha ${disc.a} is below 0.78`)
+  const band = layerPaint(exactDeclaration(file, '.quick-icon.sample-plate .action-sample .period-band', 'background'))
+  assert.deepEqual([band.r, band.g, band.b].map(channel => Math.round(channel * 255)), [232, 144, 158])
+
+  // 同一 .action-sample 覆盖在 full / compact 两个密度类下都生效；这里逐密度记录同一实际合成结果。
+  for (const density of ['full', 'compact']) {
+    for (const button of stackSurfaces([[file, '.quick-btn']])) {
+      const discSurface = composite(button, disc, disc.a)
+      const discRatio = contrastRatio(toHex(discSurface), toHex(button))
+      assert.ok(discRatio >= 3, `${density} disc on the rose button is ${discRatio.toFixed(2)}:1`)
+      const bandRatio = contrastOn(band, discSurface)
+      assert.ok(bandRatio >= 3, `${density} warm rose band on its navy disc is ${bandRatio.toFixed(2)}:1`)
+    }
+  }
 })
 
 // issue #162：今天胶囊只包住日期，「预」在胶囊外（几何由 calendar-micro-labels 钉住），今天落在预测窗口时

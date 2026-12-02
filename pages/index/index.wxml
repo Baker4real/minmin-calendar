@@ -203,7 +203,7 @@ module.exports = {
         </view>
       </view>
       <view
-        class="home-status {{homeStatus.tone == 'neutral' ? 'neutral' : ''}}"
+        class="home-status {{homeStatus.tone == 'neutral' ? 'neutral' : ''}} {{homeStatus.countdownText ? 'has-countdown' : 'no-countdown'}}"
         hover-start-time="20" hover-stay-time="70" hover-class="home-status-hover"
         bindtap="openPredictionSheet"
         aria-role="button"
