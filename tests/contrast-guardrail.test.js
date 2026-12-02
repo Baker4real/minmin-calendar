@@ -395,6 +395,19 @@ test('prediction hero keeps its emphasized neutral summary above 4.5:1 on every 
   }
 })
 
+test('day detail empty text clears 4.5:1 on canvas and aurora-peak sheet composites', () => {
+  for (const selector of ['.detail-empty-title', '.detail-empty-desc']) {
+    const text = layerPaint(declarationOf('pages/index/index.wxss', selector, 'color'))
+    for (const surface of stackSurfaces([
+      ['pages/shared/confirmation-sheet.wxss', '.day-action-sheet'],
+      ['pages/index/index.wxss', '.day-detail-empty']
+    ])) {
+      const ratio = contrastOn(text, surface)
+      assert.ok(ratio >= 4.5, `${selector} on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+    }
+  }
+})
+
 test('day detail authors use secondary neutral text above 4.5:1 on sheet row composites', () => {
   const file = 'pages/index/index.wxss'
   const color = declarationOf(file, '.detail-author', 'color')

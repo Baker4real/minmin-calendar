@@ -941,8 +941,6 @@ button.home-share-invite {
   box-sizing: border-box;
   border-radius: var(--radius-card);
   background: rgba(255,255,255,0.06);
-  border-style: dashed;
-  border-color: rgba(255,255,255,0.16);
   transition: opacity var(--duration-state) ease;
 }
 .empty-guide-text {
@@ -1234,8 +1232,6 @@ button.home-share-invite {
   padding: 32rpx 24rpx;
   border-radius: var(--radius-md);
   background: rgba(255,255,255,0.06);
-  border-style: dashed;
-  border-color: rgba(255,255,255,0.14);
   display: flex;
   flex-direction: column;
   gap: 8rpx;

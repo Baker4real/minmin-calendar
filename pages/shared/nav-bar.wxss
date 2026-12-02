@@ -80,7 +80,7 @@
   box-sizing: border-box;
   border-radius: var(--radius-full);
   background: var(--glass-bg);
-  border: 1px solid rgba(255,255,255,0.28);
+  border: 1px solid rgba(255,255,255,0.20);
   pointer-events: none;
   transition: background-color var(--duration-press) ease, border-color var(--duration-press) ease;
   z-index: 0;
@@ -99,8 +99,8 @@
 }
 .nav-back:active .nav-back-surface,
 .nav-back.nav-back-hover .nav-back-surface {
-  background: rgba(255,255,255,0.12);
-  border-color: rgba(255,255,255,0.42);
+  background: rgba(255,255,255,0.14);
+  border-color: rgba(255,255,255,0.34);
   transition: background-color var(--duration-press-in) ease, border-color var(--duration-press-in) ease;
 }
 .nav-placeholder { width: 0; flex-shrink: 0; }
