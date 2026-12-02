@@ -393,16 +393,21 @@ test('year and month expansion carets share the secondary text color', () => {
   assert.equal(declarationOf('pages/period/period.wxss', '.fold-caret', 'color'), 'var(--text-secondary)')
 })
 
-test('list flow tag rose text clears 4.5:1 on its quiet tint over the list card', () => {
+test('read-only flow and symptom tags clear 4.5:1 on quiet-card composites', () => {
   const file = 'pages/period/period.wxss'
-  const color = declarationOf(file, '.item-tag.flow', 'color')
-  assert.equal(color, ROSE)
-  assert.equal(declarationOf(file, '.item-tag.flow', 'border-color'), 'rgba(232,144,158,0.45)')
-  const fill = cssColor(declarationOf(file, '.item-tag.flow', 'background'))
-  for (const card of stackSurfaces([['app.wxss', '.premium-card']])) {
-    const surface = composite(card, fill, fill.a)
-    const ratio = contrastOn(layerPaint(color), surface)
-    assert.ok(ratio >= 4.5, `list flow tag ${color} on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+  for (const [selector, expectedColor, expectedFill] of [
+    ['.item-tag.flow', ROSE, 'rgba(232,144,158,0.12)'],
+    ['.item-tag', 'var(--text-secondary)', 'rgba(255,255,255,0.07)']
+  ]) {
+    const color = declarationOf(file, selector, 'color')
+    assert.equal(color, expectedColor)
+    assert.equal(declarationOf(file, selector, 'background'), expectedFill)
+    const fill = cssColor(expectedFill)
+    for (const card of stackSurfaces([['app.wxss', '.quiet-card']])) {
+      const surface = composite(card, fill, fill.a)
+      const ratio = contrastOn(layerPaint(color), surface)
+      assert.ok(ratio >= 4.5, `${selector} ${color} on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+    }
   }
 })
 
