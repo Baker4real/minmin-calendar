@@ -63,7 +63,7 @@
         <view class="disclosure-inner bind-form-panel-inner">
           <text class="info-text">输入对方给你的房间码</text>
           <input class="code-input form-control {{joinCode ? 'code-input-filled' : 'code-input-empty'}}{{codeFocused ? ' form-control-focused' : ''}}" placeholder-class="input-placeholder" placeholder="{{roomCodePlaceholder}}" value="{{joinCode}}" bindinput="onCodeInput" bindfocus="onCodeFocus" bindblur="onCodeBlur" confirm-type="done" bindconfirm="joinRoom" aria-label="{{roomCodeInputAriaLabel}}" disabled="{{tab !== 'join'}}"/>
-          <view wx:if="{{joinCode.length < 6 && !loading}}" class="btn-premium disabled button-primary" aria-role="button" aria-disabled="true">{{roomCodeRequiredText}}</view>
+          <view wx:if="{{joinCode.length < 6 && !loading}}" class="btn-premium disabled join-code-inert button-primary" aria-role="button" aria-disabled="true">{{roomCodeRequiredText}}</view>
           <view wx:elif="{{loading}}" class="btn-premium loading button-primary" aria-role="button" aria-disabled="true">加入中...</view>
           <view wx:elif="{{joinCode.length === 6}}" class="btn-premium button-primary" bindtap="joinRoom" aria-role="button" aria-label="加入房间" aria-disabled="{{tab !== 'join'}}" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">加入房间</view>
         </view>

@@ -57,24 +57,22 @@ test('bind, record and settings segmented options share the 26rpx quiet-rose opt
   }
 })
 
-test('segmented containers use the canvas variant only outside cards and retain 10rpx option gaps', () => {
+test('card and canvas segmented containers share 4rpx concentric tracks and retain 10rpx option gaps', () => {
   for (const { file, container, variant } of PAGES) {
     const box = declarations(file, container)
     assert.equal(box.display, 'grid')
     assert.equal(box['grid-template-columns'], 'repeat(2, minmax(0, 1fr))')
     assert.equal(box.gap, '10rpx')
+    assert.equal(box.padding, '4rpx')
+    assert.equal(box['border-radius'], 'var(--radius-card)')
 
     if (variant === 'canvas') {
-      assert.equal(box.padding, '4rpx')
-      assert.equal(box['border-radius'], 'var(--radius-card)')
       assert.equal(
         box.background,
         'linear-gradient(rgba(255,255,255,0.055), rgba(255,255,255,0.055)), var(--glass-fallback)'
       )
       assert.equal(box.border, '1px solid rgba(255,255,255,0.11)')
     } else {
-      assert.equal(box.padding, '6rpx')
-      assert.equal(box['border-radius'], 'var(--radius-card)')
       assert.equal(box.background, 'rgba(10,14,39,0.45)')
       assert.equal(box.border, '1px solid rgba(255,255,255,0.07)')
     }
@@ -103,27 +101,44 @@ test('record, settings and bind tracks render the selected rose-glass thumb', ()
   }
 })
 
-test('segment thumbs glide by selected index in two or three columns and stop under reduced motion', () => {
+test('two- and three-column segment thumbs keep 24/20rpx concentric radii and accurate index landings', () => {
   const shared = readRaw(SHARED)
   const thumbRule = parseWxssRules(shared).find((rule) =>
     rule.selectors.length === 1 && rule.selectors[0] === '.segment-thumb' && rule.decls.transition !== 'none')
   assert.ok(thumbRule, 'the shared thumb declares its reversible transform transition')
   const thumb = thumbRule.decls
   assert.equal(thumb.position, 'absolute')
+  assert.equal(thumb.top, '4rpx')
+  assert.equal(thumb.bottom, '4rpx')
+  assert.equal(thumb.left, '4rpx')
   assert.equal(thumb.background, 'rgba(232,144,158,0.14)')
   assert.equal(thumb.border, '1px solid rgba(232,144,158,0.48)')
   assert.equal(thumb['border-radius'], 'var(--radius-md)')
   assert.equal(thumb['pointer-events'], 'none')
   assert.equal(thumb.transition, 'transform var(--duration-state) var(--ease-out)')
 
-  assert.equal(declarations(PAGES[0].file, '.tab-bar.segment-columns-3')['grid-template-columns'], 'repeat(3, minmax(0, 1fr))')
-  assert.equal(declarations(PAGES[1].file, '.segment-control.segment-columns-3')['grid-template-columns'], 'repeat(3, minmax(0, 1fr))')
-  assert.equal(declarations(PAGES[0].file, '.tab-bar .segment-thumb').width, 'calc((100% - 22rpx) / 2)')
-  assert.equal(declarations(PAGES[1].file, '.segment-control .segment-thumb').width, 'calc((100% - 18rpx) / 2)')
-  assert.equal(declarations(PAGES[0].file, '.tab-bar .segment-thumb.segment-thumb-columns-3').width, 'calc((100% - 32rpx) / 3)')
-  assert.equal(declarations(PAGES[1].file, '.segment-control .segment-thumb.segment-thumb-columns-3').width, 'calc((100% - 28rpx) / 3)')
-  assert.equal(declarations(PAGES[0].file, '.segment-thumb.segment-thumb-index-1').transform, 'translateX(calc(100% + 10rpx))')
-  assert.equal(declarations(PAGES[0].file, '.segment-thumb.segment-thumb-index-2').transform, 'translateX(calc(200% + 20rpx))')
+  const tokens = declarations('app.wxss', 'page')
+  assert.equal(tokens['--radius-card'], '24rpx')
+  assert.equal(tokens['--radius-md'], '20rpx')
+  assert.equal(Number.parseInt(tokens['--radius-card'], 10) - Number.parseInt(tokens['--radius-md'], 10), 4)
+
+  for (const { file, container } of PAGES) {
+    assert.equal(declarations(file, `${container}.segment-columns-3`)['grid-template-columns'], 'repeat(3, minmax(0, 1fr))')
+    assert.equal(declarations(file, `${container} .segment-thumb`).width, 'calc((100% - 18rpx) / 2)')
+    assert.equal(declarations(file, `${container} .segment-thumb.segment-thumb-columns-3`).width, 'calc((100% - 28rpx) / 3)')
+  }
+  assert.equal(
+    declarations('pages/period/edit/edit.wxss', '.segment-control .segment-thumb.segment-thumb-columns-3').width,
+    'calc((100% - 28rpx) / 3)',
+    'the existing Period three-way track keeps the same target formula'
+  )
+  for (const [index, transform] of [
+    [0, 'translateX(0)'],
+    [1, 'translateX(calc(100% + 10rpx))'],
+    [2, 'translateX(calc(200% + 20rpx))']
+  ]) {
+    assert.equal(declarations(PAGES[0].file, `.segment-thumb.segment-thumb-index-${index}`).transform, transform)
+  }
 
   const reduced = parseWxssRules(shared).find((rule) =>
     rule.selectors.includes('.segment-thumb') && rule.decls.transition === 'none')
