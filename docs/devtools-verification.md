@@ -155,6 +155,8 @@ automator 驱动时，由页面内 `wx.navigateTo` 打开的页面常常退不�
 
 开发者工具登的是维护者的真实微信号，绑的是真实房间。运行态要走读写流程，或要截能外发的图时，用 `tests/tools/devtoolsStandin.mjs`：`npm run devtools:standin -- --demo` 跑一遍自带演示，自写脚本用其中的 `withStandin`，用法见文件头注释。它先快照全部本地存储，把小程序里的 `wx.cloud` 整个换成替身，所有云函数都由替身应答（房间码 `ABC123`，记录 id 以 `standin-` 开头）；经应用自己的模块证明拦截生效后才放行。结束时还原存储和 `wx.cloud`，按快照哈希核对，再回到首页。截图前扫描页面数据，出现非替身记录或真实房间码就拒绝截图。
 
+需要 current 替身截图时，给 `withStandin` / `openStandin` 传 `runtimeProof`（probe 对象或本轮 proof JSON 路径），并先完成上述 runtime-proof prepare 与当前 IDE 编译。每次 `screenshot(name, { state, crop })` 都在截图前、后分别从编译环境 `require('utils/__captureProbe.js')`，复用 `confirmRuntimeProbe` 验证 nonce 和业务源码指纹，再复用 `buildCaptureEvidence` 写入 `captureToolVersion=2`、source/runtime、route/state/density、实际 viewport、图片 SHA-256、scenario、crop 与 standin/privacy 检查；编译挑战不符时拒绝登记，恢复同轮编译后可重新截图。未传 proof 的定位图仍可生成，但只能分类为 `runtime-unconfirmed`，不能进入 current 验收。最终账本逐条用 `classifyCaptureEvidence` 分类；current-only 入口用 `assertCurrentCaptureEvidence` 拒绝 `stale`、`runtime-unconfirmed` 与 `historical-unbound`。aesthetic-proof 等独立结果不能替代某张图自己的前后挑战。
+
 - 编辑页：先 `goto` 到 tab 页，再 `openFrom('<入口方法>', 参数)` 打开；保存、删除和返回都回到这个 tab 页。
 - 进程被强杀、存储没还原时：`npm run devtools:standin -- --restore` 放回快照；下一次启动也会先做这一步。
 - 截图、`captures.jsonl` 和恢复文件都在 `.scratch/standin/`。

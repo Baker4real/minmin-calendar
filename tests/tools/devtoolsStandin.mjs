@@ -24,6 +24,8 @@
 //   failures: { 'getMyRoom' | 'dataOp' | 'dataOp:add' | 'dataOp:list:periods' | ...: 'network'|'business'|{code,msg} } }
 // CLI:  npm run devtools:standin -- --demo [--simulate-reset] [--out <dir>] [--ws ws://127.0.0.1:9420]
 //       npm run devtools:standin -- --restore   (after a hard kill: puts the saved storage snapshot back)
+// Current evidence: pass runtimeProof (probe object or proof JSON path) to withStandin/openStandin; every
+// screenshot confirms the compiled probe before and after capture and writes source/runtime/state/density.
 // Screenshots, captures.jsonl and the recovery file live under .scratch/standin/ (git-ignored).
 // Never logs storage values, the real room code or record contents; the recovery file holds the snapshot
 // only while a run is active and is overwritten without values after a verified restore.
@@ -35,6 +37,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { probeEndpoint } from './devtoolsPreflight.mjs'
+import { buildCaptureEvidence, confirmRuntimeProbe } from './captureEvidence.mjs'
 
 const require = createRequire(import.meta.url)
 const MiniProgram = require('miniprogram-automator/out/MiniProgram').default
@@ -103,6 +106,11 @@ async function connectBounded(wsEndpoint, ms = 15000) {
 
 function appReady() {
   return typeof wx !== 'undefined' && typeof getCurrentPages === 'function' && getCurrentPages().length > 0
+}
+
+function readCompiledRuntimeProbe() {
+  // Read the compile product; never manufacture or assign the runtime challenge here.
+  return require('utils/__captureProbe.js')
 }
 
 function appToday() {
@@ -676,9 +684,13 @@ function installProcessGuards() {
 
 // ---------------------------------------------------------------------------------------------
 
-class StandinSession {
+export class StandinSession {
   constructor(options = {}) {
     this.ws = options.ws || DEFAULT_WS
+    this.projectRoot = path.resolve(options.projectRoot || PROJECT_ROOT)
+    this.runtimeProof = typeof options.runtimeProof === 'string'
+      ? JSON.parse(readFileSync(path.resolve(options.runtimeProof), 'utf8'))
+      : options.runtimeProof || null
     this.outDir = path.resolve(options.outDir || DEFAULT_OUT)
     this.recoveryFile = options.recoveryFile || DEFAULT_RECOVERY
     // copied into every captures.jsonl record (e.g. { runId, head, ticket }) so runs can be told apart
@@ -737,7 +749,7 @@ class StandinSession {
   // Returns { file, route, viewport, image, crop, ... } and appends the same record to <outDir>/captures.jsonl.
   // options.crop: CSS selector or { x, y, width, height } in viewport CSS px; options.padding: CSS px around it.
   screenshot(name, options = {}) {
-    return this.step({ kind: 'screenshot', name: sanitizeName(name), crop: options.crop || null, padding: options.padding || 0 })
+    return this.step({ kind: 'screenshot', name: sanitizeName(name), state: options.state || name, crop: options.crop || null, padding: options.padding || 0 })
   }
 
   // Mock a wx API in the app-service context (automator mockWxMethod); re-applied after a context reset,
@@ -1167,16 +1179,30 @@ class StandinSession {
     }
   }
 
-  async performScreenshot({ name, crop, padding }) {
+  async confirmLoadedBuild() {
+    if (!this.runtimeProof) return null
+    try {
+      const loaded = await this.evaluate(readCompiledRuntimeProbe)
+      return confirmRuntimeProbe(this.projectRoot, this.runtimeProof, loaded)
+    } catch (error) {
+      throw new StandinAbort(`runtime proof failed: ${error.message}`)
+    }
+  }
+
+  async performScreenshot({ name, state, crop, padding }) {
     const pre = await this.guardCapture()
+    await this.confirmLoadedBuild()
     const info = await this.call('systemInfo', mp => mp.systemInfo(), 10000)
     if (!(info.windowWidth > 0 && info.windowHeight > 0)) throw new Error('missing actual viewport dimensions')
     const rect = crop ? await this.cropRect(crop, padding) : null
     const base64 = await this.capture()
-    const post = await this.evaluate(inspectStandin, this.token, false)
+    const post = await this.guardCapture()
     if (!post.installed || post.ctxId !== pre.ctxId || post.route !== pre.route) {
       throw new StandinReset('context changed during capture; image discarded')
     }
+    const runtime = await this.confirmLoadedBuild()
+    const page = await this.page()
+    const pageData = await this.call('page data', () => page.data(), 10000)
     let png = Buffer.from(base64, 'base64')
     const full = pngSize(png)
     const scale = full.width / info.windowWidth
@@ -1192,19 +1218,41 @@ class StandinSession {
     }
     mkdirSync(this.outDir, { recursive: true })
     const file = path.join(this.outDir, `${name}.png`)
-    writeFileSync(file, png)
     const size = pngSize(png)
     const evidence = {
-      file,
-      route: pre.route,
-      viewport: { width: info.windowWidth, height: info.windowHeight },
-      image: { width: size.width, height: size.height, pxPerCssPx: Number(scale.toFixed(4)), fullFrame: full, frameCss: { width: Math.round(full.width / scale), height: Math.round(full.height / scale) } },
+      ...buildCaptureEvidence({
+        projectPath: this.projectRoot,
+        file,
+        route: pre.route,
+        viewport: { width: info.windowWidth, height: info.windowHeight },
+        state,
+        density: pageData && pageData.calendarDensity ? pageData.calendarDensity : (pre.route === HOME ? this.scenario.density : null),
+        runtime
+      }),
+      image: {
+        width: size.width,
+        height: size.height,
+        sha256: createHash('sha256').update(png).digest('hex'),
+        pxPerCssPx: Number(scale.toFixed(4)),
+        fullFrame: full,
+        frameCss: { width: Math.round(full.width / scale), height: Math.round(full.height / scale) }
+      },
       crop: cropInfo,
       ...(this.captureMeta ? { run: this.captureMeta } : {}),
       scenario: summarizeScenario(this.scenario),
-      standin: { verifiedBeforeAndAfter: true, recordIds: pre.ids.length, stubCalls: pre.seq, resetsRecovered: this.resets },
-      capturedAt: new Date().toISOString()
+      standin: {
+        verifiedBeforeAndAfter: true,
+        recordIds: pre.ids.length,
+        stubCalls: pre.seq,
+        resetsRecovered: this.resets,
+        privacy: {
+          nonStandinRecordIds: 0,
+          realRoomCodePresent: false,
+          pageDataTruncated: Boolean(pre.truncated || post.truncated)
+        }
+      }
     }
+    writeFileSync(file, png)
     appendFileSync(path.join(this.outDir, 'captures.jsonl'), JSON.stringify(evidence) + '\n')
     log(`captured ${info.windowWidth}x${info.windowHeight} ${pre.route}${cropInfo ? ` crop ${cropInfo.selector || 'rect'}` : ''}: ${file}`)
     return evidence

@@ -91,3 +91,9 @@ export function classifyCaptureEvidence(evidence, currentFingerprint) {
     runtime.sourceFingerprint === fingerprint && runtime.modulePath === RUNTIME_PROBE_PATH && /^[a-f0-9-]{36}$/.test(runtime.nonce || '')
     ? 'current' : 'runtime-unconfirmed'
 }
+
+export function assertCurrentCaptureEvidence(evidence, currentFingerprint) {
+  const classification = classifyCaptureEvidence(evidence, currentFingerprint)
+  if (classification !== 'current') throw new Error(`Capture evidence rejected (${classification}): ${evidence?.file || 'unknown file'}`)
+  return evidence
+}

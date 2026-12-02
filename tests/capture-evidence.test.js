@@ -92,3 +92,29 @@ test('legacy screenshots without a source fingerprint are historical, not curren
   const legacy = { file: 'old.png', route: 'pages/index/index', viewport: { width: 390, height: 844 } }
   assert.equal(classifyCaptureEvidence(legacy, '0'.repeat(64)), 'historical-unbound')
 })
+
+test('current-only acceptance rejects stale, unconfirmed and historical evidence, then accepts a recaptured challenge', async t => {
+  const root = project(t)
+  const { assertCurrentCaptureEvidence, buildCaptureEvidence, fingerprintRuntimeSources } = await loadModule()
+  const source = fingerprintRuntimeSources(root)
+  const runtime = {
+    status: 'confirmed',
+    method: 'compiled-module-challenge',
+    modulePath: 'utils/__captureProbe.js',
+    nonce: '123e4567-e89b-42d3-a456-426614174000',
+    sourceFingerprint: source.fingerprint
+  }
+  const current = buildCaptureEvidence({ projectPath: root, file: 'current.png', runtime })
+  const rejected = [
+    { ...current, file: 'stale.png', source: { ...source, fingerprint: '0'.repeat(64) } },
+    { ...current, file: 'unconfirmed.png', runtime: { status: 'unconfirmed' } },
+    { file: 'historical.png', route: 'pages/index/index' }
+  ]
+  assert.deepEqual(rejected.map(evidence => {
+    assert.throws(() => assertCurrentCaptureEvidence(evidence, source.fingerprint), /Capture evidence rejected/)
+    return evidence.file
+  }), ['stale.png', 'unconfirmed.png', 'historical.png'])
+
+  const recovered = buildCaptureEvidence({ projectPath: root, file: 'recovered.png', runtime })
+  assert.equal(assertCurrentCaptureEvidence(recovered, source.fingerprint), recovered)
+})
