@@ -350,6 +350,11 @@ test('R10 focused form controls keep the rose border at least 3:1 on their field
       assert.ok(ratio >= 3, `${selector} focused border on ${toHex(surface)} = ${ratio.toFixed(2)}:1`)
     }
   }
+  const memoryFocus = ['pages/memory/edit/edit.wxss', '.form-control.form-control-focused']
+  for (const surface of stackSurfaces([['app.wxss', '.premium-card'], memoryFocus])) {
+    const ratio = contrastOn(rose, surface)
+    assert.ok(ratio >= 3, `memory focused border on its letter surface ${toHex(surface)} = ${ratio.toFixed(2)}:1`)
+  }
 })
 
 test('settings clear-local-data uses warning-red text and warning-red border before any tap', () => {
