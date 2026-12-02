@@ -490,18 +490,25 @@ test('tappable arrows reach the body-secondary contrast level', () => {
   }
 })
 
-test('the month title stays rose and tappable without the month-nav glow', () => {
+test('month title trigger keeps its fixed touch slot, transparent rest and 14% rose press', () => {
   const app = readSource(APP_WXSS_PATH, 'utf8')
   const navTitle = ruleBody(app, '.nav-title')
   assert.doesNotMatch(navTitle, /text-shadow/, 'nav title should not carry the rose glow')
 
-  const monthTitle = ruleBody(readWxss(), '.month-title')
+  const wxss = readWxss()
+  const monthTitle = ruleBody(wxss, '.month-title')
   assert.match(monthTitle, /color:\s*var\(--aurora-pink\)/i)
   assert.doesNotMatch(monthTitle, /text-shadow/)
 
-  const trigger = ruleBody(readWxss(), '.month-title-trigger')
+  const trigger = ruleBody(wxss, '.month-title-trigger')
+  assert.match(trigger, /width:\s*300rpx/)
+  assert.match(trigger, /min-width:\s*300rpx/)
   assert.match(trigger, /min-height:\s*88rpx/)
   assert.match(trigger, /padding:\s*16rpx 6rpx/)
+  assert.match(trigger, /background:\s*transparent/)
+  assert.match(trigger, /border:\s*1px solid transparent/)
+  assert.match(wxss, /\.month-title-trigger:active,\s*\.month-title-trigger\.month-title-trigger-hover\s*\{[^}]*transform:\s*scale\(0\.97\)/)
+  assert.match(wxss, /\.month-title-trigger:active,\s*\.month-title-trigger\.month-title-trigger-hover\s*\{[^}]*background:\s*rgba\(232,144,158,0\.14\)/)
 })
 
 test('earlier/later month navigation buttons keep 44px touch targets', () => {
