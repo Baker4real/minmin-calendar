@@ -143,14 +143,14 @@ button.home-share-invite {
   gap: 3.9rpx;
   box-sizing: border-box;
   border-radius: var(--radius-full);
-  background: rgba(232,144,158,0.09);
-  border: 1px solid rgba(232,144,158,0.22);
+  background: transparent;
+  border: 1px solid transparent;
   transition: background-color var(--duration-press) ease, border-color var(--duration-state) ease, transform var(--duration-press) var(--ease-out);
 }
 .month-title-trigger:active,
 .month-title-trigger.month-title-trigger-hover {
   transform: scale(0.97);
-  background: rgba(232,144,158,0.16);
+  background: rgba(232,144,158,0.14);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
 /* 和月份标题同一玫瑰：按吸顶区 → 月份导航 → 触发钮的实际合成面算，85% 玫瑰只有约 4.2:1（issue #163） */
@@ -282,13 +282,16 @@ button.home-share-invite {
   align-items: center;
   gap: 4rpx;
   box-sizing: border-box;
-  padding: 0 4rpx;
+  padding: 0 2rpx;
   border-radius: var(--radius-md);
   color: var(--text-primary);
   transition: background-color var(--duration-press) ease, transform var(--duration-press) var(--ease-out);
 }
 .home-status.neutral {
   color: var(--text-secondary);
+}
+.home-status.no-countdown {
+  gap: 8rpx;
 }
 .home-status-text {
   flex: 1;
@@ -301,6 +304,12 @@ button.home-share-invite {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.home-status.no-countdown .home-status-text {
+  flex: 0 1 auto;
+}
+.home-status.has-countdown .home-status-text {
+  flex: 1;
 }
 .home-status-segment-emphasis {
   color: rgba(255,255,255,0.92);
@@ -907,15 +916,19 @@ button.home-share-invite {
   color: var(--aurora-pink);
 }
 .quick-btn.button-primary .quick-icon.sample-plate {
-  background: rgba(10,14,39,0.14);
+  box-sizing: border-box;
+  background: rgba(10,14,39,0.82);
+  border: 1px solid rgba(255,255,255,0.08);
   box-shadow: none;
 }
 .quick-icon.sample-plate .action-sample .period-band {
   border: 0;
-  background: var(--text-on-accent);
+  background: var(--aurora-pink);
 }
 .quick-btn.btn-ghost .quick-icon.memory-tone {
-  transform: translateY(2rpx);
+  font-size: 24rpx;
+  /* 24rpx 心形在 40rpx 圆盘内下移 1rpx，补偿字形自身视觉重心。 */
+  transform: translateY(1rpx);
 }
 
 /* ===== Empty Room Guidance ===== */
@@ -985,7 +998,7 @@ button.home-share-invite {
 
 /* ===== Calendar Month Jump Sheet ===== */
 .jump-section {
-  margin-top: 18rpx;
+  margin-top: 20rpx;
 }
 .jump-today {
   min-height: 88rpx;
@@ -1022,16 +1035,9 @@ button.home-share-invite {
   color: rgba(255,255,255,0.72);
   white-space: nowrap;
 }
-.jump-section-title {
-  display: block;
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-assist);
-  line-height: var(--line-height-assist);
-  color: rgba(255,255,255,0.72);
-}
 .jump-year-stepper {
   min-height: 88rpx;
-  margin-top: 14rpx;
+  margin-top: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1079,7 +1085,7 @@ button.home-share-invite {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12rpx;
-  margin-top: 14rpx;
+  margin-top: 0;
 }
 .jump-option {
   min-height: 88rpx;
@@ -1097,6 +1103,9 @@ button.home-share-invite {
   background: rgba(255,255,255,0.07);
   border: 1px solid rgba(255,255,255,0.1);
   transition: background-color var(--duration-press) ease, color var(--duration-state) ease, transform var(--duration-press) var(--ease-out);
+}
+.jump-option-label {
+  transform: translateY(-2rpx);
 }
 .jump-option::after {
   content: '';
@@ -1130,7 +1139,7 @@ button.home-share-invite {
 }
 .jump-real-today-dot {
   position: absolute;
-  bottom: 8rpx;
+  bottom: 10rpx;
   left: 50%;
   width: 8rpx;
   height: 8rpx;
@@ -1333,6 +1342,9 @@ button.home-share-invite {
 }
 .memory-detail .detail-title {
   color: var(--color-memory);
+}
+.detail-author {
+  color: var(--text-secondary);
 }
 .detail-main {
   min-width: 0;
