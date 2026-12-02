@@ -333,8 +333,8 @@ test('monthly recap uses a glass overview, projected date badges and 24rpx copy 
   assert.match(badge, /border-radius:\s*var\(--radius-sm\)/)
   assert.match(badge, /background:\s*var\(--glass-bg\)/)
   assert.match(badge, /color:\s*var\(--aurora-pink\)/)
-  assert.match(ruleBody(wxss, '.recap-highlight-memory .recap-date-badge'), /color:\s*var\(--memory-gold\)/)
-  assert.match(readSource(path.join(repoRoot, 'app.wxss'), 'utf8'), /--memory-gold:\s*var\(--aurora-gold\)/)
+  assert.match(ruleBody(wxss, '.recap-highlight-memory .recap-date-badge'), /color:\s*var\(--color-memory\)/)
+  assert.doesNotMatch(readSource(path.join(repoRoot, 'app.wxss'), 'utf8'), /--memory-gold\s*:/)
 
   const main = ruleBody(wxss, '.recap-main')
   assert.match(main, /font-size:\s*var\(--font-size-body-lg\)/)

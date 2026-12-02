@@ -383,6 +383,25 @@ test('day detail empty text clears 4.5:1 on canvas and aurora-peak sheet composi
   }
 })
 
+test('monthly recap date badges keep semantic text above 4.5:1 on their sheet composite', () => {
+  const cases = [
+    ['period', '.recap-date-badge', 'var(--aurora-pink)'],
+    ['memory', '.recap-highlight-memory .recap-date-badge', 'var(--color-memory)']
+  ]
+  for (const [kind, selector, expectedColor] of cases) {
+    const declared = declarationOf('pages/index/index.wxss', selector, 'color')
+    assert.equal(declared, expectedColor, `${kind} badges keep their independent semantic color`)
+    const text = layerPaint(declared)
+    for (const surface of stackSurfaces([
+      ['pages/shared/confirmation-sheet.wxss', '.day-action-sheet'],
+      ['pages/index/index.wxss', '.recap-date-badge']
+    ])) {
+      const ratio = contrastOn(text, surface)
+      assert.ok(ratio >= 4.5, `${kind} date badge on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+    }
+  }
+})
+
 test('edit-form field errors reuse the one warning red and clear 4.5:1 on the form card', () => {
   // issue #156：字段错误是警示红族的一种形态，不另立一种红；红字直接落在表单玻璃卡上
   // 两个编辑页共用 app.wxss 的同一条规则
@@ -406,16 +425,21 @@ test('year and month expansion carets share the secondary text color', () => {
   assert.equal(declarationOf('pages/period/period.wxss', '.fold-caret', 'color'), 'var(--text-secondary)')
 })
 
-test('list flow tag rose text clears 4.5:1 on its quiet tint over the list card', () => {
+test('read-only flow and symptom tags clear 4.5:1 on quiet-card composites', () => {
   const file = 'pages/period/period.wxss'
-  const color = declarationOf(file, '.item-tag.flow', 'color')
-  assert.equal(color, ROSE)
-  assert.equal(declarationOf(file, '.item-tag.flow', 'border-color'), 'rgba(232,144,158,0.45)')
-  const fill = cssColor(declarationOf(file, '.item-tag.flow', 'background'))
-  for (const card of stackSurfaces([['app.wxss', '.premium-card']])) {
-    const surface = composite(card, fill, fill.a)
-    const ratio = contrastOn(layerPaint(color), surface)
-    assert.ok(ratio >= 4.5, `list flow tag ${color} on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+  for (const [selector, expectedColor, expectedFill] of [
+    ['.item-tag.flow', ROSE, 'rgba(232,144,158,0.12)'],
+    ['.item-tag', 'var(--text-secondary)', 'rgba(255,255,255,0.07)']
+  ]) {
+    const color = declarationOf(file, selector, 'color')
+    assert.equal(color, expectedColor)
+    assert.equal(declarationOf(file, selector, 'background'), expectedFill)
+    const fill = cssColor(expectedFill)
+    for (const card of stackSurfaces([['app.wxss', '.quiet-card']])) {
+      const surface = composite(card, fill, fill.a)
+      const ratio = contrastOn(layerPaint(color), surface)
+      assert.ok(ratio >= 4.5, `${selector} ${color} on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+    }
   }
 })
 
