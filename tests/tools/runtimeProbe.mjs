@@ -56,7 +56,7 @@ export function runtimeProbeCommand(action, proofFile = path.join(root, '.scratc
   const saved = JSON.parse(readFileSync(proofPath, 'utf8'))
   const privateConfigRestored = Boolean(saved.privateConfigRestore)
   if (privateConfigRestored) restorePrivateConfig(projectRoot, saved.privateConfigRestore)
-  const probe = { modulePath: saved.modulePath, nonce: saved.nonce, sourceFingerprint: saved.sourceFingerprint }
+  const probe = { modulePath: saved.modulePath, nonce: saved.nonce, sourceFingerprint: saved.sourceFingerprint, projectPath: saved.projectPath }
   removeRuntimeProbe(projectRoot, probe)
   unlinkSync(proofPath)
   return { status: 'cleaned', privateConfigRestored }

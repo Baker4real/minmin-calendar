@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import sourceFiles from './sourceFiles.js'
-import { classifyCaptureEvidence, fingerprintRuntimeSources } from './tools/captureEvidence.mjs'
+import { classifyCaptureEvidence, createCaptureEvidenceContext } from './tools/captureEvidence.mjs'
 
 const COMPONENTS = {
   calendar: {
@@ -209,11 +209,10 @@ function relatedTests(projectPath, terms) {
     .map(({ matches, ...test }) => test)
 }
 
-function captureEvidence(projectPath, captureFile, routes) {
+function captureEvidence(projectPath, captureFile, routes, context) {
   const absolute = path.resolve(projectPath, captureFile)
-  const current = fingerprintRuntimeSources(projectPath)
   if (!existsSync(absolute)) {
-    return { file: relative(projectPath, absolute), status: 'not-captured', currentFingerprint: current.fingerprint, counts: {}, entries: [] }
+    return { file: relative(projectPath, absolute), status: 'not-captured', currentFingerprint: context.sourceFingerprint, counts: {}, entries: [] }
   }
   const entries = readFileSync(absolute, 'utf8').split('\n').filter(line => line.trim()).map((line, index) => {
     let evidence
@@ -231,7 +230,7 @@ function captureEvidence(projectPath, captureFile, routes) {
       density: evidence.density,
       viewport: evidence.viewport,
       capturedAt: evidence.capturedAt,
-      classification: classifyCaptureEvidence(evidence, current.fingerprint)
+      classification: classifyCaptureEvidence(evidence, context)
     }
   }).filter(Boolean)
   const counts = {}
@@ -239,7 +238,7 @@ function captureEvidence(projectPath, captureFile, routes) {
   return {
     file: relative(projectPath, absolute),
     status: entries.length ? 'captured' : 'no-matching-route',
-    currentFingerprint: current.fingerprint,
+    currentFingerprint: context.sourceFingerprint,
     counts,
     entries: entries.slice(-12)
   }
@@ -249,10 +248,14 @@ export function listAuditComponents() {
   return Object.entries(COMPONENTS).map(([id, component]) => ({ id, label: component.label, sources: component.sources }))
 }
 
-export function buildAuditSummary({ projectPath, component = 'calendar', captureFile = '.scratch/screenshots/captures.jsonl' }) {
+export function buildAuditSummary({ projectPath, component = 'calendar', captureFile = '.scratch/screenshots/captures.jsonl', runtimeProof = null, wsEndpoint = null }) {
   const root = path.resolve(projectPath)
   const definition = COMPONENTS[component]
   if (!definition) throw new Error(`Unknown component "${component}". Use --list-components.`)
+  const probe = typeof runtimeProof === 'string'
+    ? JSON.parse(readFileSync(path.resolve(root, runtimeProof), 'utf8'))
+    : runtimeProof
+  const captureContext = createCaptureEvidenceContext({ projectPath: root, runtimeProof: probe, wsEndpoint })
   const sources = definition.sources.map(file => readSource(root, file))
   return {
     schemaVersion: 1,
@@ -263,7 +266,7 @@ export function buildAuditSummary({ projectPath, component = 'calendar', capture
     componentStatus: componentStatus(sources, definition),
     motion: motionInventory(sources, definition.motion),
     tests: relatedTests(root, definition.terms),
-    evidence: captureEvidence(root, captureFile, definition.routes)
+    evidence: captureEvidence(root, captureFile, definition.routes, captureContext)
   }
 }
 
@@ -272,6 +275,8 @@ export function parseAuditArguments(argv) {
     projectPath: process.cwd(),
     component: 'calendar',
     captureFile: '.scratch/screenshots/captures.jsonl',
+    runtimeProof: null,
+    wsEndpoint: null,
     list: false,
     compact: false,
     outFile: null
@@ -282,13 +287,15 @@ export function parseAuditArguments(argv) {
       result.list = true
     } else if (argument === '--compact') {
       result.compact = true
-    } else if (['--component', '--project', '--captures', '--out'].includes(argument)) {
+    } else if (['--component', '--project', '--captures', '--runtime-proof', '--ws', '--out'].includes(argument)) {
       const value = argv[index + 1]
       if (!value || value.startsWith('--')) throw new Error(`${argument} requires a value.`)
       index += 1
       if (argument === '--component') result.component = value
       if (argument === '--project') result.projectPath = path.resolve(value)
       if (argument === '--captures') result.captureFile = value
+      if (argument === '--runtime-proof') result.runtimeProof = value
+      if (argument === '--ws') result.wsEndpoint = value
       if (argument === '--out') result.outFile = value
     } else {
       throw new Error(`Unknown argument: ${argument}`)

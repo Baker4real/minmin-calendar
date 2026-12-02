@@ -37,7 +37,7 @@ test('runtime source fingerprint follows app, pages and utils content only', asy
 
 test('capture evidence binds state, density, viewport and source identity', async t => {
   const root = project(t)
-  const { buildCaptureEvidence, classifyCaptureEvidence } = await loadModule()
+  const { buildCaptureEvidence, classifyCaptureEvidence, createCaptureEvidenceContext } = await loadModule()
   const evidence = buildCaptureEvidence({
     projectPath: root,
     file: 'home.png',
@@ -47,19 +47,21 @@ test('capture evidence binds state, density, viewport and source identity', asyn
     density: 'compact',
     capturedAt: '2026-11-04T00:00:00.000Z'
   })
+  const context = createCaptureEvidenceContext({ projectPath: root })
 
   assert.equal(evidence.captureToolVersion, 2)
   assert.equal(evidence.state, 'home:legend')
   assert.equal(evidence.density, 'compact')
   assert.deepEqual(evidence.viewport, { width: 320, height: 568 })
-  assert.equal(classifyCaptureEvidence(evidence, evidence.source.fingerprint), 'runtime-unconfirmed')
-  assert.equal(classifyCaptureEvidence(evidence, '0'.repeat(64)), 'stale')
+  assert.equal(classifyCaptureEvidence(evidence, context), 'runtime-unconfirmed')
+  assert.equal(classifyCaptureEvidence(evidence, { ...context, sourceFingerprint: '0'.repeat(64) }), 'stale')
 })
 
 test('a new compile challenge rejects an old loaded build and source drift', async t => {
   const root = project(t)
-  const { prepareRuntimeProbe, confirmRuntimeProbe, removeRuntimeProbe, fingerprintRuntimeSources, buildCaptureEvidence, classifyCaptureEvidence } = await loadModule()
+  const { prepareRuntimeProbe, confirmRuntimeProbe, removeRuntimeProbe, buildCaptureEvidence, classifyCaptureEvidence, createCaptureEvidenceContext } = await loadModule()
   const first = prepareRuntimeProbe(root)
+  assert.equal(first.projectPath, path.resolve(root))
   const load = require('node:module').createRequire(path.join(root, 'capture.cjs'))
   const firstLoaded = load('./utils/__captureProbe.js')
   removeRuntimeProbe(root, first)
@@ -69,11 +71,13 @@ test('a new compile challenge rejects an old loaded build and source drift', asy
   delete load.cache[load.resolve('./utils/__captureProbe.js')]
   const loaded = load('./utils/__captureProbe.js')
   const runtime = confirmRuntimeProbe(root, second, loaded)
-  const evidence = buildCaptureEvidence({ projectPath: root, file: 'confirmed.png', runtime })
-  assert.equal(classifyCaptureEvidence(evidence, fingerprintRuntimeSources(root).fingerprint), 'current')
+  const wsEndpoint = 'ws://127.0.0.1:9420'
+  const evidence = buildCaptureEvidence({ projectPath: root, file: 'confirmed.png', runtime, wsEndpoint })
+  assert.equal(evidence.runtime.wsPort, 9420)
+  assert.equal(classifyCaptureEvidence(evidence, createCaptureEvidenceContext({ projectPath: root, runtimeProof: second, wsEndpoint })), 'current')
   fs.writeFileSync(path.join(root, 'app.wxss'), 'page {color:red}')
   assert.throws(() => confirmRuntimeProbe(root, second, loaded), /source changed/)
-  assert.equal(classifyCaptureEvidence(evidence, fingerprintRuntimeSources(root).fingerprint), 'stale')
+  assert.equal(classifyCaptureEvidence(evidence, createCaptureEvidenceContext({ projectPath: root, runtimeProof: second, wsEndpoint })), 'stale')
   removeRuntimeProbe(root, second)
 })
 
@@ -88,33 +92,76 @@ test('compile probe preparation never overwrites and cleanup refuses modified co
 })
 
 test('legacy screenshots without a source fingerprint are historical, not current', async t => {
-  const { classifyCaptureEvidence } = await loadModule()
+  const root = project(t)
+  const { classifyCaptureEvidence, createCaptureEvidenceContext } = await loadModule()
   const legacy = { file: 'old.png', route: 'pages/index/index', viewport: { width: 390, height: 844 } }
-  assert.equal(classifyCaptureEvidence(legacy, '0'.repeat(64)), 'historical-unbound')
+  assert.equal(classifyCaptureEvidence(legacy, createCaptureEvidenceContext({ projectPath: root })), 'historical-unbound')
 })
 
-test('current-only acceptance rejects stale, unconfirmed and historical evidence, then accepts a recaptured challenge', async t => {
+test('current-only acceptance requires the expected nonce, canonical worktree and actual ws port', async t => {
   const root = project(t)
-  const { assertCurrentCaptureEvidence, buildCaptureEvidence, fingerprintRuntimeSources } = await loadModule()
-  const source = fingerprintRuntimeSources(root)
-  const runtime = {
-    status: 'confirmed',
-    method: 'compiled-module-challenge',
-    modulePath: 'utils/__captureProbe.js',
-    nonce: '123e4567-e89b-42d3-a456-426614174000',
-    sourceFingerprint: source.fingerprint
+  const {
+    assertCurrentCaptureEvidence,
+    buildCaptureEvidence,
+    confirmRuntimeProbe,
+    createCaptureEvidenceContext,
+    prepareRuntimeProbe,
+    removeRuntimeProbe
+  } = await loadModule()
+  const probe = prepareRuntimeProbe(root)
+  const load = require('node:module').createRequire(path.join(root, 'capture.cjs'))
+  const runtime = confirmRuntimeProbe(root, probe, load('./utils/__captureProbe.js'))
+  const wsEndpoint = 'ws://127.0.0.1:9420'
+  const context = createCaptureEvidenceContext({ projectPath: root, runtimeProof: probe, wsEndpoint })
+  const current = buildCaptureEvidence({ projectPath: root, file: 'current.png', runtime, wsEndpoint })
+  const without = key => {
+    const evidence = { ...current, runtime: { ...current.runtime } }
+    delete evidence.runtime[key]
+    return evidence
   }
-  const current = buildCaptureEvidence({ projectPath: root, file: 'current.png', runtime })
   const rejected = [
-    { ...current, file: 'stale.png', source: { ...source, fingerprint: '0'.repeat(64) } },
+    { ...current, file: 'stale.png', source: { ...current.source, fingerprint: '0'.repeat(64) } },
     { ...current, file: 'unconfirmed.png', runtime: { status: 'unconfirmed' } },
-    { file: 'historical.png', route: 'pages/index/index' }
+    { file: 'historical.png', route: 'pages/index/index' },
+    { ...current, file: 'old-nonce.png', runtime: { ...runtime, wsPort: 9420, nonce: '123e4567-e89b-42d3-a456-426614174000' } },
+    { ...without('nonce'), file: 'missing-nonce.png' },
+    { ...current, file: 'other-worktree.png', runtime: { ...runtime, wsPort: 9420, projectPath: `${root}-other` } },
+    { ...without('projectPath'), file: 'missing-worktree.png' },
+    { ...current, file: 'other-port.png', runtime: { ...runtime, wsPort: 9421 } },
+    { ...without('wsPort'), file: 'missing-port.png' },
+    { ...current, file: 'other-module.png', runtime: { ...runtime, wsPort: 9420, modulePath: 'utils/other.js' } },
+    { ...current, file: 'other-method.png', runtime: { ...runtime, wsPort: 9420, method: 'evaluate-assignment' } },
+    { ...current, file: 'other-runtime-source.png', runtime: { ...runtime, wsPort: 9420, sourceFingerprint: '0'.repeat(64) } }
   ]
   assert.deepEqual(rejected.map(evidence => {
-    assert.throws(() => assertCurrentCaptureEvidence(evidence, source.fingerprint), /Capture evidence rejected/)
+    assert.throws(() => assertCurrentCaptureEvidence(evidence, context), /Capture evidence rejected/, evidence.file)
     return evidence.file
-  }), ['stale.png', 'unconfirmed.png', 'historical.png'])
+  }), [
+    'stale.png', 'unconfirmed.png', 'historical.png', 'old-nonce.png', 'missing-nonce.png',
+    'other-worktree.png', 'missing-worktree.png', 'other-port.png', 'missing-port.png',
+    'other-module.png', 'other-method.png', 'other-runtime-source.png'
+  ])
+  assert.throws(() => assertCurrentCaptureEvidence(current, current.source.fingerprint), /Capture evidence rejected/)
 
-  const recovered = buildCaptureEvidence({ projectPath: root, file: 'recovered.png', runtime })
-  assert.equal(assertCurrentCaptureEvidence(recovered, source.fingerprint), recovered)
+  const recovered = buildCaptureEvidence({ projectPath: root, file: 'recovered.png', runtime, wsEndpoint })
+  assert.equal(assertCurrentCaptureEvidence(recovered, context), recovered)
+  removeRuntimeProbe(root, probe)
+})
+
+test('runtime proof and capture evidence reject a different worktree or missing and invalid ws ports', async t => {
+  const root = project(t)
+  const { buildCaptureEvidence, confirmRuntimeProbe, createCaptureEvidenceContext, prepareRuntimeProbe, removeRuntimeProbe } = await loadModule()
+  const probe = prepareRuntimeProbe(root)
+  const load = require('node:module').createRequire(path.join(root, 'capture.cjs'))
+  const loaded = load('./utils/__captureProbe.js')
+  const runtime = confirmRuntimeProbe(root, probe, loaded)
+  const otherWorktree = { ...probe, projectPath: `${root}-other` }
+  assert.throws(() => confirmRuntimeProbe(root, otherWorktree, loaded), /worktree/)
+  assert.throws(() => createCaptureEvidenceContext({ projectPath: root, runtimeProof: otherWorktree, wsEndpoint: 'ws://127.0.0.1:9420' }), /worktree/)
+  for (const wsEndpoint of [undefined, '', 'not-a-url', 'ws://127.0.0.1', 'ws://127.0.0.1:abc', 'ws://127.0.0.1:0', 'ws://127.0.0.1:65536']) {
+    assert.throws(() => buildCaptureEvidence({ projectPath: root, file: 'invalid-ws.png', runtime, wsEndpoint }), /ws.*port/i, String(wsEndpoint))
+  }
+  assert.throws(() => createCaptureEvidenceContext({ projectPath: root, runtimeProof: probe }), /ws.*port/i)
+  assert.throws(() => createCaptureEvidenceContext({ projectPath: root, wsEndpoint: 'ws://127.0.0.1:9420' }), /runtime proof/i)
+  removeRuntimeProbe(root, probe)
 })

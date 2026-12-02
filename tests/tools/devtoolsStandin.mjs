@@ -25,7 +25,8 @@
 // CLI:  npm run devtools:standin -- --demo [--simulate-reset] [--out <dir>] [--ws ws://127.0.0.1:9420]
 //       npm run devtools:standin -- --restore   (after a hard kill: puts the saved storage snapshot back)
 // Current evidence: pass runtimeProof (probe object or proof JSON path) to withStandin/openStandin; every
-// screenshot confirms the compiled probe before and after capture and writes source/runtime/state/density.
+// screenshot confirms the compiled nonce/worktree before and after capture and writes source/runtime/state/
+// density plus the parsed actual ws port. A truncated pre/post page-data scan refuses capture without writes.
 // Screenshots, captures.jsonl and the recovery file live under .scratch/standin/ (git-ignored).
 // Never logs storage values, the real room code or record contents; the recovery file holds the snapshot
 // only while a run is active and is overwritten without values after a verified restore.
@@ -1135,7 +1136,7 @@ export class StandinSession {
     const foreign = s.ids.filter(id => !id.startsWith(ID_PREFIX))
     if (foreign.length) throw new StandinAbort(`${foreign.length} non-stand-in record id(s) in page data; capture refused (goto a page after opening the stand-in first)`)
     if (this.realRoomCode && s.codes.includes(this.realRoomCode)) throw new StandinAbort('the real room code is present in page data; capture refused')
-    if (s.truncated) warn('page data scan hit its node limit; ids beyond it were not checked')
+    if (s.truncated) throw new StandinAbort('page data scan truncated before every node was checked; capture refused')
     return s
   }
 
@@ -1227,7 +1228,8 @@ export class StandinSession {
         viewport: { width: info.windowWidth, height: info.windowHeight },
         state,
         density: pageData && pageData.calendarDensity ? pageData.calendarDensity : (pre.route === HOME ? this.scenario.density : null),
-        runtime
+        runtime,
+        wsEndpoint: this.ws
       }),
       image: {
         width: size.width,
