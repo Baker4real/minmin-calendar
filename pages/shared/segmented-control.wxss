@@ -19,7 +19,7 @@
 /* 卡内变体：绑定与设置共用内凹深色轻玻璃轨道。 */
 .density-control,
 .tab-bar {
-  padding: 6rpx;
+  padding: 4rpx;
   border-radius: var(--radius-card);
   background: rgba(10,14,39,0.45);
   border: 1px solid rgba(255,255,255,0.07);
@@ -37,9 +37,9 @@
 .segment-thumb {
   position: absolute;
   z-index: 0;
-  top: 6rpx;
-  bottom: 6rpx;
-  left: 6rpx;
+  top: 4rpx;
+  bottom: 4rpx;
+  left: 4rpx;
   box-sizing: border-box;
   background: rgba(232,144,158,0.14);
   border: 1px solid rgba(232,144,158,0.48);
@@ -49,7 +49,7 @@
 }
 .tab-bar .segment-thumb,
 .density-control .segment-thumb {
-  width: calc((100% - 22rpx) / 2);
+  width: calc((100% - 18rpx) / 2);
 }
 .segment-control .segment-thumb {
   top: 4rpx;
@@ -59,7 +59,7 @@
 }
 .tab-bar .segment-thumb.segment-thumb-columns-3,
 .density-control .segment-thumb.segment-thumb-columns-3 {
-  width: calc((100% - 32rpx) / 3);
+  width: calc((100% - 28rpx) / 3);
 }
 .segment-control .segment-thumb.segment-thumb-columns-3 {
   width: calc((100% - 28rpx) / 3);

@@ -31,6 +31,7 @@ const FONT_ROLE_TOKENS = {
 // 新增例外必须在此登记 file + selector + 当前值，登记即评审；scale-hold 还必须在 DESIGN 写明原因。
 const TYPOGRAPHY_EXCEPTIONS = [
   { file: 'pages/index/index.wxss', selector: '.quick-icon', kind: 'glyph', value: '32rpx' },
+  { file: 'pages/index/index.wxss', selector: '.quick-btn.btn-ghost .quick-icon.memory-tone', kind: 'glyph', value: '24rpx' },
   { file: 'pages/index/index.wxss', selector: '.sheet-action-icon', kind: 'glyph', value: '26rpx' },
   { file: 'pages/index/index.wxss', selector: '.home-status-text', kind: 'scale-hold', value: '32rpx' },
   { file: 'pages/index/index.wxss', selector: '.quick-text', kind: 'scale-hold', value: '28rpx' },
@@ -193,7 +194,6 @@ const TEXT_WEIGHT_ROLES = [
   ['pages/index/index.wxss', '.no-room-desc', 'assist'],
   ['pages/index/index.wxss', '.jump-today-label', 'control'],
   ['pages/index/index.wxss', '.jump-today-date', 'assist'],
-  ['pages/index/index.wxss', '.jump-section-title', 'assist'],
   ['pages/index/index.wxss', '.jump-year-value', 'control'],
   ['pages/index/index.wxss', '.jump-option', 'control'],
   ['pages/index/index.wxss', '.sheet-subtitle', 'assist'],

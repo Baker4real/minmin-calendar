@@ -135,16 +135,18 @@ test('period edit chips keep the 88rpx touch floor', () => {
   )
 })
 
-// issue #225 的列表经量弱态保持不变；#270 后分段选中底与描边由滑块承载，不再与标签共用一层样式。
-test('list flow tag keeps its quiet rose treatment beside the moving segment thumb', () => {
+// #294 的列表标签是只读分类，不与分段滑块或编辑页可点芯片共用形状和描边。
+test('list flow tag uses a twelve-percent rose flat tint without an outline', () => {
   for (const [property, expected] of [
     ['color', '#E8909E'],
-    ['background', 'rgba(232,144,158,0.08)'],
-    ['border-color', 'rgba(232,144,158,0.45)']
+    ['background', 'rgba(232,144,158,0.12)']
   ]) {
     const flowValue = declarationFor(PERIOD_LIST_WXSS, '.item-tag.flow', property)
     assert.equal(property === 'color' ? cssColorToHex(flowValue) : flowValue, expected)
   }
+  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag.flow', 'border-color'), undefined)
+  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'border'), '0')
+  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'border-radius'), 'var(--radius-sm)')
   assert.equal(cssColorToHex(declarationFor(PERIOD_LIST_WXSS, '.segment-option.active', 'color')), '#E8909E')
   assert.equal(declarationFor(PERIOD_LIST_WXSS, '.segment-thumb', 'background'), 'rgba(232,144,158,0.14)')
   assert.equal(declarationFor(PERIOD_LIST_WXSS, '.segment-thumb', 'border'), '1px solid rgba(232,144,158,0.48)')
@@ -158,9 +160,11 @@ test('list flow tag quiet treatment leaves the in-progress duration solid', () =
   assert.equal(declarationFor(PERIOD_EDIT_WXSS, '.flow-chip.active', 'background'), 'rgba(232,144,158,0.08)')
 })
 
-test('list symptom tags stay neutral — no rose fill, no gold', () => {
+test('list symptom tags use a seven-percent white flat tint with secondary text', () => {
   assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'color'), 'var(--text-secondary)')
-  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'background'), 'var(--glass-bg)')
+  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'background'), 'rgba(255,255,255,0.07)')
+  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'border'), '0')
+  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'border-radius'), 'var(--radius-sm)')
   const symptomRule = ruleTextFor(PERIOD_LIST_WXSS, '.item-tag')
   assert.doesNotMatch(symptomRule, /aurora-pink|232,\s*144,\s*158/)
 })

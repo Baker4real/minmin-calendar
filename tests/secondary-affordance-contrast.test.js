@@ -164,6 +164,7 @@ const CASES = [
   // 月份导航在吸顶区里；静态 D1 的 86%→94% 海军渐变与底层极光逐站合成（#255）
   { file: 'pages/index/index.wxss', selector: '.nav-btn', surfaces: [['pages/index/index.wxss', '.home-sticky'], ['pages/index/index.wxss', '.month-nav']], note: '月份前后切换箭头' },
   { file: 'app.wxss', selector: '.nav-back', surfaces: [['app.wxss', '.nav-back-surface']], note: '导航返回箭头' },
+  { file: 'pages/index/index.wxss', selector: '.month-title', surfaces: [['pages/index/index.wxss', '.home-sticky'], ['pages/index/index.wxss', '.month-nav'], ['pages/index/index.wxss', '.month-title-trigger']], note: '月份标题' },
   { file: 'pages/index/index.wxss', selector: '.month-title-caret', surfaces: [['pages/index/index.wxss', '.home-sticky'], ['pages/index/index.wxss', '.month-nav'], ['pages/index/index.wxss', '.month-title-trigger']], note: '月份选择器 caret' },
   { file: 'pages/period/period.wxss', selector: '.record-empty', surfaces: [], note: '记录 tab 加载失败重试入口' },
   // 绑定页条目按收敛后的 Aurora 海军面验收（issue #104）：紫域画布/紫卡覆盖已删，
@@ -212,6 +213,24 @@ test('every clickable arrow and secondary entry meets the secondary-text contras
       if (ratio < MIN_SECONDARY_RATIO) {
         failures.push(`${caseItem.note} ${caseItem.selector}: ${fg} on ${bg} = ${ratio.toFixed(2)}:1`)
       }
+    }
+  }
+  assert.deepEqual(failures, [])
+})
+
+test('bind incomplete room-code action keeps neutral text at 4.5:1 on canvas and aurora-peak glass', () => {
+  const caseItem = {
+    file: 'pages/bind/bind.wxss',
+    selector: '.btn-premium.join-code-inert',
+    surfaces: [['app.wxss', '.premium-card']]
+  }
+  assert.equal(declarationsFor(caseItem.file, caseItem.selector).color, 'var(--text-secondary)')
+  const failures = []
+  for (const [index, ground] of GROUNDS.entries()) {
+    const { fg, bg } = effectivePair(caseItem, ground)
+    const ratio = contrastRatio(fg, bg)
+    if (ratio < MIN_SECONDARY_RATIO) {
+      failures.push(`${index === 0 ? 'canvas' : 'aurora peak'}: ${fg} on ${bg} = ${ratio.toFixed(2)}:1`)
     }
   }
   assert.deepEqual(failures, [])
