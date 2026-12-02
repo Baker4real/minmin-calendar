@@ -351,6 +351,42 @@ test('memory editor uses a clickable journal date letter and a 280rpx placeholde
   assert.match(raw, /aria-label="欢乐时光内容"/)
 })
 
+test('memory journal letter and writing well rest directly on the premium card', () => {
+  const rules = parseWxssRules(readRawPageFile('pages/memory/edit/edit.wxss'))
+  const letter = rules.find(rule => rule.selectors.includes('.memory-date-letter'))
+  const note = rules.find(rule => rule.selectors.includes('.memory-note-input'))
+  assert.ok(letter, 'the journal date has a local letter treatment')
+  assert.ok(note, 'the writing well has a local letter treatment')
+
+  for (const [selector, rule] of [['date letter', letter], ['writing well', note]]) {
+    assert.equal(rule.decls.background, 'transparent', `${selector} has no independent dark fill at rest`)
+    assert.equal(rule.decls['border-color'], 'transparent', `${selector} has no visible hard frame at rest`)
+    assert.equal(rule.decls['box-shadow'], 'none', `${selector} has no inset well shadow at rest`)
+  }
+  assert.equal(letter.decls['border-bottom-color'], 'rgba(255,255,255,0.08)', 'the date letter keeps only its 1px 8% white separator')
+  assert.equal(letter.decls['border-radius'], '0', 'the date letter does not read as a nested card')
+  assert.equal(note.decls['min-height'], '280rpx', 'the writing well floor stays intact')
+})
+
+test('memory letter feedback lights rose without restoring nested wells', () => {
+  const rules = parseWxssRules(readRawPageFile('pages/memory/edit/edit.wxss'))
+  const focused = rules.find(rule => rule.selectors.includes('.form-control.form-control-focused'))
+  assert.ok(focused, 'memory reuses the registered local focus selector')
+  assert.equal(focused.decls.background, 'rgba(10,14,39,0.12)', 'focus adds only a faint deep writing surface')
+  assert.equal(focused.decls['box-shadow'], '0 0 0 4rpx rgba(232,144,158,0.14)', 'focus keeps the soft outer rose glow without an inset shadow')
+
+  for (const selector of ['.memory-date-letter.memory-date-letter-hover', '.memory-date-letter.form-control-focused']) {
+    const letterFeedback = rules.find(rule => rule.selectors.includes(selector))
+    assert.ok(letterFeedback, `${selector} uses the quiet rose treatment`)
+    assert.equal(letterFeedback.decls.background, 'rgba(232,144,158,0.08)')
+    assert.equal(letterFeedback.decls['border-color'], 'transparent')
+    assert.equal(letterFeedback.decls['border-bottom-color'], 'rgba(232,144,158,0.45)')
+    if (selector === '.memory-date-letter.form-control-focused') {
+      assert.equal(letterFeedback.decls['box-shadow'], 'none', 'the date eyebrow never grows an outer focus ring')
+    }
+  }
+})
+
 test('record edit pages isolate delete loading, constrain period dates, and cap notes', () => {
   const periodEditWxml = readPageFile('pages/period/edit/edit.wxml')
   const memoryEditWxml = readPageFile('pages/memory/edit/edit.wxml')

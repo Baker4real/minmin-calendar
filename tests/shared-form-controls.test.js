@@ -46,6 +46,7 @@ test('three date fields and three period chip groups use the shared field templa
   assert.equal(occurrences(period, /<template is="sharedChoiceChip"/g), 3, 'status, flow and symptom options share the chip template')
   assert.doesNotMatch(period, /<picker\b/, 'period keeps no local date-picker markup')
   assert.doesNotMatch(memory, /<picker\b/, 'memory keeps no local date-picker markup')
+  assert.match(shared, /hover-class="\{\{journal \? 'memory-date-letter-hover' : 'form-picker-hover'\}\}"/, 'only the journal letter changes its press class')
 })
 
 test('both edit pages import shared form, notice, and fixed-action rules from one stylesheet', () => {

@@ -23,6 +23,12 @@
 }
 .memory-date-letter {
   gap: 16rpx;
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: rgba(255,255,255,0.08);
+  border-radius: 0;
+  box-shadow: none;
+  transition: border-color var(--duration-press) ease, background-color var(--duration-press) ease;
 }
 .memory-heart {
   flex-shrink: 0;
@@ -55,6 +61,33 @@
 }
 .memory-note-input {
   min-height: 280rpx;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.form-control.form-control-focused {
+  background: rgba(10,14,39,0.12);
+  box-shadow: 0 0 0 4rpx rgba(232,144,158,0.14);
+}
+.memory-date-letter:active,
+.memory-date-letter.memory-date-letter-hover {
+  background: rgba(232,144,158,0.08);
+  border-color: transparent;
+  border-bottom-color: rgba(232,144,158,0.45);
+  transition: border-color var(--duration-press-in) ease, background-color var(--duration-press-in) ease;
+}
+.memory-date-letter.form-control-focused {
+  background: rgba(232,144,158,0.08);
+  border-color: transparent;
+  border-bottom-color: rgba(232,144,158,0.45);
+  box-shadow: none;
 }
 
-/* 表单与草稿的减弱动效覆盖随共享规则收进 record-form.wxss。 */
+/* 共享表单继续承担输入焦点的双向过渡；本页只补眉题按压的减弱动效覆盖。 */
+@media (prefers-reduced-motion: reduce) {
+  .memory-date-letter,
+  .memory-date-letter:active,
+  .memory-date-letter.memory-date-letter-hover {
+    transition: none;
+  }
+}
