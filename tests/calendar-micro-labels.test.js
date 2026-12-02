@@ -32,7 +32,6 @@ const OUT_CELL_CAPTION_SELECTORS = [
   '.nav-tool',
   '.sheet-subtitle',
   '.sheet-action-desc',
-  '.jump-section-title',
   '.jump-today-date',
   '.detail-meaning-title',
   '.detail-meaning-text',

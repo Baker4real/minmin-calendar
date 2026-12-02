@@ -52,7 +52,6 @@
   </view>
 
   <view class="jump-section">
-    <text class="jump-section-title">年份</text>
     <view class="jump-year-stepper">
       <view
         class="jump-year-step {{jumpYearAtMin ? 'disabled' : ''}}"
@@ -77,7 +76,6 @@
   </view>
 
   <view class="jump-section">
-    <text class="jump-section-title">月份</text>
     <view class="jump-month-grid" aria-role="radiogroup" aria-label="月份">
       <view
         class="jump-option {{jumpYear == year && item.value == jumpMonth ? 'active' : ''}} {{item.isRealTodayMonth ? 'real-today' : ''}}"
@@ -87,7 +85,7 @@
         bindtap="selectJumpMonth"
         aria-role="radio"
         aria-label="选择{{item.label}}{{item.isRealTodayMonth ? '，本月' : ''}}"
-        aria-checked="{{jumpYear == year && item.value == jumpMonth}}" hover-start-time="20" hover-stay-time="70" hover-class="jump-option-hover">{{item.label}}<view wx:if="{{item.isRealTodayMonth}}" class="jump-real-today-dot" aria-hidden="true"></view></view>
+        aria-checked="{{jumpYear == year && item.value == jumpMonth}}" hover-start-time="20" hover-stay-time="70" hover-class="jump-option-hover"><text class="jump-option-label">{{item.label}}</text><view wx:if="{{item.isRealTodayMonth}}" class="jump-real-today-dot" aria-hidden="true"></view></view>
     </view>
   </view>
 </template>
@@ -122,11 +120,10 @@
     >
       <view class="detail-rail"></view>
       <view class="detail-copy">
-        <text class="text-pair-title detail-title">经期</text>
+        <text class="text-pair-title detail-title">经期<text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
         <text class="text-pair-desc detail-main">{{item.range}}</text>
         <text wx:if="{{item.metaText}}" class="text-pair-desc detail-meta">{{item.metaText}}</text>
         <text wx:if="{{item.note}}" class="text-pair-desc detail-meta detail-note">{{item.note}}</text>
-        <text wx:if="{{item.authorLabel}}" class="text-pair-desc detail-meta">{{item.authorLabel}}</text>
       </view>
       <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>
     </view>
@@ -144,9 +141,8 @@
     >
       <view class="detail-rail"></view>
       <view class="detail-copy">
-        <text class="text-pair-title detail-title">欢乐时光</text>
+        <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
         <text class="text-pair-desc detail-main">{{item.note}}</text>
-        <text wx:if="{{item.authorLabel}}" class="text-pair-desc detail-meta">{{item.authorLabel}}</text>
       </view>
       <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>
     </view>

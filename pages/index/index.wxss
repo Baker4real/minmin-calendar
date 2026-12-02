@@ -987,7 +987,7 @@ button.home-share-invite {
 
 /* ===== Calendar Month Jump Sheet ===== */
 .jump-section {
-  margin-top: 18rpx;
+  margin-top: 20rpx;
 }
 .jump-today {
   min-height: 88rpx;
@@ -1024,16 +1024,9 @@ button.home-share-invite {
   color: rgba(255,255,255,0.72);
   white-space: nowrap;
 }
-.jump-section-title {
-  display: block;
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-assist);
-  line-height: var(--line-height-assist);
-  color: rgba(255,255,255,0.72);
-}
 .jump-year-stepper {
   min-height: 88rpx;
-  margin-top: 14rpx;
+  margin-top: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1081,7 +1074,7 @@ button.home-share-invite {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12rpx;
-  margin-top: 14rpx;
+  margin-top: 0;
 }
 .jump-option {
   min-height: 88rpx;
@@ -1099,6 +1092,9 @@ button.home-share-invite {
   background: rgba(255,255,255,0.07);
   border: 1px solid rgba(255,255,255,0.1);
   transition: background-color var(--duration-press) ease, color var(--duration-state) ease, transform var(--duration-press) var(--ease-out);
+}
+.jump-option-label {
+  transform: translateY(-2rpx);
 }
 .jump-option::after {
   content: '';
@@ -1132,7 +1128,7 @@ button.home-share-invite {
 }
 .jump-real-today-dot {
   position: absolute;
-  bottom: 8rpx;
+  bottom: 10rpx;
   left: 50%;
   width: 8rpx;
   height: 8rpx;
@@ -1337,6 +1333,9 @@ button.home-share-invite {
 }
 .memory-detail .detail-title {
   color: var(--color-memory);
+}
+.detail-author {
+  color: var(--text-secondary);
 }
 .detail-main {
   min-width: 0;

@@ -193,7 +193,6 @@ const TEXT_WEIGHT_ROLES = [
   ['pages/index/index.wxss', '.no-room-desc', 'assist'],
   ['pages/index/index.wxss', '.jump-today-label', 'control'],
   ['pages/index/index.wxss', '.jump-today-date', 'assist'],
-  ['pages/index/index.wxss', '.jump-section-title', 'assist'],
   ['pages/index/index.wxss', '.jump-year-value', 'control'],
   ['pages/index/index.wxss', '.jump-option', 'control'],
   ['pages/index/index.wxss', '.sheet-subtitle', 'assist'],
