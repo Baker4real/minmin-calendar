@@ -118,8 +118,9 @@
           </view>
         </view>
       </view>
-      <!-- 空态断言句只在确认没有失败时出现：成功加载 0 条后再刷新失败时，数字保留 0，语境由重试行解释 -->
-      <view wx:elif="{{periodCount === 0 && !loading && !loadFailed}}" class="empty-state record-empty">
+      <!-- 空态只在成功同步 0 条且当前没有失败时出现；刷新失败时由重试行解释。 -->
+      <view wx:elif="{{hasLoaded && periodCount === 0 && !loading && !loadFailed}}" class="empty-state record-empty">
+        <view class="record-empty-heart" aria-hidden="true"></view>
         <text>经期开始那天点「{{periodQuickLabel}}」；{{predictionThresholdText}}</text>
       </view>
 
@@ -204,8 +205,9 @@
         </view>
       </view>
 
-      <!-- 空态断言句只在确认没有失败时出现，与经期列表的失败语境规则一致 -->
-      <view wx:elif="{{memoryCount === 0 && !memoryLoading && !memoryLoadFailed}}" class="empty-state record-empty">
+      <!-- 空态只在成功同步 0 条且当前没有失败时出现，与经期列表的规则一致。 -->
+      <view wx:elif="{{memoryHasLoaded && memoryCount === 0 && !memoryLoading && !memoryLoadFailed}}" class="empty-state record-empty">
+        <view class="record-empty-heart" aria-hidden="true"></view>
         <text>想记的那天点「记欢乐时光」，写一句就留在日历上</text>
       </view>
 

@@ -610,11 +610,13 @@ test('every tappable control carries its own hover-class, painted by an :active 
     for (const control of tapControls(wxmlElementTree(readSource(file, 'utf8')))) {
       const label = `${relative} <${control.tag} class="${control.attrs.class || ''}">`
       const hover = control.attrs['hover-class'] || ''
-      // 共享芯片把现有 flow/symptom 类名作为 data 修饰传入，逐个核对真实 hover 类。
-      const hovers = hover === '{{chipClass}}-hover' ? sharedChipHovers : [hover]
+      // 共享芯片和信笺/标准日期分支各自把修饰类传给同一控件，逐个核对真实 hover 类。
+      const conditionalHover = /^\{\{[^{}]+\?\s*'([^']+)'\s*:\s*'([^']+)'\}\}$/.exec(hover)
+      const hovers = hover === '{{chipClass}}-hover' ? sharedChipHovers : conditionalHover ? conditionalHover.slice(1) : [hover]
       for (const hoverName of hovers) {
         const stem = hoverName.endsWith('-hover') ? hoverName.slice(0, -'-hover'.length) : ''
-        const dynamicClass = hover === '{{chipClass}}-hover' && (control.attrs.class || '').includes('{{chipClass}}')
+        const dynamicClass = (hover === '{{chipClass}}-hover' && (control.attrs.class || '').includes('{{chipClass}}')) ||
+          (conditionalHover && (control.attrs.class || '').includes(stem))
         if (!stem || (!control.classes.includes(stem) && !dynamicClass)) {
           violations.push(`${label} hover-class=${hoverName || '(missing)'}`)
         } else if (!activeClasses.has(`.${hoverName}`)) {
@@ -700,6 +702,8 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     // issue #162：图例样本格铺日历网格同一层玻璃
     ['pages/index/index.wxss', '.legend-sample.day-cell'],
     ['pages/bind/bind.wxss', '.code-input'],
+    // #293：仅 Bind 未满六位加入按钮的 5% 白平涂叠玻璃回退；不改变其他 disabled 主按钮。
+    ['pages/bind/bind.wxss', '.btn-premium.join-code-inert'],
     ['pages/bind/bind.wxss', '.error-msg'],
     // #233：画布上变体只有这一处；共享文件及 @import 调用页都按展开结果核对。
     ['pages/shared/segmented-control.wxss', '.segment-control'],
@@ -879,6 +883,7 @@ const INDEX_GOLD_ALLOWLIST = new Set([
   '.calendar-days.calendar-emphasis-predict-b .predict-mark::after',
   '.predict-date',
   '.prediction-hero',
+  '.prediction-hero-rail',
   '.detail-meaning.predict',
   '.detail-meaning.holiday',
   '.detail-meaning.predict .detail-meaning-title',

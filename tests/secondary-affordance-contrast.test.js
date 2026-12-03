@@ -142,7 +142,8 @@ function effectivePair(caseItem, ground) {
     bg = applySurface(bg, surfaceFill(readFile(file), selector))
   }
   const own = declarationsFor(caseItem.file, caseItem.selector)
-  if (own.background) bg = applySurface(bg, own.background)
+  const ownSurface = caseItem.ownSurface ? declarationsFor(...caseItem.ownSurface) : own
+  if (ownSurface.background) bg = applySurface(bg, ownSurface.background)
   assert.ok(own.color, `expected color on ${caseItem.selector} (${caseItem.file})`)
   const fg = compositeOver(parseColor(own.color), bg)
   return { fg: toHex(fg), bg: toHex(bg) }
@@ -164,6 +165,7 @@ const CASES = [
   // 月份导航在吸顶区里；静态 D1 的 86%→94% 海军渐变与底层极光逐站合成（#255）
   { file: 'pages/index/index.wxss', selector: '.nav-btn', surfaces: [['pages/index/index.wxss', '.home-sticky'], ['pages/index/index.wxss', '.month-nav']], note: '月份前后切换箭头' },
   { file: 'app.wxss', selector: '.nav-back', surfaces: [['app.wxss', '.nav-back-surface']], note: '导航返回箭头' },
+  { file: 'pages/index/index.wxss', selector: '.month-title', surfaces: [['pages/index/index.wxss', '.home-sticky'], ['pages/index/index.wxss', '.month-nav'], ['pages/index/index.wxss', '.month-title-trigger']], note: '月份标题' },
   { file: 'pages/index/index.wxss', selector: '.month-title-caret', surfaces: [['pages/index/index.wxss', '.home-sticky'], ['pages/index/index.wxss', '.month-nav'], ['pages/index/index.wxss', '.month-title-trigger']], note: '月份选择器 caret' },
   { file: 'pages/period/period.wxss', selector: '.record-empty', surfaces: [], note: '记录 tab 加载失败重试入口' },
   // 绑定页条目按收敛后的 Aurora 海军面验收（issue #104）：紫域画布/紫卡覆盖已删，
@@ -185,14 +187,16 @@ const CASES = [
   // issue #269：深海内凹槽里的实际输入与日期文字同样在两处背景上验收。
   { file: 'pages/bind/bind.wxss', selector: '.code-input', surfaces: [['app.wxss', '.premium-card']], note: '绑定页房间码输入文字' },
   { file: 'pages/period/edit/edit.wxss', selector: '.form-picker', surfaces: [['app.wxss', '.premium-card']], note: '经期编辑日期文字' },
-  { file: 'pages/memory/edit/edit.wxss', selector: '.form-picker', surfaces: [['app.wxss', '.premium-card']], note: '欢乐时光编辑日期文字' },
+  { file: 'pages/memory/edit/edit.wxss', selector: '.memory-date-value', surfaces: [['app.wxss', '.premium-card'], ['pages/memory/edit/edit.wxss', '.memory-date-letter']], note: '欢乐时光信笺日期文字' },
   { file: 'pages/period/edit/edit.wxss', selector: '.form-input', surfaces: [['app.wxss', '.premium-card']], note: '经期编辑备注文字' },
-  { file: 'pages/memory/edit/edit.wxss', selector: '.form-input', surfaces: [['app.wxss', '.premium-card']], note: '欢乐时光编辑备注文字' },
+  { file: 'pages/memory/edit/edit.wxss', selector: '.form-input', surfaces: [['app.wxss', '.premium-card']], ownSurface: ['pages/memory/edit/edit.wxss', '.memory-note-input'], note: '欢乐时光信笺正文文字' },
+  { file: 'pages/memory/edit/edit.wxss', selector: '.form-input', surfaces: [['app.wxss', '.premium-card']], ownSurface: ['pages/memory/edit/edit.wxss', '.form-control.form-control-focused'], note: '欢乐时光信笺聚焦正文文字' },
   // issue #144：备注占位符不再用 0.35 白，颜色档位不弱于次要文字，落在输入框合成面上
   { file: 'app.wxss', selector: '.input-placeholder', surfaces: [['app.wxss', '.premium-card'], ['pages/period/edit/edit.wxss', '.form-picker']], note: '经期编辑日期占位' },
-  { file: 'app.wxss', selector: '.input-placeholder', surfaces: [['app.wxss', '.premium-card'], ['pages/memory/edit/edit.wxss', '.form-picker']], note: '欢乐时光编辑日期占位' },
+  { file: 'app.wxss', selector: '.input-placeholder', surfaces: [['app.wxss', '.premium-card'], ['pages/memory/edit/edit.wxss', '.memory-date-letter']], note: '欢乐时光信笺日期占位' },
   { file: 'app.wxss', selector: '.input-placeholder', surfaces: [['app.wxss', '.premium-card'], ['pages/period/edit/edit.wxss', '.form-input']], note: '经期编辑备注占位' },
-  { file: 'app.wxss', selector: '.input-placeholder', surfaces: [['app.wxss', '.premium-card'], ['pages/memory/edit/edit.wxss', '.form-input']], note: '欢乐时光备注占位' },
+  { file: 'app.wxss', selector: '.input-placeholder', surfaces: [['app.wxss', '.premium-card'], ['pages/memory/edit/edit.wxss', '.memory-note-input']], note: '欢乐时光信笺备注占位' },
+  { file: 'app.wxss', selector: '.input-placeholder', surfaces: [['app.wxss', '.premium-card'], ['pages/memory/edit/edit.wxss', '.form-control.form-control-focused']], note: '欢乐时光信笺聚焦备注占位' },
   { file: 'app.wxss', selector: '.input-placeholder', surfaces: [['app.wxss', '.premium-card'], ['pages/bind/bind.wxss', '.code-input']], note: '绑定页房间码占位' },
   // issue #139：页底解除绑定在点之前就是危险样式，红字在卡片表面上同样要读得清
   { file: 'pages/settings/settings.wxss', selector: '.menu-item.danger .menu-text', surfaces: [['app.wxss', '.premium-card']], note: '设置页解除绑定危险行文字' }
@@ -212,6 +216,24 @@ test('every clickable arrow and secondary entry meets the secondary-text contras
       if (ratio < MIN_SECONDARY_RATIO) {
         failures.push(`${caseItem.note} ${caseItem.selector}: ${fg} on ${bg} = ${ratio.toFixed(2)}:1`)
       }
+    }
+  }
+  assert.deepEqual(failures, [])
+})
+
+test('bind incomplete room-code action keeps neutral text at 4.5:1 on canvas and aurora-peak glass', () => {
+  const caseItem = {
+    file: 'pages/bind/bind.wxss',
+    selector: '.btn-premium.join-code-inert',
+    surfaces: [['app.wxss', '.premium-card']]
+  }
+  assert.equal(declarationsFor(caseItem.file, caseItem.selector).color, 'var(--text-secondary)')
+  const failures = []
+  for (const [index, ground] of GROUNDS.entries()) {
+    const { fg, bg } = effectivePair(caseItem, ground)
+    const ratio = contrastRatio(fg, bg)
+    if (ratio < MIN_SECONDARY_RATIO) {
+      failures.push(`${index === 0 ? 'canvas' : 'aurora peak'}: ${fg} on ${bg} = ${ratio.toFixed(2)}:1`)
     }
   }
   assert.deepEqual(failures, [])

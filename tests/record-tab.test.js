@@ -208,9 +208,53 @@ test('pull-down refresh uses the shared navbar syncing pill and never inserts a 
 })
 
 const segments = [
-  { segment: 'period', collection: 'periods', loading: 'loading', failed: 'loadFailed', loaded: 'hasLoaded', retry: 'loadData', listClass: 'period-year-list', record: { _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' } },
-  { segment: 'memory', collection: 'memories', loading: 'memoryLoading', failed: 'memoryLoadFailed', loaded: 'memoryHasLoaded', retry: 'loadMemoryData', listClass: 'memory-month-list', record: { _id: 'm1', date: '2026-06-01', note: '测试记录' } }
+  { segment: 'period', collection: 'periods', count: 'periodCount', loading: 'loading', failed: 'loadFailed', loaded: 'hasLoaded', retry: 'loadData', listClass: 'period-year-list', record: { _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' } },
+  { segment: 'memory', collection: 'memories', count: 'memoryCount', loading: 'memoryLoading', failed: 'memoryLoadFailed', loaded: 'memoryHasLoaded', retry: 'loadMemoryData', listClass: 'memory-month-list', record: { _id: 'm1', date: '2026-06-01', note: '测试记录' } }
 ]
+
+test('confirmed zero empty hearts follow loading, first failure, success, and refresh failure in both segments', async (t) => {
+  const hearts = allElements(tabTemplate).filter(node => node.classes.includes('record-empty-heart'))
+  assert.equal(hearts.length, 2, 'each record segment owns one decorative empty-state heart')
+  for (const spec of segments) {
+    const heart = hearts.find(node => (node.parent.attrs['wx:elif'] || '').includes(spec.count))
+    assert.ok(heart, `${spec.segment} has its own heart`)
+    assert.equal(heart.attrs['aria-hidden'], 'true')
+    assert.equal(heart.parent.children[0], heart, `${spec.segment} heart sits above the explanation`)
+    assert.equal(heart.parent.children.filter(node => node.classes.includes('record-empty-heart')).length, 1)
+
+    const app = setup(t, { segment: spec.segment })
+    const pending = list(app, spec.collection).defer()
+    const page = app.launch(route)
+    await app.settle()
+    assert.equal(page.data[spec.loading], true)
+    assert.equal(page.data[spec.loaded], false)
+    assert.equal(draws(page.data, node => node === heart), false, `${spec.segment} loading has no heart`)
+
+    pending.reject(new Error('initial load down'))
+    await app.settle()
+    assert.equal(page.data[spec.loading], false)
+    assert.equal(page.data[spec.loaded], false)
+    assert.equal(page.data[spec.failed], true)
+    assert.equal(draws(page.data, node => node === heart), false, `${spec.segment} first failure has no heart`)
+
+    list(app, spec.collection).reply({ code: 0, data: [] })
+    await app.dispatch(page, spec.retry)
+    await app.flush()
+    assert.equal(page.data[spec.loaded], true)
+    assert.equal(page.data[spec.failed], false)
+    assert.equal(page.data[spec.count], 0)
+    assert.equal(draws(page.data, node => node === heart), true, `${spec.segment} confirmed zero draws one heart`)
+
+    list(app, spec.collection).reject(new Error('refresh down'))
+    await app.dispatch(page, spec.retry)
+    await app.flush()
+    assert.equal(page.data[spec.loaded], true)
+    assert.equal(page.data[spec.failed], true)
+    assert.equal(page.data[spec.count], 0)
+    assert.equal(draws(page.data, node => node === heart), false, `${spec.segment} refresh failure after zero removes the heart`)
+    app.teardown()
+  }
+})
 
 // #194: the tab renders the app's one copy of the Room's records. What Home already read shows at once,
 // record authors included, while the tab's show asks for one silent refresh of both lists.

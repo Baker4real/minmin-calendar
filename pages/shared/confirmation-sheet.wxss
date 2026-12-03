@@ -175,8 +175,8 @@
   border-radius: var(--radius-circle);
   color: rgba(255,255,255,0.92);
   background: var(--glass-bg);
-  border: 1px solid rgba(255,255,255,0.12);
-  transition: background-color var(--duration-press) ease;
+  border: 1px solid rgba(255,255,255,0.20);
+  transition: background-color var(--duration-press) ease, border-color var(--duration-press) ease;
 }
 .sheet-close:active,
 .sheet-close.sheet-close-hover {
@@ -186,7 +186,8 @@
 .sheet-close:active .sheet-close-surface,
 .sheet-close.sheet-close-hover .sheet-close-surface {
   background: rgba(255,255,255,0.14);
-  transition: background-color var(--duration-press-in) ease;
+  border-color: rgba(255,255,255,0.34);
+  transition: background-color var(--duration-press-in) ease, border-color var(--duration-press-in) ease;
 }
 .confirmation-date {
   display: block;

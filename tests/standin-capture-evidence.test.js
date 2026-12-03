@@ -1,0 +1,252 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { createHash } = require('node:crypto')
+const { createRequire } = require('node:module')
+const { pathToFileURL } = require('node:url')
+const test = require('node:test')
+const { PNG } = require('pngjs')
+
+const repo = path.resolve(__dirname, '..')
+
+function loadModule(file) {
+  return import(pathToFileURL(path.join(repo, file)).href)
+}
+
+function project(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'minmin-standin-capture-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(root, 'pages', 'index'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'utils'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'app.js'), 'App({})')
+  fs.writeFileSync(path.join(root, 'app.json'), '{"pages":["pages/index/index"]}')
+  fs.writeFileSync(path.join(root, 'app.wxss'), 'page {}')
+  fs.writeFileSync(path.join(root, 'pages', 'index', 'index.wxml'), '<view>standin</view>')
+  return root
+}
+
+function pngBase64() {
+  const png = new PNG({ width: 1, height: 1 })
+  png.data.fill(255)
+  return PNG.sync.write(png).toString('base64')
+}
+
+// One session/mp factory keeps each privacy or runtime negative control independent.
+function mockSession(StandinSession, {
+  root,
+  runtimeProof,
+  outDir,
+  records,
+  density = 'full',
+  captureMeta = null,
+  route = 'pages/index/index',
+  loadedProbe,
+  inspection = null
+}) {
+  const session = new StandinSession({ projectRoot: root, runtimeProof, outDir, captureMeta })
+  session.journal = [{ kind: 'goto', route }]
+  session.scenario = {
+    room: 'paired',
+    records,
+    listFailure: null,
+    failures: {},
+    partnerWelcome: null,
+    density,
+    latencyMs: 0
+  }
+  const calls = []
+  const ids = Object.values(records).flat().map(record => record._id)
+  let privacyReads = 0
+  let runtimeReads = 0
+  let captures = 0
+  session.mp = {
+    evaluate: async (fn, ...args) => {
+      if (fn.name === 'inspectStandin') {
+        if (args[1] === true) privacyReads += 1
+        calls.push(`privacy:${args[1]}`)
+        const base = {
+          installed: true,
+          foreign: false,
+          ctxId: 'standin-context',
+          route,
+          seq: 4,
+          ids,
+          codes: ['ABC123'],
+          truncated: false
+        }
+        return inspection ? inspection(base, privacyReads) : base
+      }
+      if (fn.name === 'readCompiledRuntimeProbe') {
+        runtimeReads += 1
+        calls.push('runtime')
+        return loadedProbe(runtimeReads)
+      }
+      throw new Error(`unexpected evaluate: ${fn.name}`)
+    },
+    systemInfo: async () => ({ windowWidth: 1, windowHeight: 1 }),
+    screenshot: async () => {
+      captures += 1
+      calls.push('capture')
+      return pngBase64()
+    },
+    currentPage: async () => ({ path: route, data: async () => ({ calendarDensity: density }) })
+  }
+  return {
+    session,
+    calls,
+    getCaptures: () => captures
+  }
+}
+
+function removeProbeAfter(t, root, probe) {
+  t.after(() => {
+    const file = path.join(root, probe.modulePath)
+    if (fs.existsSync(file)) fs.rmSync(file)
+  })
+}
+
+test('standin screenshots confirm the compiled nonce before and after capture and bind current evidence', async t => {
+  const root = project(t)
+  const outDir = path.join(root, 'shots')
+  const { prepareRuntimeProbe, classifyCaptureEvidence, createCaptureEvidenceContext, fingerprintRuntimeSources } = await loadModule('tests/tools/captureEvidence.mjs')
+  const { StandinSession } = await loadModule('tests/tools/devtoolsStandin.mjs')
+  const probe = prepareRuntimeProbe(root)
+  removeProbeAfter(t, root, probe)
+  const load = createRequire(path.join(root, 'capture.cjs'))
+  const route = 'pages/index/index'
+  const { session, calls } = mockSession(StandinSession, {
+    root,
+    runtimeProof: probe,
+    outDir,
+    captureMeta: { ticket: 297, runId: 'standin-test' },
+    records: { periods: [{ _id: 'standin-period-1' }], memories: [] },
+    loadedProbe: () => load('./utils/__captureProbe.js')
+  })
+
+  const evidence = await session.screenshot('home-paired', { state: 'home:paired-countdown' })
+
+  assert.deepEqual(calls.filter(call => call === 'runtime' || call === 'capture'), ['runtime', 'capture', 'runtime'])
+  assert.equal(evidence.captureToolVersion, 2)
+  assert.equal(evidence.route, route)
+  assert.equal(evidence.state, 'home:paired-countdown')
+  assert.equal(evidence.density, 'full')
+  assert.deepEqual(evidence.viewport, { width: 1, height: 1 })
+  assert.equal(evidence.source.fingerprint, fingerprintRuntimeSources(root).fingerprint)
+  assert.equal(evidence.runtime.nonce, probe.nonce)
+  assert.equal(evidence.runtime.projectPath, path.resolve(root))
+  assert.equal(evidence.runtime.wsPort, 9420)
+  assert.equal(evidence.runtime.status, 'confirmed')
+  assert.equal(evidence.standin.verifiedBeforeAndAfter, true)
+  assert.deepEqual(evidence.standin.privacy, {
+    nonStandinRecordIds: 0,
+    realRoomCodePresent: false,
+    pageDataTruncated: false
+  })
+  const context = createCaptureEvidenceContext({ projectPath: root, runtimeProof: probe, wsEndpoint: session.ws })
+  assert.equal(classifyCaptureEvidence(evidence, context), 'current')
+  const bytes = fs.readFileSync(evidence.file)
+  assert.equal(evidence.image.sha256, createHash('sha256').update(bytes).digest('hex'))
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(outDir, 'captures.jsonl'), 'utf8')), evidence)
+})
+
+test('standin rejects a stale post-capture build without evidence and recovers after recompilation', async t => {
+  const root = project(t)
+  const outDir = path.join(root, 'shots')
+  const { prepareRuntimeProbe, removeRuntimeProbe, classifyCaptureEvidence, createCaptureEvidenceContext } = await loadModule('tests/tools/captureEvidence.mjs')
+  const { StandinSession } = await loadModule('tests/tools/devtoolsStandin.mjs')
+  const first = prepareRuntimeProbe(root)
+  const load = createRequire(path.join(root, 'capture.cjs'))
+  const firstLoaded = load('./utils/__captureProbe.js')
+  removeRuntimeProbe(root, first)
+  const second = prepareRuntimeProbe(root)
+  removeProbeAfter(t, root, second)
+  delete load.cache[load.resolve('./utils/__captureProbe.js')]
+  const secondLoaded = load('./utils/__captureProbe.js')
+  let staleAfterCapture = true
+  const { session, getCaptures } = mockSession(StandinSession, {
+    root,
+    runtimeProof: second,
+    outDir,
+    density: 'compact',
+    records: { periods: [], memories: [{ _id: 'standin-memory-1' }] },
+    loadedProbe: read => staleAfterCapture && read === 2 ? firstLoaded : secondLoaded
+  })
+
+  await assert.rejects(session.screenshot('home-recovered'), /loaded build/)
+  assert.equal(getCaptures(), 1)
+  assert.equal(fs.existsSync(path.join(outDir, 'home-recovered.png')), false)
+  assert.equal(fs.existsSync(path.join(outDir, 'captures.jsonl')), false)
+
+  staleAfterCapture = false
+  const recovered = await session.screenshot('home-recovered')
+  assert.equal(getCaptures(), 2)
+  assert.equal(recovered.runtime.nonce, second.nonce)
+  const context = createCaptureEvidenceContext({ projectPath: root, runtimeProof: second, wsEndpoint: session.ws })
+  assert.equal(classifyCaptureEvidence(recovered, context), 'current')
+  assert.equal(fs.existsSync(path.join(outDir, 'home-recovered.png')), true)
+})
+
+test('standin refuses pre-capture truncated page data without writes and recovers on a complete scan', async t => {
+  const root = project(t)
+  const outDir = path.join(root, 'shots')
+  const { prepareRuntimeProbe, classifyCaptureEvidence, createCaptureEvidenceContext } = await loadModule('tests/tools/captureEvidence.mjs')
+  const { StandinSession } = await loadModule('tests/tools/devtoolsStandin.mjs')
+  const probe = prepareRuntimeProbe(root)
+  removeProbeAfter(t, root, probe)
+  const load = createRequire(path.join(root, 'capture.cjs'))
+  let truncatePre = true
+  const { session, getCaptures } = mockSession(StandinSession, {
+    root,
+    runtimeProof: probe,
+    outDir,
+    records: { periods: [{ _id: 'standin-period-1' }], memories: [] },
+    loadedProbe: () => load('./utils/__captureProbe.js'),
+    inspection: (base, read) => ({ ...base, truncated: truncatePre && read === 1 })
+  })
+
+  await assert.rejects(session.screenshot('home-truncated'), /page data scan truncated/)
+  assert.equal(getCaptures(), 0)
+  assert.equal(fs.existsSync(path.join(outDir, 'home-truncated.png')), false)
+  assert.equal(fs.existsSync(path.join(outDir, 'captures.jsonl')), false)
+
+  truncatePre = false
+  const recovered = await session.screenshot('home-truncated')
+  assert.equal(getCaptures(), 1)
+  assert.equal(recovered.standin.privacy.pageDataTruncated, false)
+  const context = createCaptureEvidenceContext({ projectPath: root, runtimeProof: probe, wsEndpoint: session.ws })
+  assert.equal(classifyCaptureEvidence(recovered, context), 'current')
+  assert.equal(fs.readFileSync(path.join(outDir, 'captures.jsonl'), 'utf8').trim().split('\n').length, 1)
+})
+
+test('standin discards a post-capture truncated scan without evidence and recovers on a complete scan', async t => {
+  const root = project(t)
+  const outDir = path.join(root, 'shots')
+  const { prepareRuntimeProbe, classifyCaptureEvidence, createCaptureEvidenceContext } = await loadModule('tests/tools/captureEvidence.mjs')
+  const { StandinSession } = await loadModule('tests/tools/devtoolsStandin.mjs')
+  const probe = prepareRuntimeProbe(root)
+  removeProbeAfter(t, root, probe)
+  const load = createRequire(path.join(root, 'capture.cjs'))
+  let truncatePost = true
+  const { session, getCaptures } = mockSession(StandinSession, {
+    root,
+    runtimeProof: probe,
+    outDir,
+    records: { periods: [], memories: [{ _id: 'standin-memory-1' }] },
+    loadedProbe: () => load('./utils/__captureProbe.js'),
+    inspection: (base, read) => ({ ...base, truncated: truncatePost && read === 2 })
+  })
+
+  await assert.rejects(session.screenshot('memory-truncated'), /page data scan truncated/)
+  assert.equal(getCaptures(), 1)
+  assert.equal(fs.existsSync(path.join(outDir, 'memory-truncated.png')), false)
+  assert.equal(fs.existsSync(path.join(outDir, 'captures.jsonl')), false)
+
+  truncatePost = false
+  const recovered = await session.screenshot('memory-truncated')
+  assert.equal(getCaptures(), 2)
+  assert.equal(recovered.standin.privacy.pageDataTruncated, false)
+  const context = createCaptureEvidenceContext({ projectPath: root, runtimeProof: probe, wsEndpoint: session.ws })
+  assert.equal(classifyCaptureEvidence(recovered, context), 'current')
+  assert.equal(fs.readFileSync(path.join(outDir, 'captures.jsonl'), 'utf8').trim().split('\n').length, 1)
+})

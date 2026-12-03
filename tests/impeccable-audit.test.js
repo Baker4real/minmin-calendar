@@ -82,25 +82,55 @@ test('past eight matching sections, the summary keeps the ones matching the most
   assert.deepEqual(headings, ['Note 1', 'Note 2', 'Note 3', 'Note 4', 'Note 5', 'Note 6', 'Note 7', '日历格状态'])
 })
 
-test('capture summaries classify current, stale and historical evidence without trusting file names', async t => {
+test('capture summaries classify current only with the same nonce worktree and ws binding', async t => {
   const root = project(t)
   const { buildAuditSummary } = await loadModule()
-  const { fingerprintRuntimeSources } = await import(pathToFileURL(path.join(repo, 'tests/tools/captureEvidence.mjs')).href)
+  const {
+    buildCaptureEvidence,
+    confirmRuntimeProbe,
+    prepareRuntimeProbe,
+    removeRuntimeProbe
+  } = await import(pathToFileURL(path.join(repo, 'tests/tools/captureEvidence.mjs')).href)
+  const probe = prepareRuntimeProbe(root)
+  t.after(() => {
+    if (fs.existsSync(path.join(root, probe.modulePath))) removeRuntimeProbe(root, probe)
+  })
+  const load = require('node:module').createRequire(path.join(root, 'capture.cjs'))
+  const runtime = confirmRuntimeProbe(root, probe, load('./utils/__captureProbe.js'))
+  const wsEndpoint = 'ws://127.0.0.1:9420'
+  const current = buildCaptureEvidence({
+    projectPath: root,
+    file: 'current.png',
+    route: 'pages/index/index:calendar',
+    state: 'home',
+    runtime,
+    wsEndpoint
+  })
   const capture = path.join(root, 'captures.jsonl')
-  const current = fingerprintRuntimeSources(root).fingerprint
   const records = [
-    { file: 'current.png', route: 'pages/index/index:calendar', state: 'home', source: { fingerprint: current } },
-    { file: 'stale.png', route: 'pages/index/index', state: 'home', source: { fingerprint: '0'.repeat(64) } },
+    current,
+    { ...current, file: 'stale.png', route: 'pages/index/index', source: { ...current.source, fingerprint: '0'.repeat(64) } },
     { file: 'legacy.png', route: 'pages/index/index', state: 'home' },
-    { file: 'other.png', route: 'pages/settings/settings', state: 'settings', source: { fingerprint: current } }
+    { ...current, file: 'other.png', route: 'pages/settings/settings', state: 'settings' }
   ]
   fs.writeFileSync(capture, records.map(record => JSON.stringify(record)).join('\n'))
-  const summary = buildAuditSummary({ projectPath: root, component: 'calendar', captureFile: capture })
+  const summary = buildAuditSummary({ projectPath: root, component: 'calendar', captureFile: capture, runtimeProof: probe, wsEndpoint })
 
-  assert.deepEqual(summary.evidence.counts, { 'runtime-unconfirmed': 1, stale: 1, 'historical-unbound': 1 })
+  assert.deepEqual(summary.evidence.counts, { current: 1, stale: 1, 'historical-unbound': 1 })
   assert.equal(summary.evidence.entries.length, 3)
-  assert.equal(summary.evidence.entries[0].classification, 'runtime-unconfirmed')
+  assert.equal(summary.evidence.entries[0].classification, 'current')
   assert.equal(summary.evidence.entries[2].classification, 'historical-unbound')
+  const withoutBinding = buildAuditSummary({ projectPath: root, component: 'calendar', captureFile: capture })
+  assert.equal(withoutBinding.evidence.entries[0].classification, 'runtime-unconfirmed')
+
+  const proofFile = path.join(root, 'runtime-proof.json')
+  fs.writeFileSync(proofFile, JSON.stringify(probe))
+  const cliRun = run(['--project', root, '--component', 'calendar', '--captures', capture, '--runtime-proof', proofFile, '--ws', wsEndpoint])
+  assert.equal(cliRun.status, 0, cliRun.stderr)
+  assert.equal(JSON.parse(cliRun.stdout).evidence.counts.current, 1)
+  const missingPort = run(['--project', root, '--component', 'calendar', '--captures', capture, '--runtime-proof', proofFile])
+  assert.equal(missingPort.status, 1)
+  assert.match(missingPort.stderr, /ws endpoint.*actual port/i)
 })
 
 test('motion summary includes related keyframes and inline declarations across every component', async t => {

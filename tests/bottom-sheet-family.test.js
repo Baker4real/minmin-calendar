@@ -154,7 +154,7 @@ test('shared sheets keep chrome fixed above a cropped independently scrolling bo
   assert.equal(surface.height, '64rpx')
   assert.equal(surface['border-radius'], 'var(--radius-circle)')
   assert.equal(surface.background, 'var(--glass-bg)')
-  assert.equal(surface.border, '1px solid rgba(255,255,255,0.12)')
+  assert.equal(surface.border, '1px solid rgba(255,255,255,0.20)')
 
   const shared = fs.readFileSync(path.join(repoRoot, 'pages/shared/confirmation-sheet.wxml'), 'utf8')
   const closeNode = wxmlOpeningTags(shared).find(tag => tag.classes.includes('sheet-close'))
@@ -164,6 +164,47 @@ test('shared sheets keep chrome fixed above a cropped independently scrolling bo
   assert.equal(closeNode.attrs['aria-label'], '关闭{{sheetName}}')
   assert.ok(closeIcon.classes.includes('ui-icon-36'), 'the #266 geometric vector close icon is preserved')
   assert.equal(closeIcon.attrs['aria-hidden'], 'true')
+})
+
+test('nav back and sheet close glass surfaces share rest and pressed treatments without changing their hit slots or scales', () => {
+  const controls = [
+    {
+      file: 'pages/shared/nav-bar.wxss',
+      hit: '.nav-back',
+      surface: '.nav-back-surface',
+      pressedHit: '.nav-back:active',
+      pressedSurface: '.nav-back:active .nav-back-surface',
+      scale: 'scale(0.94)'
+    },
+    {
+      file: 'pages/shared/confirmation-sheet.wxss',
+      hit: '.sheet-close',
+      surface: '.sheet-close-surface',
+      pressedHit: '.sheet-close:active',
+      pressedSurface: '.sheet-close:active .sheet-close-surface',
+      scale: 'scale(0.96)'
+    }
+  ]
+  for (const control of controls) {
+    const hit = declarations(control.file, control.hit)
+    assert.ok(Number.parseFloat(hit.width) >= 88)
+    assert.ok(Number.parseFloat(hit.height) >= 88)
+    assert.equal(hit.background, 'transparent')
+    assert.equal(declarations(control.file, control.pressedHit).transform, control.scale)
+
+    const rules = parseWxssRules(readSource(path.join(repoRoot, control.file), 'utf8'))
+    const surfaceRule = rules.find(rule => rule.selectors.includes(control.surface))
+    const surface = declarations(control.file, control.surface)
+    assert.equal(surface.background, 'var(--glass-bg)')
+    assert.equal(surface.border, '1px solid rgba(255,255,255,0.20)')
+    assert.match(surfaceRule.decls.transition, /border-color/)
+
+    const pressedRule = rules.find(rule => rule.selectors.includes(control.pressedSurface))
+    const pressed = declarations(control.file, control.pressedSurface)
+    assert.equal(pressed.background, 'rgba(255,255,255,0.14)')
+    assert.equal(pressed['border-color'], 'rgba(255,255,255,0.34)')
+    assert.match(pressedRule.decls.transition, /border-color/)
+  }
 })
 
 test('settings help adopts home sheet geometry while month and day keep their visual modifiers', () => {

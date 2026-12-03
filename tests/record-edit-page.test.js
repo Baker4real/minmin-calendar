@@ -771,6 +771,33 @@ test('memory journal letter opens the bounded date panel and saves the edited da
   assert.equal(app.wx.toasts.at(-1).title, '已存进你们的欢乐时光')
 })
 
+test('memory journal letter keeps mounted focus only while its date panel exists', async (t) => {
+  const app = setup(t)
+  const memory = records[1]
+  const { page } = await openEditor(app, memory)
+  const picker = wxmlOpeningTags(readSource(path.join(__dirname, '../pages/memory/edit/edit.wxml'), 'utf8'))
+    .find(tag => tag.classes.includes('form-picker') && tag.attrs.bindtap === '{{tapHandler}}')
+  assert.ok(picker, 'the shared journal date field exposes its state classes')
+  const field = () => sharedTemplateData(memory, 'sharedDateField', 'tapHandler', 'openMemoryDatePicker', page.data)
+  const classes = () => renderWxmlClasses(picker.attrs.class, field())
+
+  assert.equal(field().focused, false)
+  assert.equal(classes().includes('form-control-focused'), false)
+  await app.dispatch(page, 'openMemoryDatePicker')
+  await app.settle()
+  assert.equal(page.data.datePickerMounted, true)
+  assert.equal(field().focused, true)
+  assert.equal(classes().includes('form-control-focused'), true)
+
+  await app.dispatch(page, 'onDatePickerClose')
+  assert.equal(page.data.datePickerPhase, 'leaving')
+  assert.equal(field().focused, true, 'the mounted exit keeps its focus feedback')
+  await app.advance(200)
+  assert.equal(page.data.datePickerMounted, false)
+  assert.equal(field().focused, false)
+  assert.equal(classes().includes('form-control-focused'), false)
+})
+
 test('period: completion intent keeps route status and end date while restoring the remaining draft fields', async (t) => {
   const app = setup(t, { storage: { 'recordDraft:periods:p2': JSON.stringify({
     startDate: '2026-09-10', endDate: '', status: 'ongoing', note: '草稿备注', flow: 'heavy', symptoms: ['cramps']

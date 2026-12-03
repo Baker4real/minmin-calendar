@@ -433,7 +433,7 @@ for (const scenario of ownershipScreens) {
   })
 }
 
-test('home status row reads its countdown, opens prediction explanation and never revives reminders', async t => {
+test('home status row reads its countdown, switches layout modifiers and never revives reminders', async t => {
   const app = homeApp(t, {
     now: '2026-08-01T12:00:00+08:00',
     periods: [
@@ -447,6 +447,8 @@ test('home status row reads its countdown, opens prediction explanation and neve
   assert.equal(data.homeStatus.text, '预计 8月10⁠日 开始')
   assert.equal(data.homeStatus.countdownText, '还有 9 天')
   assert.equal(attr('home-status', 'aria-label', data), '预计 8月10⁠日 开始，还有 9 天，点按查看预测说明')
+  assert.ok(classes('home-status', data).includes('has-countdown'))
+  assert.equal(classes('home-status', data).includes('no-countdown'), false)
   assert.equal(Object.hasOwn(data, 'ongoingCompletionReminder'), false)
   assert.equal(Object.hasOwn(data, 'cycleReminders'), false)
   await tap(app, home, 'openPredictionSheet')
@@ -458,6 +460,16 @@ test('home status row reads its countdown, opens prediction explanation and neve
   assert.equal(app.storage.ongoingPeriodReminderShown, undefined)
   assert.equal(Object.hasOwn(app.rendered(home), 'ongoingCompletionReminder'), false)
   assert.equal(Object.hasOwn(app.rendered(home), 'cycleReminders'), false)
+
+  const noCountdownApp = homeApp(t, {
+    periods: [period('ongoing', '2026-06-24', '', 'ongoing')]
+  })
+  const noCountdownHome = await launch(noCountdownApp)
+  const noCountdownData = noCountdownApp.rendered(noCountdownHome)
+  assert.ok(!noCountdownData.homeStatus.countdownText)
+  assert.ok(classes('home-status', noCountdownData).includes('no-countdown'))
+  assert.equal(classes('home-status', noCountdownData).includes('has-countdown'), false)
+  assert.equal(attr('home-status', 'aria-label', noCountdownData), '经期第 3 天，点按查看预测说明')
 })
 
 test('home paired state reaches the navbar and names the shared title', async t => {

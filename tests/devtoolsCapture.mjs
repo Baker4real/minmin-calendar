@@ -108,6 +108,7 @@ async function screenshot(file, state) {
     viewport: { width: info.windowWidth, height: info.windowHeight },
     state,
     runtime,
+    wsEndpoint: args.ws,
     density: pageData && pageData.calendarDensity ? pageData.calendarDensity : null
   })
   appendFileSync(path.join(outDir, 'captures.jsonl'), JSON.stringify(evidence) + '\n')

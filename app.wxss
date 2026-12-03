@@ -19,7 +19,6 @@ page {
   /* Semantic Colors — 实色字面量只留在 token 定义块（issue #245） */
   --color-danger: #F97373;
   --color-memory: #F0C4C0;
-  --memory-gold: var(--aurora-gold);
   --text-on-accent: #0A0E27;
 
   /* Glass */
@@ -449,7 +448,7 @@ button.share-invite::after {
 /* 首页与记录页共用同一份骨架脉冲；几何和挂载节点仍由各页保留。 */
 @keyframes skeletonPulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+  50% { opacity: 0.65; }
 }
 
 /* ===== List/Menu Item Press ===== */

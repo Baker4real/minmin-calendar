@@ -1,6 +1,6 @@
 <template name="sharedDateField">
   <text wx:if="{{!journal}}" class="form-label">{{label}}</text>
-  <view class="form-picker form-control{{focused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}{{journal ? ' memory-date-letter' : ''}}" hover-start-time="20" hover-stay-time="70" hover-class="form-picker-hover" bindtap="{{tapHandler}}" aria-role="button" aria-disabled="{{saving}}" aria-label="{{ariaLabel}}{{error ? '，' + error : ''}}">
+  <view class="form-picker form-control{{focused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}{{journal ? ' memory-date-letter' : ''}}" hover-start-time="20" hover-stay-time="70" hover-class="{{journal ? 'memory-date-letter-hover' : 'form-picker-hover'}}" bindtap="{{tapHandler}}" aria-role="button" aria-disabled="{{saving}}" aria-label="{{ariaLabel}}{{error ? '，' + error : ''}}">
     <block wx:if="{{journal}}">
       <text class="memory-heart" aria-hidden="true">♥</text>
       <view class="memory-date-copy">
