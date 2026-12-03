@@ -1,3 +1,10 @@
+---
+type: reference
+title: "Product"
+tags: [project-docs, reference, product]
+intent: "双人私密共享日历的产品定位、目标用户、能力约束与品牌承诺"
+---
+
 # Product
 
 <!-- impeccable:product-schema 1 -->

@@ -86,6 +86,138 @@ test('every spec in docs/specs aligns frontmatter title with H1 and links ready-
   assert.deepEqual(violations, [])
 })
 
+test('every committed docs/specs/*.tickets.txt satisfies ticket hygiene and matches its companion spec replica', () => {
+  const specsDir = path.join(repoRoot, 'docs', 'specs')
+  const ticketFiles = fs.readdirSync(specsDir).filter(name => name.endsWith('.tickets.txt')).sort()
+  assert.ok(ticketFiles.length > 0)
+  const violations = []
+
+  for (const name of ticketFiles) {
+    const raw = read(`docs/specs/${name}`)
+    if (!raw.endsWith('\n') || raw.endsWith('\n\n')) {
+      violations.push(`${name}: must end with exactly one trailing newline`)
+    }
+    const companionName = name.replace(/\.tickets\.txt$/, '.md')
+    const companionPath = path.join(specsDir, companionName)
+    if (!fs.existsSync(companionPath)) {
+      violations.push(`${name}: missing companion spec ${companionName}`)
+      continue
+    }
+    const companion = read(`docs/specs/${companionName}`)
+    const epicMatch = /\n\*\*Issue:\*\* \[#(\d+)\]\(https:\/\/github\.com\/Baker4real\/minmin-calendar\/issues\/\1\)\n/.exec(companion)
+    const expectedParent = epicMatch ? `#${epicMatch[1]}` : null
+
+    const blockMatches = [...raw.matchAll(/^=== (\d{2,}) ===\n/gm)]
+    if (blockMatches.length === 0) {
+      violations.push(`${name}: must contain at least one === NN === ticket block`)
+      continue
+    }
+    if (blockMatches[0].index !== 0) {
+      violations.push(`${name}: must start immediately with === 01 ===`)
+    }
+
+    const parsedTickets = []
+    for (let index = 0; index < blockMatches.length; index += 1) {
+      const id = blockMatches[index][1]
+      const expectedId = String(index + 1).padStart(2, '0')
+      if (id !== expectedId) {
+        violations.push(`${name}: expected sequential block ${expectedId}, found ${id}`)
+      }
+      const blockStart = blockMatches[index].index + blockMatches[index][0].length
+      const blockEnd = index + 1 < blockMatches.length ? blockMatches[index + 1].index : raw.length
+      const block = raw.slice(blockStart, blockEnd).replace(/\n+$/, '')
+      const sepIndex = block.indexOf('\n---\n')
+      if (sepIndex < 0) {
+        violations.push(`${name}#${id}: missing --- header separator`)
+        continue
+      }
+      const headerText = block.slice(0, sepIndex)
+      const body = block.slice(sepIndex + '\n---\n'.length)
+      const headers = new Map()
+      for (const line of headerText.split('\n')) {
+        const kv = /^([a-z-]+):\s*(.*)$/.exec(line)
+        if (!kv) {
+          violations.push(`${name}#${id}: malformed header line "${line}"`)
+        } else {
+          headers.set(kv[1], kv[2].trim())
+        }
+      }
+
+      const title = headers.get('title') || ''
+      if (!title.startsWith(`${id} `) || title.slice(id.length + 1).trim().length === 0) {
+        violations.push(`${name}#${id}: title must start with "${id} <summary>"`)
+      }
+      if (!headers.get('labels')) {
+        violations.push(`${name}#${id}: labels header must be non-empty`)
+      }
+      if (!headers.has('blocked-by')) {
+        violations.push(`${name}#${id}: missing blocked-by header`)
+      } else if (headers.get('blocked-by')) {
+        const refs = headers.get('blocked-by').split(',').map(item => item.trim()).filter(Boolean)
+        for (const ref of refs) {
+          if (/^\d{2,}$/.test(ref)) {
+            if (Number(ref) < 1 || Number(ref) >= index + 1) {
+              violations.push(`${name}#${id}: blocked-by "${ref}" must reference an earlier ticket id`)
+            }
+          } else if (!/^#\d+$/.test(ref)) {
+            violations.push(`${name}#${id}: invalid blocked-by token "${ref}"`)
+          }
+        }
+      }
+
+      const parentMatch = /^## Parent\n\n(#\d+)\n/.exec(body)
+      if (!parentMatch) {
+        violations.push(`${name}#${id}: body must start with ## Parent followed by #<epic>`)
+      } else if (expectedParent && parentMatch[1] !== expectedParent) {
+        violations.push(`${name}#${id}: ## Parent ${parentMatch[1]} does not match ${companionName} Issue ${expectedParent}`)
+      }
+      if (!body.includes('\n## What to build\n')) {
+        violations.push(`${name}#${id}: missing ## What to build section`)
+      }
+      if (!body.includes('\n## Acceptance criteria\n')) {
+        violations.push(`${name}#${id}: missing ## Acceptance criteria section`)
+      }
+      if (/(?<![\w/])#[0-2]\d\b/.test(body)) {
+        violations.push(`${name}#${id}: body must not contain raw two-digit #00-#29 ticket refs`)
+      }
+
+      const hasSnippetException = Boolean(headers.get('snippet-exception'))
+      if (!hasSnippetException) {
+        if (/```/.test(body)) {
+          violations.push(`${name}#${id}: fenced code blocks require a non-empty snippet-exception header`)
+        }
+        if (/(?:[A-Za-z]:[\\/]|\\\\)/.test(body)) {
+          violations.push(`${name}#${id}: body must not contain local drive or UNC paths`)
+        }
+        if (/\b[\w./-]+\.(?:c?js|mjs|ts|tsx|wxml|wxss|css|json|md|ps1|py)\b/.test(body)) {
+          violations.push(`${name}#${id}: body must not name source or doc file paths without snippet-exception`)
+        }
+      }
+
+      parsedTickets.push({ id, summary: title.slice(id.length + 1).trim() })
+    }
+
+    const breakdownHeading = '\n## 拆分记录（仓库副本独有，不在父票正文里）\n'
+    const breakdownIndex = companion.indexOf(breakdownHeading)
+    if (breakdownIndex >= 0) {
+      const breakdown = companion.slice(breakdownIndex + breakdownHeading.length)
+      const tableRows = [...breakdown.matchAll(/^\|\s*(\d{2,})\s*\|\s*\[#(\d+)\]\(https:\/\/github\.com\/Baker4real\/minmin-calendar\/issues\/\2\)\s*\|\s*([^|]+?)\s*\|/gm)]
+      if (tableRows.length !== parsedTickets.length) {
+        violations.push(`${name}: ticket count (${parsedTickets.length}) does not match ${companionName} 拆分记录 rows (${tableRows.length})`)
+      } else {
+        tableRows.forEach((row, idx) => {
+          const ticket = parsedTickets[idx]
+          if (row[1] !== ticket.id || row[3].trim() !== ticket.summary) {
+            violations.push(`${name}#${ticket.id}: "${ticket.summary}" diverges from ${companionName} 拆分记录 row "${row[1]} ${row[3].trim()}"`)
+          }
+        })
+      }
+    }
+  }
+
+  assert.deepEqual(violations, [])
+})
+
 test('CONTEXT.md and PRODUCT.md keep published holiday year bounds aligned with utils/chinaHolidays.js', () => {
   const asciiRange = `${PUBLISHED_HOLIDAY_START_YEAR}-${PUBLISHED_HOLIDAY_END_YEAR}`
   const enDashRange = `${PUBLISHED_HOLIDAY_START_YEAR}–${PUBLISHED_HOLIDAY_END_YEAR}`

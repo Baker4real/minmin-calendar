@@ -19,16 +19,16 @@ const COMPONENTS = {
   atmosphere: {
     label: '极光、玻璃与色彩材质',
     sources: ['app.wxss', 'pages/index/index.wxml', 'pages/index/index.wxss'],
-    terms: ['.premium-card', '.glow-orb', '.aurora', '--glass', '--rose', '极光', '玻璃', 'Colors'],
-    selectors: ['premium-card', 'glow-orb', 'header-gradient'],
-    motion: ['page', 'glow-orb', 'header-gradient', 'premium-card'],
+    terms: ['.premium-card', '.quiet-card', '.aurora-bloom', '--glass', '--aurora-pink', '极光', '玻璃', 'Colors'],
+    selectors: ['premium-card', 'quiet-card', 'aurora-bloom', 'header-gradient'],
+    motion: ['page', 'aurora-bloom', 'aurora', 'header-gradient', 'premium-card'],
     routes: ['pages/index/index']
   },
   typography: {
     label: '字体、数字与信息层级',
     sources: ['app.wxss', 'pages/index/index.wxss', 'pages/period/period.wxss', 'pages/memory/memory.wxss'],
-    terms: ['--font-size-', '--font-weight-', '--line-height-', '--letter-spacing-', '.day-num', '.stat-num', 'Typography'],
-    selectors: ['month-title', 'day-num', 'stat-num', 'cycle-num'],
+    terms: ['--font-size-', '--font-weight-', '--line-height-', '--letter-spacing-', '.day-num', '.home-status-text', '.cycle-num', 'Typography'],
+    selectors: ['month-title', 'home-status-text', 'day-num', 'cycle-num'],
     motion: [],
     routes: []
   },
@@ -50,9 +50,9 @@ const COMPONENTS = {
   },
   motion: {
     label: '动效注册表与减弱动效',
-    sources: ['app.wxss', 'pages/index/index.wxss', 'pages/bind/bind.wxss', 'pages/settings/settings.wxss', 'pages/period/period.wxss', 'pages/memory/memory.wxss'],
-    terms: ['--duration-', '--ease-', '@keyframes', 'prefers-reduced-motion', 'auroraPulse', 'heroIn', '动效与性能边界'],
-    selectors: ['glow-orb', 'sync-pill', 'sheet-slide', 'hero-title'],
+    sources: ['app.wxss', 'pages/index/index.wxss', 'pages/bind/bind.wxss', 'pages/settings/settings.wxss', 'pages/period/period.wxss', 'pages/memory/memory.wxss', 'pages/memory/edit/edit.wxss'],
+    terms: ['--duration-', '--ease-', '@keyframes', 'prefers-reduced-motion', 'auroraViolet', 'skeletonPulse', 'heroIn', '动效与性能边界'],
+    selectors: ['aurora-bloom', 'sync-pill', 'sheet-slide', 'hero-title'],
     motion: null,
     routes: []
   }
@@ -209,9 +209,8 @@ function relatedTests(projectPath, terms) {
     .map(({ matches, ...test }) => test)
 }
 
-function captureEvidence(projectPath, captureFile, routes) {
+function captureEvidence(projectPath, captureFile, routes, current = fingerprintRuntimeSources(projectPath)) {
   const absolute = path.resolve(projectPath, captureFile)
-  const current = fingerprintRuntimeSources(projectPath)
   if (!existsSync(absolute)) {
     return { file: relative(projectPath, absolute), status: 'not-captured', currentFingerprint: current.fingerprint, counts: {}, entries: [] }
   }
@@ -245,14 +244,95 @@ function captureEvidence(projectPath, captureFile, routes) {
   }
 }
 
+function discoverScratchLedgers(projectPath, current) {
+  const scratchRoot = path.join(projectPath, '.scratch')
+  if (!existsSync(scratchRoot)) return []
+  const found = []
+  function walk(dir, depth) {
+    if (depth > 3) return
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full, depth + 1)
+      } else if (entry.isFile() && entry.name === 'captures.jsonl') {
+        try {
+          const summary = captureEvidence(projectPath, full, [], current)
+          found.push({ file: summary.file, status: summary.status, counts: summary.counts })
+        } catch (error) {
+          found.push({ file: relative(projectPath, full), status: 'invalid', error: error.message, counts: {} })
+        }
+      }
+    }
+  }
+  walk(scratchRoot, 0)
+  return found.sort((a, b) => a.file.localeCompare(b.file))
+}
+
+function mergeDesignSections(componentSummaries) {
+  const byKey = new Map()
+  for (const summary of componentSummaries) {
+    for (const section of summary.designSections) {
+      const key = `${section.file}:${section.line}:${section.heading}`
+      let merged = byKey.get(key)
+      if (!merged) {
+        merged = { file: section.file, line: section.line, heading: section.heading, components: [], matches: [] }
+        byKey.set(key, merged)
+      }
+      if (!merged.components.includes(summary.component)) merged.components.push(summary.component)
+      for (const match of section.matches) {
+        if (merged.matches.length >= 3) break
+        if (!merged.matches.some(existing => existing.line === match.line)) merged.matches.push(match)
+      }
+    }
+  }
+  const docOrder = new Map(DESIGN_DOCS.map((file, idx) => [file, idx]))
+  return [...byKey.values()].sort((a, b) => (docOrder.get(a.file) - docOrder.get(b.file)) || (a.line - b.line))
+}
+
 export function listAuditComponents() {
   return Object.entries(COMPONENTS).map(([id, component]) => ({ id, label: component.label, sources: component.sources }))
 }
 
 export function buildAuditSummary({ projectPath, component = 'calendar', captureFile = '.scratch/screenshots/captures.jsonl' }) {
   const root = path.resolve(projectPath)
+  const current = fingerprintRuntimeSources(root)
+  if (component === 'all') {
+    const sourceCache = new Map()
+    const readCached = file => {
+      if (!sourceCache.has(file)) sourceCache.set(file, readSource(root, file))
+      return sourceCache.get(file)
+    }
+    const perComponent = Object.entries(COMPONENTS).map(([id, definition]) => {
+      const sources = definition.sources.map(readCached)
+      return {
+        component: id,
+        label: definition.label,
+        designSections: designSections(root, definition.terms),
+        componentStatus: componentStatus(sources, definition),
+        motion: motionInventory(sources, definition.motion),
+        tests: relatedTests(root, definition.terms)
+      }
+    })
+    return {
+      schemaVersion: 1,
+      component: 'all',
+      label: '全站视觉、材质、字号、弹层、反馈与动效汇总索引',
+      intent: 'Evidence index only: verify aesthetic judgment against current rendered UI; detector findings are candidates, not requirements.',
+      designSections: mergeDesignSections(perComponent),
+      components: perComponent.map(item => ({
+        id: item.component,
+        label: item.label,
+        designSectionCount: item.designSections.length,
+        componentStatus: item.componentStatus,
+        motionCount: item.motion.length,
+        tests: item.tests.slice(0, 4)
+      })),
+      evidence: captureEvidence(root, captureFile, [], current),
+      discoveredLedgers: discoverScratchLedgers(root, current)
+    }
+  }
   const definition = COMPONENTS[component]
-  if (!definition) throw new Error(`Unknown component "${component}". Use --list-components.`)
+  if (!definition) throw new Error(`Unknown component "${component}". Use --list-components or --component all.`)
   const sources = definition.sources.map(file => readSource(root, file))
   return {
     schemaVersion: 1,
@@ -263,7 +343,7 @@ export function buildAuditSummary({ projectPath, component = 'calendar', capture
     componentStatus: componentStatus(sources, definition),
     motion: motionInventory(sources, definition.motion),
     tests: relatedTests(root, definition.terms),
-    evidence: captureEvidence(root, captureFile, definition.routes)
+    evidence: captureEvidence(root, captureFile, definition.routes, current)
   }
 }
 
@@ -308,18 +388,32 @@ function main() {
       writeFileSync(target, serialized)
       const receipt = options.list
         ? { file: target, bytes: Buffer.byteLength(serialized), components: output.components.length }
-        : {
-            component: output.component,
-            file: target,
-            bytes: Buffer.byteLength(serialized),
-            counts: {
-              designSections: output.designSections.length,
-              selectors: output.componentStatus.length,
-              motion: output.motion.length,
-              tests: output.tests.length,
-              evidence: output.evidence.counts
+        : output.component === 'all'
+          ? {
+              component: output.component,
+              file: target,
+              bytes: Buffer.byteLength(serialized),
+              counts: {
+                components: output.components.length,
+                designSections: output.designSections.length,
+                selectors: output.components.reduce((sum, item) => sum + item.componentStatus.length, 0),
+                motion: output.components.reduce((sum, item) => sum + item.motionCount, 0),
+                discoveredLedgers: output.discoveredLedgers.length,
+                evidence: output.evidence.counts
+              }
             }
-          }
+          : {
+              component: output.component,
+              file: target,
+              bytes: Buffer.byteLength(serialized),
+              counts: {
+                designSections: output.designSections.length,
+                selectors: output.componentStatus.length,
+                motion: output.motion.length,
+                tests: output.tests.length,
+                evidence: output.evidence.counts
+              }
+            }
       process.stdout.write(`${JSON.stringify(receipt)}\n`)
     } else {
       process.stdout.write(serialized)

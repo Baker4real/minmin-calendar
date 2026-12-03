@@ -131,7 +131,7 @@ JSON-RPC error、`isError`、结构化或文本 JSON 中的 `success:false`、�
 
 采集后必须运行 `npm run devtools:runtime-proof -- clean`；若 prepare 改过 unused-file 过滤，clean 先恢复原值并保留其他私有配置，再只删除内容与本轮 proof 匹配的临时模块和证明文件，内容变动则拒绝清理；恢复失败时保留 proof 与探针供修正后重试。临时模块不参与业务指纹并被 git 忽略，完整验证的包内容检查会拒绝它的残留，防止进入发布。挑战证明本轮编译标记已进入运行环境，不替代页面状态、样式或关键交互验收。
 
-开始组件级视觉审计时先运行 `node tests/impeccableAudit.mjs --component <id>`（ID 用 `--list-components` 查看）。它把相关 DESIGN.md 与 `docs/motion-and-interaction.md` 片段、静态选择器、动效、测试和截图账本压成一份 JSON；截图分类复用上述指纹规则。先读这些定位信息，再按疑点打开源码和 current 证据，避免先读完整规范或遍历所有历史截图。摘要失败或没有 current 证据时按缺口记录，不把静态索引或旧图当作运行态验收。
+开始组件级视觉审计时先运行 `node tests/impeccableAudit.mjs --component <id>`（单组件 ID 用 `--list-components` 查看；全站审美或跨页审计传 `--component all --out <路径>` 一次性获取去重后的双规范章节索引与 `.scratch` 现有截图账本清单）。它把相关 DESIGN.md 与 `docs/motion-and-interaction.md` 片段、静态选择器、动效、测试和截图账本压成一份 JSON；截图分类复用上述指纹规则。先读这些定位信息，再按疑点打开源码和 current 证据，避免先读完整规范或遍历所有历史截图；联用 `ui_learn_search` 检索 `styles` 或 `dictionary` 参考时单次 `limit` 控制在 5 以内（`gallery` 可取 8–10），避免长 prompt 撑破单步输出上限。摘要失败或没有 current 证据时按缺口记录，不把静态索引或旧图当作运行态验收。
 
 ### 整合视觉运行证明
 

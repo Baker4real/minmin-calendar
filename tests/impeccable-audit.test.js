@@ -177,3 +177,44 @@ test('CLI supports single-line --compact output and bounded --out file receipts'
   assert.ok(receipt.bytes > 0)
   assert.equal(JSON.parse(fs.readFileSync(outPath, 'utf8')).component, 'calendar')
 })
+
+test('real repository resolves every registered audit selector and supports --component all with scratch ledger discovery', async t => {
+  const { buildAuditSummary, listAuditComponents } = await loadModule()
+  const missingSelectors = []
+  for (const { id } of listAuditComponents()) {
+    const summary = buildAuditSummary({ projectPath: repo, component: id })
+    for (const item of summary.componentStatus) {
+      if (item.status !== 'statically-referenced') {
+        missingSelectors.push(`${id}:${item.selector}`)
+      }
+    }
+  }
+  assert.deepEqual(missingSelectors, [], 'registered audit selectors must stay statically referenced in live sources')
+
+  const root = project(t)
+  const standinDir = path.join(root, '.scratch', 'standin', 'demo')
+  fs.mkdirSync(standinDir, { recursive: true })
+  const { fingerprintRuntimeSources } = await import(pathToFileURL(path.join(repo, 'tests/tools/captureEvidence.mjs')).href)
+  const fp = fingerprintRuntimeSources(root).fingerprint
+  fs.writeFileSync(
+    path.join(standinDir, 'captures.jsonl'),
+    `${JSON.stringify({ file: 'home.png', route: 'pages/index/index', state: 'home', source: { fingerprint: fp } })}\n`
+  )
+
+  const allOut = path.join(root, 'out', 'all-summary.json')
+  const cliRun = run(['--project', root, '--component', 'all', '--out', allOut])
+  assert.equal(cliRun.status, 0, cliRun.stderr)
+  const receipt = JSON.parse(cliRun.stdout)
+  assert.equal(receipt.component, 'all')
+  assert.equal(receipt.counts.components, 6)
+  assert.equal(receipt.counts.discoveredLedgers, 1)
+
+  const parsed = JSON.parse(fs.readFileSync(allOut, 'utf8'))
+  assert.equal(parsed.component, 'all')
+  assert.equal(parsed.components.length, 6)
+  const sectionKeys = parsed.designSections.map(section => `${section.file}:${section.line}:${section.heading}`)
+  assert.deepEqual(sectionKeys, [...new Set(sectionKeys)], 'all-component designSections must be deduplicated')
+  assert.deepEqual(parsed.discoveredLedgers, [
+    { file: '.scratch/standin/demo/captures.jsonl', status: 'captured', counts: { 'runtime-unconfirmed': 1 } }
+  ])
+})
