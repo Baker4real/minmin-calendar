@@ -44,7 +44,7 @@ This shape is for standalone bugs and requests. A spec (epic parent) follows the
 
 ## Spec 发现约定
 
-implement-spec 等技能无参数调用时，spec 默认取当前开放的 epic 父票：有子票以 `## Parent` 指向它、整组标记 `ready-for-agent`。只开放一个 epic 时直接采用；多个 epic 同时开放时先与用户确认目标再开工。
+implement-spec 等技能无参数调用时，spec 默认取当前开放的 epic 父票：有子票以 `## Parent` 指向它、整组标记 `ready-for-agent`。只开放一个 epic 时直接采用；多个 epic 同时开放时先与用户确认目标再开工。发现阶段先取 `number,title,url,labels` 概要；父票与子票正文写入仓库外 JSON 快照并记录 SHA-256，不把整组 `body` 直接输出到会话。
 
 spec 发布为 epic 父票后，在 `docs/specs/<发布日期>-<slug>.md` 留一份同源副本：frontmatter 照同目录最近一份填写（`title` 与 `# ` 一级标题一致，带 `label: ready-for-agent`），H1 之后一行 `**Issue:** [#<n>](<issue URL>)`，其余正文与父票一致；子票批量发布后，仅在仓库副本末尾追加 `## 拆分记录（仓库副本独有，不在父票正文里）` 记录子票编号范围与起跑顺序。父票是事实源，改父票正文时同步改副本；`to-spec` 与 `to-tickets` 发布前依次运行 `glossary_hits.py --glossary CONTEXT.md --glossary GLOSSARY.md`、`pending_hits.py`，以及公开仓库隐私与内容门禁（`scan-issue-privacy.ps1` 或 `publish-github-tickets.ps1 -DryRun`，读取本机环境变量 `TO_TICKETS_SENSITIVE_TERMS_FILE` 指向的仓库外敏感词清单，无需全文检索配置目录）。
 
@@ -58,7 +58,7 @@ spec 发布为 epic 父票后，在 `docs/specs/<发布日期>-<slug>.md` 留一
 
 The repository and its issues are public, so anything posted to an issue or committed here is public. Crop each screenshot to the control under test, or capture on a stand-in Room (`npm run devtools:standin`, see [替身 Room](../devtools-verification.md#替身-room)): real period dates and counts, prediction ranges, memory hearts, notes, room codes, tokens, and other secrets stay off GitHub.
 
-Evidence that names a test quotes its title exactly as written in `test('…')` and adds its `file:line`, so a reader can find the test again; check each quoted title against the file before posting.
+Evidence that names a test quotes its title exactly as written in `test('…')` and adds its `file:line`, so a reader can find the test again; check each quoted title against the file before posting. 发布关票评论前运行 `npm run evidence:check -- --commit <最终40位SHA> --files <逗号分隔评论路径>`；涉及 current 图集时加 `--expect-current-images <数量>`。工具会核对具名测试的最终行号、链接提交和图片存在性，任何改名、行号漂移、错提交或缺图都必须先修正，不能用跳过或放宽断言放行。
 
 ## Local Scratch Notes
 

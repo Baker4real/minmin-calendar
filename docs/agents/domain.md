@@ -30,7 +30,7 @@ This repository uses a single-context documentation layout.
 ## Retrieval
 
 - For `CONTEXT.md`, `DESIGN.md`, `docs/motion-and-interaction.md` and specs, locate headings or decision keywords first, then read the required line range; do not reread whole documents to answer a local question. Use the existing `docs/agents/domain.md` route before searching the repository.
-- Use bounded projections for batch issue/ticket or multi-file reads instead of printing complete responses into the conversation. Follow `D:\Codex\.codex\docs\agent-guidance\context-amplification.md` when reading more than ten source files or comparing a visual matrix. Component visual audits start with `node tests/impeccableAudit.mjs --component <id>` as documented in `docs/devtools-verification.md`.
+- Use bounded projections for batch issue/ticket or multi-file reads instead of printing complete responses into the conversation. Follow `D:\Codex\.codex\docs\agent-guidance\context-amplification.md` when reading more than ten source files or comparing a visual matrix. Component visual audits start with `node tests/impeccableAudit.mjs --component <id>` (use `--component all` for whole-site or cross-page audits) as documented in `docs/devtools-verification.md`.
 - Parallel ticket worktrees are for isolated implementation and offline gates. DevTools runtime work has one owner at a time; follow `docs/devtools-verification.md` for handoff, current-source proof and the shared sheet runtime check.
 
 ## Current Domain Boundaries
