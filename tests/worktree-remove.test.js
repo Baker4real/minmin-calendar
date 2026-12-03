@@ -3,8 +3,9 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const test = require('node:test')
 
-const MAIN = 'D:/agents/projects/敏敏子日历'
-const TARGET = 'D:/agents/projects/敏敏子日历-retro'
+const ROOT = process.platform === 'win32' ? 'D:/agents/projects' : '/tmp/minmin-worktree-tests'
+const MAIN = `${ROOT}/敏敏子日历`
+const TARGET = `${ROOT}/敏敏子日历-retro`
 const DEVTOOLS_CLI = 'D:/Program Files (x86)/Tencent/微信web开发者工具/cli.bat'
 
 function porcelain(...worktrees) {
@@ -266,8 +267,8 @@ test('reports orphaned-directory without quitting or recursive deletion when unr
 
 test('keeps a later non-permission failure target-local without retry or prior-success leakage', async () => {
   const { removeWorktree } = await import('./tools/worktreeRemove.mjs')
-  const first = 'D:/agents/projects/retro-first'
-  const second = 'D:/agents/projects/retro-second'
+  const first = `${ROOT}/retro-first`
+  const second = `${ROOT}/retro-second`
   const calls = []
   const lists = [
     porcelain(MAIN, first, second),
