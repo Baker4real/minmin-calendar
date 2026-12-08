@@ -44,9 +44,13 @@ This shape is for standalone bugs and requests. A spec (epic parent) follows the
 
 ## Spec 发现约定
 
-implement-spec 等技能无参数调用时，spec 默认取当前开放的 epic 父票：有子票以 `## Parent` 指向它、整组标记 `ready-for-agent`。只开放一个 epic 时直接采用；多个 epic 同时开放时先与用户确认目标再开工。发现阶段先取 `number,title,url,labels` 概要；父票与子票正文写入仓库外 JSON 快照并记录 SHA-256，不把整组 `body` 直接输出到会话。
+implement-spec 等技能无参数调用时，spec 默认取当前开放的 epic 父票：有子票以 `## Parent` 指向它、整组标记 `ready-for-agent`。只开放一个 epic 时直接采用；多个 epic 同时开放时先与用户确认目标再开工。发现阶段先取父票 `number,title,url,labels` 概要，再取各父票的子票 `number,state,title`。**至少一张子票未关闭**时才进入实施发现：把父票与所需子票正文写入仓库外 JSON 快照并记录 SHA-256，不把整组 `body` 直接输出到会话，再按改动面读取领域与设计文档。**全部子票均关闭**的 epic 是完成态，不进入实施 frontier；不要因为它仍开放或保留 `ready-for-agent` 而重新实现，也不要加载整组正文和领域／设计长文档，只读取关闭核验所需的父票、最终整合子票与验收评论，按「完成态父票关闭」处理。
 
-spec 发布为 epic 父票后，在 `docs/specs/<发布日期>-<slug>.md` 留一份同源副本：frontmatter 照同目录最近一份填写（`title` 与 `# ` 一级标题一致，带 `label: ready-for-agent`），H1 之后一行 `**Issue:** [#<n>](<issue URL>)`，其余正文与父票一致；子票批量发布后，仅在仓库副本末尾追加 `## 拆分记录（仓库副本独有，不在父票正文里）` 记录子票编号范围与起跑顺序。父票是事实源，改父票正文时同步改副本；`to-spec` 与 `to-tickets` 发布前依次运行 `glossary_hits.py --glossary CONTEXT.md --glossary GLOSSARY.md`、`pending_hits.py`，以及公开仓库隐私与内容门禁（`scan-issue-privacy.ps1` 或 `publish-github-tickets.ps1 -DryRun`，读取本机环境变量 `TO_TICKETS_SENSITIVE_TERMS_FILE` 指向的仓库外敏感词清单，无需全文检索配置目录）。
+spec 发布为 epic 父票后，在 `docs/specs/<发布日期>-<slug>.md` 留一份同源副本：frontmatter 照同目录最近一份填写（`title` 与 `# ` 一级标题一致，带 `label: ready-for-agent`），H1 之后一行 `**Issue:** [#<n>](<issue URL>)`，其余正文与父票一致；子票批量发布后，仅在仓库副本末尾追加 `## 拆分记录（仓库副本独有，不在父票正文里）` 记录子票编号范围与起跑顺序。父票是事实源，改父票正文时同步改副本；`to-spec` 与 `to-tickets` 发布前依次运行 `glossary_hits.py --glossary CONTEXT.md --glossary GLOSSARY.md`、`pending_hits.py`，以及公开仓库隐私与内容门禁（`scan-issue-privacy.ps1` 或 `publish-github-tickets.ps1 -DryRun`，读取本机环境变量 `TO_TICKETS_SENSITIVE_TERMS_FILE` 指向的仓库外敏感词清单，无需全文检索配置目录）。新的拆分记录默认在最终整合验收后关闭父票，让完成态退出开放 spec 发现；历史副本中的「父票保持开放」只记录当时约定，不妨碍维护者之后明确授权关闭。
+
+## 完成态父票关闭
+
+开放父票本身不是未完成工作的证据。当前任务明确要求继续处理或关闭时，依次核验：tracker 回读全部子票和最终整合票均为 `CLOSED`；最终验收评论中的完整门禁与必需运行产物齐全，逐项披露仍未验证的平台边界；最终验收与整合提交均是当前 `main` 的祖先。证据齐全后生成关票评论，按下方 `evidence:check` 合同校验，使用 `completed` 原因关闭父票并回读状态和评论。缺少或失效哪项证据就只补该项，保持父票开放，不重新实现已关闭子票。历史验收仍有效时，不为关票机械重跑完整门禁或通读领域／设计文档。
 
 ## Close and evidence fallbacks
 
