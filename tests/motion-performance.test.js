@@ -830,7 +830,7 @@ test('month picker selected glow uses pseudo-element opacity and becomes instant
   assert.equal(halo.position, 'absolute')
   assert.equal(halo.opacity, '0')
   assert.equal(halo['pointer-events'], 'none')
-  assert.equal(halo['box-shadow'], '0 12rpx 28rpx rgba(232,144,158,0.18)')
+  assert.equal(halo['box-shadow'], '0 12rpx 28rpx rgba(255,171,159,0.18)')
   assert.equal(halo.transition, 'opacity var(--duration-state) ease')
   assert.equal(declsOf(file, '.jump-option.active::after').opacity, '1')
   assert.equal(declsOf(file, '.jump-option.active')['box-shadow'], undefined)

@@ -11,8 +11,8 @@ test('white on black is the WCAG 21:1 reference pair and meets 4.5:1', () => {
   assert.equal(meetsContrast('#FFFFFF', '#000000'), true)
 })
 
-test('white on rose #E8909E fails the 4.5:1 guardrail', () => {
-  assert.equal(meetsContrast('#FFFFFF', '#E8909E'), false)
+test('white on rose #FFAB9F fails the 4.5:1 guardrail', () => {
+  assert.equal(meetsContrast('#FFFFFF', '#FFAB9F'), false)
 })
 
 test('the aurora peak lays every bloom at full strength over the brightest base stop', () => {
@@ -24,7 +24,7 @@ test('the aurora peak lays every bloom at full strength over the brightest base 
   `
   // 最亮色标 #202020 叠满 bloom-a 的 50% 白 = #909090；bloom-b 只会让这里变暗，最亮处没有它
   assert.equal(auroraPeakHex(css), '#909090')
-  assert.deepEqual(contrastGrounds(`page { background: #0A0E27; }\n${css}`), [['canvas', '#0A0E27'], ['aurora peak', '#909090']])
+  assert.deepEqual(contrastGrounds(`page { background: #15141A; }\n${css}`), [['canvas', '#15141A'], ['aurora peak', '#909090']])
 })
 
 test('a surface fill is the cascaded background, or the background-color a tint layer writes', () => {
@@ -172,22 +172,21 @@ test('home status text, countdown and arrow clear 4.5:1 at both sticky stops wit
 
 test('period band stays a translucent rose and lunar text on it clears 4.5:1', () => {
   const band = declarationOf('pages/index/index.wxss', '.period-band', 'background')
-  const parsed = /^rgba\(\s*232\s*,\s*144\s*,\s*158\s*,\s*(0\.\d+)\s*\)$/.exec(band)
+  const parsed = /^rgba\(\s*255\s*,\s*171\s*,\s*159\s*,\s*(0\.\d+)\s*\)$/.exec(band)
   assert.ok(parsed, `period band must be rose at 18\u201324% opacity, got ${band}`)
   const alpha = Number(parsed[1])
   assert.ok(alpha >= 0.18 && alpha <= 0.24, `period band alpha ${alpha} is outside 0.18\u20130.24`)
 
-  const grid = composite(
-    composite(hex('#0A0E27'), hex('#12163D'), 0.92),
-    { r: 1, g: 1, b: 1 },
-    0.05
-  )
-  const rose = hex('#E8909E')
-  const bandOnGrid = composite(grid, rose, alpha)
-  // 完整密度的农历在色带上；节日不另铺金底。日期、今天胶囊与心形留在各自槽位。
-  for (const selector of ['.day-lunar', '.day-cell.holiday .day-lunar']) {
-    const lunar = exactDeclaration('pages/index/index.wxss', selector, 'color')
-    assert.ok(meetsContrast(paint(lunar, bandOnGrid), toHex(bandOnGrid)), `${selector} stays readable on the rose band`)
+  const file = 'pages/index/index.wxss'
+  const wash = layerPaint(exactDeclaration(file, '.day-cell.workday', 'background'))
+  for (const grid of stackSurfaces([[file, '.calendar-swipe']])) {
+    for (const surface of [grid, composite(grid, wash, wash.a)]) {
+      const bandOnGrid = composite(surface, layerPaint(band), alpha)
+      for (const selector of ['.day-lunar', '.day-cell.holiday .day-lunar']) {
+        const lunar = exactDeclaration(file, selector, 'color')
+        assert.ok(meetsContrast(paint(lunar, bandOnGrid), toHex(bandOnGrid)), `${selector} stays readable on ${toHex(bandOnGrid)}`)
+      }
+    }
   }
 })
 
@@ -199,7 +198,7 @@ test('full density period band draws 1px rose edges at least 3:1 against the gri
     const declared = exactDeclaration(file, selector, `border-${side}`)
     assert.match(declared, /^1px solid\s+/)
     const stroke = strokeColor(declared)
-    assert.deepEqual([stroke.r, stroke.g, stroke.b].map(channel => Math.round(channel * 255)), [232, 144, 158])
+    assert.deepEqual([stroke.r, stroke.g, stroke.b].map(channel => Math.round(channel * 255)), [255, 171, 159])
     assert.ok(stroke.a >= 0.58 && stroke.a <= 0.62, `full ${side} edge alpha ${stroke.a} is not about 60%`)
     const edge = composite(grid, stroke, stroke.a)
     const ratio = contrastRatio(toHex(edge), toHex(grid))
@@ -209,7 +208,7 @@ test('full density period band draws 1px rose edges at least 3:1 against the gri
 
 test('compact density period band uses about 60% rose and clears 3:1 on the grid', () => {
   const fill = cssColor(declarationOf('pages/index/index.wxss', '.calendar-density-compact .period-band', 'background'))
-  assert.deepEqual([fill.r, fill.g, fill.b].map(channel => Math.round(channel * 255)), [232, 144, 158])
+  assert.deepEqual([fill.r, fill.g, fill.b].map(channel => Math.round(channel * 255)), [255, 171, 159])
   assert.ok(fill.a >= 0.58 && fill.a <= 0.62, `compact band alpha ${fill.a} is not about 60%`)
   const grid = gridSurface()
   const painted = composite(grid, fill, fill.a)
@@ -220,10 +219,10 @@ test('compact density period band uses about 60% rose and clears 3:1 on the grid
 test('quick period sample keeps its navy disc and warm rose band distinguishable in both densities', () => {
   const file = 'pages/index/index.wxss'
   const disc = cssColor(exactDeclaration(file, '.quick-btn.button-primary .quick-icon.sample-plate', 'background'))
-  assert.deepEqual([disc.r, disc.g, disc.b].map(channel => Math.round(channel * 255)), [10, 14, 39])
+  assert.deepEqual([disc.r, disc.g, disc.b].map(channel => Math.round(channel * 255)), [21, 20, 26])
   assert.ok(disc.a >= 0.78, `quick sample disc alpha ${disc.a} is below 0.78`)
   const band = layerPaint(exactDeclaration(file, '.quick-icon.sample-plate .action-sample .period-band', 'background'))
-  assert.deepEqual([band.r, band.g, band.b].map(channel => Math.round(channel * 255)), [232, 144, 158])
+  assert.deepEqual([band.r, band.g, band.b].map(channel => Math.round(channel * 255)), [255, 171, 159])
 
   // 同一 .action-sample 覆盖在 full / compact 两个密度类下都生效；这里逐密度记录同一实际合成结果。
   for (const density of ['full', 'compact']) {
@@ -254,7 +253,7 @@ const TODAY_CAPSULE = '.day-cell.today .day-num::before'
 test('today capsule keeps the rose date at 4.5:1 and its lavender edge at 3:1 on the grid, the workday wash and the legend sample', () => {
   const file = 'pages/index/index.wxss'
   const fill = cssColor(exactDeclaration(file, TODAY_CAPSULE, 'background'))
-  assert.deepEqual([fill.r, fill.g, fill.b].map(channel => Math.round(channel * 255)), [232, 144, 158], 'the capsule fill is a rose wash')
+  assert.deepEqual([fill.r, fill.g, fill.b].map(channel => Math.round(channel * 255)), [255, 171, 159], 'the capsule fill is a rose wash')
   const stroke = strokeColor(exactDeclaration(file, TODAY_CAPSULE, 'border'))
   assert.deepEqual([stroke.r, stroke.g, stroke.b].map(channel => Math.round(channel * 255)), [196, 160, 210], 'the capsule edge is lavender')
   const date = resolvePaint(exactDeclaration(file, '.day-cell.today .day-num', 'color'))
@@ -384,7 +383,7 @@ test('confirmation danger action keeps warning-red text above 4.5:1 on every dar
   }
 })
 
-test('prediction hero keeps its emphasized neutral summary above 4.5:1 on every sheet composite', () => {
+test('prediction hero keeps its emphasized summary above 4.5:1 on every sheet composite', () => {
   const text = layerPaint(declarationOf('pages/index/index.wxss', '.prediction-summary', 'color'))
   for (const surface of stackSurfaces([
     ['pages/shared/confirmation-sheet.wxss', '.day-action-sheet'],
@@ -456,7 +455,7 @@ test('edit-form field errors reuse the one warning red and clear 4.5:1 on the fo
 test('the light heart stays the happy-time color and uses text glow on memory rows', () => {
   assert.equal(wxssRuleBody('pages/settings/settings.wxss', '.menu-heart'), null)
   assert.equal(declarationOf('pages/period/period.wxss', '.memory-heart', 'color'), LIGHT_HEART)
-  assert.equal(declarationOf('pages/period/period.wxss', '.memory-heart', 'text-shadow'), '0 0 10px rgba(240,196,192,0.3)')
+  assert.equal(declarationOf('pages/period/period.wxss', '.memory-heart', 'text-shadow'), '0 0 10px rgba(157,226,207,0.3)')
   assert.equal(declarationOf('pages/period/period.wxss', '.memory-heart', 'filter'), undefined)
 })
 
@@ -467,7 +466,7 @@ test('year and month expansion carets share the secondary text color', () => {
 test('read-only flow and symptom tags clear 4.5:1 on quiet-card composites', () => {
   const file = 'pages/period/period.wxss'
   for (const [selector, expectedColor, expectedFill] of [
-    ['.item-tag.flow', ROSE, 'rgba(232,144,158,0.12)'],
+    ['.item-tag.flow', ROSE, 'rgba(255,171,159,0.12)'],
     ['.item-tag', 'var(--text-secondary)', 'rgba(255,255,255,0.07)']
   ]) {
     const color = declarationOf(file, selector, 'color')

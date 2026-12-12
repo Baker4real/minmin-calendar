@@ -11,18 +11,15 @@
 
 /* Form Card */
 .premium-card {
-  padding: 36rpx;
+  padding: 36rpx var(--space-page-row-inset);
   box-sizing: border-box;
 }
 .record-author {
-  margin-bottom: 24rpx;
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-assist);
-  line-height: var(--line-height-assist);
-  color: var(--text-secondary);
+  margin: var(--space-sm) var(--space-sm) 0;
 }
 .memory-date-letter {
-  gap: 16rpx;
+  gap: var(--space-sm);
+  padding: 12rpx var(--space-sm);
   background: transparent;
   border-color: transparent;
   border-bottom-color: rgba(255,255,255,0.08);
@@ -42,44 +39,47 @@
   text-align: left;
 }
 .memory-date-value {
-  font-size: var(--font-size-body-lg);
+  font-size: var(--font-size-title);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-assist);
   color: rgba(255,255,255,0.92);
 }
 .memory-date-action {
   flex-shrink: 0;
+  white-space: nowrap;
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
-  color: var(--text-secondary);
+  color: var(--aurora-pink);
 }
 .memory-note-meta {
   display: flex;
   justify-content: flex-end;
-  margin-bottom: 12rpx;
+  margin: var(--space-sm) var(--space-sm) 0;
 }
 .memory-note-input {
   min-height: 280rpx;
+  padding: var(--space-sm);
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 .form-control.form-control-focused {
-  background: rgba(10,14,39,0.12);
-  box-shadow: 0 0 0 4rpx rgba(232,144,158,0.14);
+  background: rgba(21,20,26,0.12);
+  box-shadow: 0 0 0 4rpx rgba(255,171,159,0.14);
 }
 .memory-date-letter:active,
 .memory-date-letter.memory-date-letter-hover {
-  background: rgba(232,144,158,0.08);
+  background: rgba(255,171,159,0.08);
   border-color: transparent;
-  border-bottom-color: rgba(232,144,158,0.45);
+  border-bottom-color: rgba(255,171,159,0.45);
   transition: border-color var(--duration-press-in) ease, background-color var(--duration-press-in) ease;
 }
 .memory-date-letter.form-control-focused {
-  background: rgba(232,144,158,0.08);
+  background: rgba(255,171,159,0.08);
   border-color: transparent;
-  border-bottom-color: rgba(232,144,158,0.45);
+  border-bottom-color: rgba(255,171,159,0.45);
   box-shadow: none;
 }
 

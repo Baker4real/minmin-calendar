@@ -15,41 +15,41 @@ const CALENDAR_LEGEND_ITEMS = [
   {
     key: 'today',
     title: '今天',
-    text: '日期外的浅玫瑰色小胶囊表示今天，胶囊描着细薰衣草边；经期中的今天也保留这枚胶囊。',
+    text: '圈起来的日期是今天。经期中，圈下方还会有色带。',
     cellClass: 'today',
     parts: [{ kind: 'num', className: 'day-num', text: '8' }]
   },
   {
     key: 'period',
     title: '经期记录',
-    text: '连续的玫瑰色带表示这一天有经期记录。',
+    text: '珊瑚色带连起经期的每一天。',
     ...PERIOD_BAND_SAMPLE
   },
   {
     key: 'memory',
     title: '欢乐时光',
-    text: '爱心表示这一天留下了欢乐时光。',
+    text: '薄荷色爱心标出有欢乐时光的日子。',
     cellClass: '',
     parts: [{ kind: 'mark', className: 'mark memory-mark', text: '♥' }]
   },
   {
     key: 'predict',
     title: '下次可能开始的日子',
-    text: '金色「预」表示下次可能开始的日子。',
+    text: '「预」标出估算的下次可能开始的日子，不是经期记录。',
     cellClass: '',
     parts: [{ kind: 'mark', className: 'mark predict-mark', text: '预' }]
   },
   {
     key: 'holiday',
     title: '节日',
-    text: '金色文字写出当天的真实节日名称，如「中秋」。',
+    text: '金色文字是节日名称，比如「中秋」。',
     cellClass: '',
     parts: [{ kind: 'tag', className: 'day-tag holiday-tag', text: '中秋' }]
   },
   {
     key: 'workday',
     title: '调休上班',
-    text: '“班”表示官方调休上班日。',
+    text: '「班」表示这一天是调休上班日。',
     cellClass: '',
     parts: [{ kind: 'tag', className: 'day-tag workday-tag', text: '班' }]
   }

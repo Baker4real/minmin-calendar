@@ -507,7 +507,7 @@ test('month title trigger keeps its fixed touch slot, transparent rest and 14% r
   assert.match(trigger, /background:\s*transparent/)
   assert.match(trigger, /border:\s*1px solid transparent/)
   assert.match(wxss, /\.month-title-trigger:active,\s*\.month-title-trigger\.month-title-trigger-hover\s*\{[^}]*transform:\s*scale\(0\.97\)/)
-  assert.match(wxss, /\.month-title-trigger:active,\s*\.month-title-trigger\.month-title-trigger-hover\s*\{[^}]*background:\s*rgba\(232,144,158,0\.14\)/)
+  assert.match(wxss, /\.month-title-trigger:active,\s*\.month-title-trigger\.month-title-trigger-hover\s*\{[^}]*background:\s*rgba\(255,171,159,0\.14\)/)
 })
 
 test('earlier/later month navigation buttons keep 44px touch targets', () => {
@@ -648,6 +648,12 @@ test('ordinary days retire holiday dead slots while extreme cells keep proximity
   assert.equal(tagLine[1], '{{!item.isEmpty && (item.holidayName || item.isWorkday)}}')
 
   const wxss = readWxss()
+  const compact = cssCellLayout(wxss, 'compact')
+  const tagAndMarks = compact.stack.slice(2).reduce((sum, slot) => sum + slot.gap + slot.height, 0)
+  assert.equal(declarationRpx(ruleBody(wxss, '.calendar-density-compact .day-info'), 'height'), tagAndMarks,
+    'a conditional holiday must not move a centered date or break a continuous period band')
+  assert.ok(wxss.indexOf('.calendar-info-merged .day-info {') > wxss.indexOf('.calendar-density-compact .day-info {'),
+    'the single-line short-screen slot overrides the regular two-line track')
   for (const selector of ['.day-marks', '.calendar-density-compact .day-marks']) {
     const gap = optionalRpx(ruleBody(wxss, selector), 'margin-top')
     assert.ok(gap >= 4 && gap <= 6, `${selector} follows lunar or the compact band by 4-6rpx, got ${gap}`)
@@ -958,7 +964,7 @@ test('period band uses the breathable full-density slot and caps the open end wi
   const fullSlot = ruleBody(wxss, '.period-slot')
   assert.match(fullSlot, /top:\s*40rpx/)
   assert.match(fullSlot, /height:\s*30rpx/)
-  assert.match(band, /background:\s*rgba\(232,\s*144,\s*158,\s*0\.(?:1[89]|2[0-4])\)/)
+  assert.match(band, /background:\s*rgba\(255,\s*171,\s*159,\s*0\.(?:1[89]|2[0-4])\)/)
   assert.doesNotMatch(band, /transition\s*:/)
   assert.doesNotMatch(band, /animation\s*:/)
 
@@ -1039,8 +1045,8 @@ test('DESIGN.md registers the today capsule the CSS draws', () => {
   assert.equal(registered('todayCapsuleBg'), capsule.background)
   assert.equal(registered('todayCapsuleStroke'), capsule.border)
   assert.equal(registered('todayCapsuleSize'), `${full.width}×${full.height}rpx full / ${compact.width}×${compact.height}rpx compact`)
-  assert.equal(registered('todayText'), '#E8909E')
-  assert.match(readSource(APP_WXSS_PATH, 'utf8'), /--aurora-pink:\s*#E8909E/)
+  assert.equal(registered('todayText'), '#FFAB9F')
+  assert.match(readSource(APP_WXSS_PATH, 'utf8'), /--aurora-pink:\s*#FFAB9F/)
   assert.equal(anchoredDeclaration(ruleBody(wxss, '.day-cell.today .day-num'), 'color'), 'var(--aurora-pink)')
   assert.doesNotMatch(design, /todayBg|todayRing|薰衣草内描边|今天玫瑰底/, 'the full-cell today wording is retired')
 })

@@ -13,13 +13,27 @@
 
 /* Cycle Card – 玫瑰薰衣草渐变 + Glass */
 .cycle-card {
-  background: linear-gradient(135deg, rgba(232,144,158,0.18), rgba(196,160,210,0.12)), var(--glass-fallback);
+  background: linear-gradient(135deg, rgba(255,171,159,0.18), rgba(196,160,210,0.12)), var(--glass-fallback);
   border: 1px solid rgba(255,255,255,0.12);
   border-radius: var(--radius-card);
-  padding: 32rpx;
+  padding: 24rpx var(--space-page-row-inset);
   /* 顶上不再多出 4rpx：与「欢乐时光」段的第一块同样离分段控件一个块间距（issue #164） */
   margin: 0 0 var(--space-page-block-gap);
-  box-shadow: 0 16rpx 64rpx rgba(232,144,158,0.15);
+  box-shadow: 0 16rpx 64rpx rgba(255,171,159,0.15);
+}
+.overview-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.overview-heading::after {
+  content: '';
+}
+.overview-heading::after,
+.year-rule {
+  flex: 1;
+  height: 1px;
+  background: var(--glass-border);
 }
 .card-label {
   font-size: var(--font-size-caption);
@@ -27,13 +41,11 @@
   line-height: var(--line-height-assist);
   letter-spacing: var(--letter-spacing-assist);
   color: var(--text-secondary);
-  position: relative;
 }
 .cycle-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 24rpx;
-  position: relative;
+  margin-top: var(--space-sm);
 }
 .cycle-item {
   min-width: 0;
@@ -57,6 +69,11 @@
   align-items: baseline;
   justify-content: center;
 }
+/* 数字轨道抵消中列标签的内缩，短分隔正落在二等分或三等分边界上。 */
+.cycle-item:nth-child(2) .cycle-value {
+  margin-right: -16rpx;
+  margin-left: -16rpx;
+}
 /* 只为后续列绘制数值区内的短分隔，三列两条、两列一条，不碰外侧。 */
 .cycle-item + .cycle-item .cycle-value::before {
   content: '';
@@ -74,6 +91,9 @@
   font-weight: var(--font-weight-control);
   color: rgba(255,255,255,0.92);
   font-variant-numeric: tabular-nums;
+}
+.memory-overview .cycle-num {
+  color: var(--color-memory);
 }
 .cycle-unit {
   margin-left: 6rpx;
@@ -115,7 +135,8 @@
   align-items: center;
   justify-content: space-between;
   box-sizing: border-box;
-  padding: 0 6rpx;
+  gap: var(--space-sm);
+  padding: 0 var(--space-page-row-inset);
   margin-bottom: 12rpx;
   transition: opacity var(--duration-press) ease;
   font-size: var(--font-size-body-lg);
@@ -147,7 +168,9 @@
   justify-content: space-between;
   align-items: center;
   gap: 16rpx;
-  padding: 28rpx var(--space-page-row-inset);
+  box-sizing: border-box;
+  min-height: 88rpx;
+  padding: 24rpx var(--space-page-row-inset);
   border-bottom: 1px solid rgba(255,255,255,0.06);
   transition: background-color var(--duration-press) ease, transform var(--duration-press) var(--ease-out);
 }
@@ -163,7 +186,19 @@
   flex: 1;
   min-width: 0;
 }
+/* 只有日期行给状态让位，备注与分类使用整行宽度。 */
+.item-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
 .item-date {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: var(--space-xs);
+  min-width: 0;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-control);
   line-height: var(--line-height-assist);
@@ -172,6 +207,7 @@
   overflow-wrap: normal;
 }
 .item-author {
+  white-space: nowrap;
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   color: var(--text-secondary);
@@ -179,10 +215,9 @@
 .item-note {
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
-  line-height: var(--line-height-assist);
-  letter-spacing: var(--letter-spacing-assist);
-  color: var(--text-secondary);
-  margin-top: 6rpx;
+  line-height: var(--line-height-body);
+  color: var(--text-primary);
+  margin-top: var(--space-xs);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -190,8 +225,8 @@
 .item-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
-  margin-top: 10rpx;
+  gap: var(--space-xs);
+  margin-top: 12rpx;
 }
 .item-tag {
   min-height: 38rpx;
@@ -199,7 +234,8 @@
   align-items: center;
   justify-content: center;
   line-height: 1;
-  padding: 4rpx 12rpx;
+  padding: 4rpx 10rpx;
+  white-space: nowrap;
   border-radius: var(--radius-sm);
   box-sizing: border-box;
   font-size: var(--font-size-caption);
@@ -211,7 +247,7 @@
 /* 只读分类标签：经量用淡玫瑰平涂，症状保持中性；不沿用可点芯片的胶囊描边。 */
 .item-tag.flow {
   color: var(--aurora-pink);
-  background: rgba(232,144,158,0.12);
+  background: rgba(255,171,159,0.12);
 }
 .item-right {
   display: flex;
@@ -231,15 +267,18 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--aurora-pink);
-  background: rgba(232,144,158,0.12);
-  padding: 4rpx 16rpx;
-  border-radius: var(--radius-md);
+  background: rgba(255,171,159,0.12);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-full);
 }
-/* 进行中/结束日期不详：状态文案占住时长位置。
-   胶囊保留海军字叠 92% 玫瑰的实色强调，列表卡合成面上 ≥4.5:1（issue #143、#225） */
+/* 已结束但日期不详不是进行中；只有真正进行中的记录使用实色强调。 */
 .item-duration.ongoing {
   color: var(--text-on-accent);
-  background: rgba(232,144,158,0.92);
+  background: rgba(255,171,159,0.92);
+}
+.item-duration.unknown-end {
+  color: var(--text-primary);
+  background: var(--glass-bg);
 }
 .item-arrow {
   flex-shrink: 0;
@@ -267,11 +306,35 @@
   border: 1px solid rgba(255,255,255,0.12);
   border-radius: var(--radius-card);
 }
+.skeleton-year,
+.skeleton-month {
+  display: flex;
+  align-items: center;
+  min-height: 88rpx;
+  padding: 0 var(--space-page-row-inset);
+}
+.skeleton-year {
+  margin-bottom: 12rpx;
+}
+.skeleton-month {
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+.skeleton-year::before,
+.skeleton-month::before {
+  content: '';
+  width: 112rpx;
+  height: 28rpx;
+  background: var(--glass-bg);
+  border-radius: var(--radius-sm);
+}
+.skeleton-year + .skeleton-card .skeleton-month::before {
+  width: 72rpx;
+}
 .skeleton-item {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 28rpx var(--space-page-row-inset);
+  padding: 24rpx var(--space-page-row-inset);
   border-bottom: 1px solid rgba(255,255,255,0.06);
 }
 .skeleton-item:last-child {
@@ -287,6 +350,9 @@
 }
 .skeleton-line-title {
   width: 56%;
+}
+.skeleton-item:nth-child(odd) .skeleton-line-title {
+  width: 72%;
 }
 .skeleton-line-sub {
   width: 36%;
@@ -325,11 +391,12 @@
 }
 .month-header {
   min-height: 88rpx;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
-  padding: 20rpx var(--space-page-row-inset);
+  padding: var(--space-sm) var(--space-page-row-inset);
   border-bottom: 0;
   transition: background-color var(--duration-press) ease, transform var(--duration-press) var(--ease-out);
 }
@@ -348,7 +415,7 @@
 }
 .month-header-text {
   font-size: var(--font-size-body);
-  font-weight: var(--font-weight-assist);
+  font-weight: var(--font-weight-control);
   line-height: var(--line-height-assist);
   font-variant-numeric: tabular-nums;
   color: rgba(255,255,255,0.85);
@@ -364,33 +431,36 @@
 /* 收起卡头的备注摘要：单行，超出截断。读屏名在 aria-label 里，这里不再念一遍 */
 .month-excerpt {
   display: block;
+  margin-top: var(--space-xs);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
-  letter-spacing: var(--letter-spacing-assist);
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 卡头右端使用 #266 几何下折角，不再显示裸文字「展开 / 收起」。 */
-/* 欢乐时光列表行（与 pages/memory/memory.wxss 同款，分段内嵌拷贝） */
+/* 心形与第一行文字对齐，多行正文不会把心形推到题注旁。 */
 .memory-left {
+  flex: 1;
   display: flex;
-  align-items: center;
-  gap: 16rpx;
+  align-items: flex-start;
+  gap: var(--space-sm);
   min-width: 0;
 }
 .memory-info {
+  flex: 1;
   min-width: 0;
 }
 .memory-heart {
+  flex-shrink: 0;
+  line-height: 48rpx;
   font-size: 36rpx;
   color: var(--color-memory);
-  text-shadow: 0 0 10px rgba(240,196,192,0.3);
+  text-shadow: 0 0 10px rgba(157,226,207,0.3);
 }
 .memory-date {
-  margin-top: 8rpx;
+  margin-top: var(--space-xs);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
@@ -400,7 +470,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.memory-date:first-child {
+  margin-top: 0;
+  font-size: var(--font-size-body);
+  color: var(--text-primary);
+  line-height: var(--line-height-body);
+}
 .memory-author {
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
 }
 .memory-note {
@@ -417,6 +494,7 @@
   overflow-wrap: anywhere;
 }
 .memory-arrow {
+  flex-shrink: 0;
   color: var(--text-secondary);
 }
 /* 欢乐时光骨架是圆点变体（经期侧是 pill），复用已注册的 skeletonPulse */
@@ -428,9 +506,9 @@
   background: rgba(255,255,255,0.08);
 }
 
-/* 空态结构共用 pages/shared/empty-state.wxss；本修饰类保留记录页的既有值。 */
+/* 控制空态行长，避免整句只剩最后一两个字换行。 */
 .record-empty {
-  padding: 80rpx 40rpx;
+  padding: var(--space-xl) var(--space-page-row-inset);
   text-align: center;
   color: var(--text-secondary);
   font-size: var(--font-size-body);
@@ -439,13 +517,25 @@
   background: linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback);
   border-radius: var(--radius-card);
 }
+.memory-segment .record-empty-heart {
+  background-color: var(--color-memory);
+}
+.record-guide {
+  display: block;
+  max-width: 13em;
+  margin: 0 auto;
+  color: var(--text-primary);
+  text-wrap: balance;
+}
 
 /* Load Failure：整卡仍可重试，但外层不按压缩放；只有内部主按钮复用共享缩放与柔光。 */
 .load-failed {
   display: flex;
-  flex-direction: column;
+  justify-content: space-between;
   align-items: center;
-  gap: 24rpx;
+  padding: var(--space-md) var(--space-page-row-inset);
+  gap: var(--space-sm);
+  text-align: left;
   transition: border-color var(--duration-press) ease;
 }
 .load-failed:active,
@@ -454,27 +544,31 @@
   transition: border-color var(--duration-press-in) ease;
 }
 
-/* 未同步的分段在失败卡下面照常列出本机已保存的记录（#194），两块之间与月份卡同一档间距 */
+/* 重试入口和仍可浏览的记录之间沿用月份卡间距。 */
 .load-failed + .period-year-list,
-.load-failed + .memory-month-list {
-  margin-top: 20rpx;
+.load-failed + .memory-month-list,
+.list-retry + .period-year-list,
+.list-retry + .memory-month-list {
+  margin-top: var(--space-page-block-gap);
 }
 .retry-btn {
+  flex-shrink: 0;
   min-height: 88rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
   margin: 0;
-  padding: 0 64rpx;
-  border-radius: var(--radius-sm);
+  padding: 0 var(--space-lg);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-control);
 }
 
-/* 已有数据后刷新失败：列表与数字保留；两段重试行共用 shared/retry-row.wxss（#234），本页只留位置间距。 */
-.list-retry {
-  margin-top: 16rpx;
+/* 沿用 shared/retry-row.wxss 的整行热区，动作文字不单独绑定。 */
+.retry-action {
+  flex-shrink: 0;
+  margin-left: var(--space-sm);
+  white-space: nowrap;
 }
 
 /* 减弱动效：本页声明的动画和过渡都在这里覆盖，写在文件末尾才压得住它们（app.wxss 的同名覆盖会被本页规则盖过） */

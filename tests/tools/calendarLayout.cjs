@@ -1,0 +1,77 @@
+// CSS replay only. Preserve leading empty cells for week boundaries, not as date samples.
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const { readSource } = require('../sourceFiles')
+const { evaluateWxmlExpression, renderWxmlAttribute, wxmlElementTree } = require('../wxmlTemplate')
+const { buildHomeCalendarState } = require('../../utils/homeCalendarState')
+
+function grids() {
+  const wxml = readSource(path.resolve(__dirname, '../../pages/index/index.wxml'))
+  const tree = wxmlElementTree(wxml)
+  const walk = node => [node, ...node.children.flatMap(walk)]
+  const loops = tree.flatMap(walk).filter(node => node.attrs['wx:for'] === '{{days}}')
+  assert.equal(loops.length, 2, 'expected the skeleton and real calendar')
+  const { days } = buildHomeCalendarState({
+    year: 2026, month: 5, today: '2026-06-22',
+    periods: [{ startDate: '2026-06-18', status: 'ongoing' }],
+    memories: [{ date: '2026-06-20' }]
+  })
+  const attrs = { recordFeedback: {}, calendarEmphasis: '', calendarFlip: '', calendarDensity: 'compact', calendarInfoMerged: false }
+  // Only the two grid subtrees are rendered. The fixed fixture has no adjusted workdays.
+  function render(node, item) {
+    const data = { ...attrs, item }
+    const condition = node.attrs['wx:if'] || node.attrs['wx:elif']
+    if (condition && !evaluateWxmlExpression(condition.slice(2, -2), data)) return ''
+    const classes = renderWxmlAttribute(node.attrs.class, data)
+    const content = node.classes.includes('day-num') ? item.day : node.classes.includes('holiday-tag') ? item.holidayName :
+      node.classes.includes('memory-mark') ? '♥' : node.children.map(child => render(child, item)).join('')
+    return `<div class="${classes}">${content ?? ''}</div>`
+  }
+  return loops.map(cell => {
+    const row = cell.parent
+    const grid = renderWxmlAttribute(row.parent.attrs.class, attrs)
+    const body = days.map(day => render(cell, day)).join('')
+    return `<div class="${grid}"><div class="${renderWxmlAttribute(row.attrs.class, attrs)}">${body}</div></div>`
+  }).join('')
+}
+
+function measureCalendar() {
+  const rows = new Map()
+  for (const cell of document.querySelectorAll('.calendar-days .day-cell:not(.empty)')) {
+    const top = cell.getBoundingClientRect().top
+    if (!rows.has(top)) rows.set(top, { dates: [], bands: [] })
+    rows.get(top).dates.push(cell.querySelector('.day-num').getBoundingClientRect().top)
+    const band = cell.querySelector('.period-band')
+    if (band) rows.get(top).bands.push(band.getBoundingClientRect().top)
+  }
+  const spread = key => Math.max(...Array.from(rows.values(), row => {
+    const ys = row[key]
+    return ys.length ? Math.max(...ys) - Math.min(...ys) : 0
+  }))
+  const occupied = document.querySelector('.skeleton-cell:not(.skeleton-cell-empty)')
+  return {
+    weeks: rows.size, dates: document.querySelectorAll('.calendar-days .day-cell:not(.empty)').length,
+    bands: document.querySelectorAll('.calendar-days .period-band').length,
+    tagged: document.querySelectorAll('.calendar-days .period .holiday-tag').length,
+    dateDrift: spread('dates'), bandDrift: spread('bands'), clip: getComputedStyle(occupied).backgroundClip
+  }
+}
+
+async function checkCalendarLayout(page, width) {
+  const css = ['app.wxss', 'pages/index/index.wxss'].map(file => readSource(path.resolve(__dirname, '../..', file)))
+    .join('\n').replace(/^page\s*\{/gm, 'body {').replace(/(\d+(?:\.\d+)?)rpx/g, (_, n) => `${n * width / 750}px`)
+  await page.setContent(`<style>body{margin:0}${css}</style><div class="content">${grids()}</div>`)
+  const result = await page.evaluate(measureCalendar)
+  assert.deepEqual(result, { weeks: 5, dates: 30, bands: 5, tagged: 3, dateDrift: 0, bandDrift: 0, clip: 'content-box' }, `${width}px calendar: ${JSON.stringify(result)}`)
+  if (width === 390) {
+    const fault = await page.addStyleTag({ content: '.calendar-density-compact .day-info { height:auto } .skeleton-cell { background: gray }' })
+    const broken = await page.evaluate(measureCalendar)
+    assert.ok(broken.dateDrift > 0 && broken.bandDrift > 0, 'must detect a missing holiday track')
+    assert.equal(broken.clip, 'border-box', 'must detect shorthand resetting the inset')
+    await fault.evaluate(element => element.remove())
+    assert.deepEqual(await page.evaluate(measureCalendar), result)
+  }
+  return result
+}
+
+module.exports = { checkCalendarLayout }

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const test = require('node:test')
 const { readSource } = require('./sourceFiles')
+const { evaluateWxmlExpression, wxmlElementTree, wxmlOpeningTags } = require('./wxmlTemplate')
 
 let settingsFlow = {}
 try {
@@ -909,14 +910,31 @@ test('settings about group shows the version once and opens a short help sheet',
   assert.match(wxml, /aria-label="关闭使用说明"/)
 })
 
-test('settings help topics use quiet cards with body-scale titles and no trailing gaps', () => {
+test('settings runtime proof follows the preference group and checks both invite states', async () => {
+  const { verifySettingsSurface } = await import('./tools/aestheticRuntimeProof.mjs')
+  const markup = readPageFile('pages/settings/settings.wxml')
+  const walk = node => [node, ...node.children.flatMap(walk)]
+  const tags = wxmlElementTree(markup).flatMap(walk)
+  const invite = tags.find(tag => tag.classes.includes('settings-share-invite'))
+  const preferences = tags.filter(tag => tag.classes.includes('settings-preferences'))
+  const blocks = preferences.flatMap(walk)
+  const count = name => blocks.filter(tag => tag.classes.includes(name)).length
+  for (const roomStatus of ['paired', 'waiting']) {
+    const visible = Boolean(evaluateWxmlExpression(invite.attrs['wx:if'].slice(2, -2), { roomCode: 'ABC123', roomStatus }))
+    const counts = { preferences: preferences.length, groups: count('settings-group'), density: count('density-control'), invites: Number(visible) }
+    verifySettingsSurface(counts, roomStatus)
+    for (const key of Object.keys(counts)) {
+      assert.throws(() => verifySettingsSurface({ ...counts, [key]: counts[key] + 1 }, roomStatus), /settings/)
+    }
+    if (visible) assert.throws(() => verifySettingsSurface({ ...counts, invites: 0 }, roomStatus), /settings/)
+  }
+})
+
+test('settings help topics keep body-scale titles, wrapping copy and no trailing gaps', () => {
   const wxss = readPageFile('pages/settings/settings.wxss')
-  const topic = wxssRuleBody(wxss, '.help-topic')
-  assert.match(topic, /padding:\s*20rpx 24rpx/)
-  assert.match(topic, /border-radius:\s*var\(--radius-md\)/)
-  assert.match(topic, /background:\s*rgba\(255,255,255,0\.02\)/)
-  assert.match(topic, /border:\s*1px solid rgba\(255,255,255,0\.04\)/)
-  assert.match(topic, /margin-bottom:\s*24rpx/)
+  const copy = wxssRuleBody(wxss, '.help-copy')
+  assert.match(copy, /font-size:\s*var\(--font-size-body\)/)
+  assert.doesNotMatch(copy, /white-space:\s*nowrap|text-overflow:\s*ellipsis|-webkit-line-clamp/)
   assert.match(wxssRuleBody(wxss, '.help-topic:last-child'), /margin-bottom:\s*0/)
   assert.match(wxssRuleBody(wxss, '.help-topic .help-copy:last-child'), /margin-bottom:\s*0/)
 
@@ -1036,7 +1054,7 @@ test('settings room actions are rose tappable rows with the shared small-action 
   assert.match(btn, /min-height:\s*88rpx/)
   assert.match(btn, /color:\s*var\(--aurora-pink\)/i)
   assert.match(btn, /border-radius:\s*var\(--radius-sm\)/)
-  assert.match(btn, /background:\s*rgba\(232,144,158,0\.08\)/)
+  assert.match(btn, /background:\s*rgba\(255,171,159,0\.08\)/)
   assert.doesNotMatch(btn, /linear-gradient/i)
 
   const active = wxssRuleBody(wxss, '.room-action-btn:active')
@@ -1071,11 +1089,11 @@ test('settings page leads with room info in named groups and keeps unbind in the
 
   const room = wxml.slice(wxml.indexOf('>房间<'), wxml.indexOf('>日历显示<'))
   assert.doesNotMatch(room, /quiet-card/)
-  for (const [title, nextTitle] of [['日历显示', '数据'], ['数据', '关于'], ['关于', null]]) {
-    const start = wxml.indexOf(`>${title}<`)
-    const end = nextTitle ? wxml.indexOf(`>${nextTitle}<`) : wxml.indexOf('settings-danger-zone')
-    assert.match(wxml.slice(start, end), /class="premium-card glass-surface quiet-card"/, `${title} uses the quiet card modifier`)
-  }
+  const about = wxml.slice(wxml.indexOf('>关于<'), wxml.indexOf('settings-danger-zone'))
+  assert.deepEqual(wxmlOpeningTags(about).filter(tag => tag.attrs.bindtap).map(tag => tag.attrs.bindtap), ['openHelp'],
+    'help is the only action in About; version is not a button')
+  assert.ok(about.indexOf('bindtap="openHelp"') < about.indexOf('class="settings-version"'),
+    'the read-only version separates the help action from the danger zone')
   assert.match(room, /class="room-code-item/)
   assert.match(room, /bindtap="copyRoomCode"/)
   assert.doesNotMatch(room, /bindtap="clearData"/)
@@ -1128,25 +1146,29 @@ test('settings room card left-clusters its membership badge and keeps only invit
   assert.match(heading[1], /\{\{roomMemberLabel\}\}/)
   assert.doesNotMatch(room, /class="menu-item non-interactive">\s*<text class="menu-text">\{\{roomMemberLabel\}\}/)
 
-  const actions = /<view wx:if="\{\{roomCode\}\}" class="room-card-actions">([\s\S]*?)<\/view>/.exec(room)
-  assert.ok(actions, 'bound-room actions share a dedicated bottom region')
-  assert.match(actions[1], /open-type="share"/)
-  assert.match(actions[1], />再发邀请</)
-  assert.doesNotMatch(actions[1], /bindtap="clearData"|重新同步房间/)
+  const invites = wxmlOpeningTags(room).filter(tag => tag.attrs['open-type'] === 'share')
+  assert.equal(invites.length, 1)
+  assert.equal(invites[0].tag, 'button')
+  assert.equal(invites[0].attrs['aria-label'], '再发邀请')
+  assert.match(room, />再发邀请<\/button>/)
+  assert.doesNotMatch(room, /bindtap="clearData"|重新同步房间/)
+  const condition = invites[0].attrs['wx:if'].slice(2, -2)
+  for (const [roomStatus, roomCode, expected] of [
+    ['waiting', 'ROOM01', true], ['waiting', '', false], ['paired', 'ROOM01', false], ['', 'ROOM01', false]
+  ]) {
+    assert.equal(Boolean(evaluateWxmlExpression(condition, { roomStatus, roomCode })), expected)
+  }
 
   const wxss = readPageFile('pages/settings/settings.wxss')
   assert.doesNotMatch(wxssRuleBody(wxss, '.room-credential-ticket .room-code-value'), /text-indent/)
   assert.match(wxssRuleBody(wxss, '.room-code-heading'), /display:\s*flex/)
   assert.match(wxssRuleBody(wxss, '.room-code-heading'), /justify-content:\s*flex-start/)
   assert.match(wxssRuleBody(wxss, '.room-code-heading'), /gap:\s*12rpx/)
-  const actionStyle = wxssRuleBody(wxss, '.room-card-actions')
-  assert.match(actionStyle, /padding:\s*16rpx var\(--space-page-row-inset\) 30rpx/)
-  assert.match(actionStyle, /gap:\s*16rpx/)
   assert.match(wxssRuleBody(wxss, 'button.settings-share-invite'), /width:\s*100%/)
   assert.match(wxssRuleBody(wxss, 'button.settings-share-invite'), /margin:\s*0/)
   assert.match(wxssRuleBody(wxss, '.room-member-badge'), /border-radius:\s*var\(--radius-full\)/)
   assert.match(wxssRuleBody(wxss, '.room-member-badge.paired'), /color:\s*var\(--aurora-pink\)/)
-  assert.match(wxssRuleBody(wxss, '.room-member-badge.paired'), /background:\s*rgba\(232,144,158,0\.12\)/)
+  assert.match(wxssRuleBody(wxss, '.room-member-badge.paired'), /background:\s*rgba\(255,171,159,0\.12\)/)
   assert.match(wxssRuleBody(wxss, '.room-member-badge.waiting'), /color:\s*rgba\(255,255,255,0\.72\)/)
   assert.match(wxssRuleBody(wxss, '.room-member-badge.waiting'), /background:\s*rgba\(255,255,255,0\.06\)/)
 })

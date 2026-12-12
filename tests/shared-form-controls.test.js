@@ -95,7 +95,7 @@ test('room-code and edit inputs share box structure and focus timing while modif
   assert.equal(focus.decls['border-color'], 'var(--aurora-pink)')
   assert.equal(
     focus.decls['box-shadow'],
-    'inset 0 2rpx 6rpx rgba(0,0,0,0.28), 0 0 0 4rpx rgba(232,144,158,0.14)'
+    'inset 0 2rpx 6rpx rgba(0,0,0,0.28), 0 0 0 4rpx rgba(255,171,159,0.14)'
   )
 
   assert.match(readRaw('pages/shared/record-form.wxss'), /@import '\.\/form-control\.wxss';/)
@@ -115,7 +115,7 @@ test('room-code and edit inputs share box structure and focus timing while modif
     for (const property of ['box-sizing', 'width', 'border-radius']) {
       assert.equal(modifier.decls[property], undefined, `${file} ${selector} leaves ${property} to the shared base`)
     }
-    assert.equal(modifier.decls.background, 'rgba(10,14,39,0.88)', `${file} ${selector} uses the deep-sea well`)
+    assert.equal(modifier.decls.background, 'rgba(21,20,26,0.88)', `${file} ${selector} uses the deep-sea well`)
     assert.equal(modifier.decls.border, '1px solid rgba(255,255,255,0.08)', `${file} ${selector} uses the weak outer edge`)
   }
 

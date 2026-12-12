@@ -21,8 +21,8 @@ const FONT_ROLE_TOKENS = {
   '--font-size-body-lg': '34rpx',
   '--font-size-body': '30rpx',
   '--font-size-caption': '26rpx',
-  '--font-size-calendar-date': '28rpx',
-  '--font-size-calendar-date-compact': '30rpx',
+  '--font-size-calendar-date': '30rpx',
+  '--font-size-calendar-date-compact': '32rpx',
   '--font-size-calendar-micro': '24rpx'
 }
 

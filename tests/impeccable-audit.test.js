@@ -238,6 +238,10 @@ test('real repository resolves every registered audit selector and supports --co
   assert.equal(receipt.component, 'all')
   assert.equal(receipt.counts.components, 6)
   assert.equal(receipt.counts.discoveredLedgers, 1)
+  assert.deepEqual(receipt.sections.map(({ file, line }) => [file, line]), [
+    ['DESIGN.md', 1], ['docs/motion-and-interaction.md', 1]
+  ])
+  assert.ok(receipt.sections.every(entry => entry.heading && !entry.excerpt && !entry.matches))
 
   const parsed = JSON.parse(fs.readFileSync(allOut, 'utf8'))
   assert.equal(parsed.component, 'all')

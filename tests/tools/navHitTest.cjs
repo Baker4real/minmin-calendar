@@ -6,6 +6,7 @@ const { readSource } = require('../sourceFiles')
 const { parseWxssRules } = require('../designTokens')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 const { runActionHitTest } = require('./actionHitTest.cjs')
+const { checkCalendarLayout } = require('./calendarLayout.cjs')
 const root = path.resolve(__dirname, '../..')
 // Keep the 0.25px centering budget and allow Chromium's 1/64px text-range quantization.
 const CENTER_TOLERANCE_PX = 0.25 + 1 / 64
@@ -177,6 +178,8 @@ async function main() {
         evidence[evidence.length - 1].sync = { ...sync, legendVisible: true }
         console.log('PASS 320x932 longest sync copy keeps its full slot; legend coordinate click')
       }
+      evidence[evidence.length - 1].calendar = await checkCalendarLayout(page, width)
+      console.log(`PASS ${width}px compact holiday alignment and skeleton inset`)
       await page.close()
     }
     await runActionHitTest(browser, out, screenshotWithRetry)

@@ -4,27 +4,28 @@
 @import './pages/shared/glass-buttons.wxss';
 @import './pages/shared/text-pair.wxss';
 
-/* ===== Aurora Bloom: Rose + Glassmorphism ===== */
+/* ===== Aurora Bloom · 晚风手账 ===== */
 page {
   /* Aurora Dark Theme */
-  --aurora-bg: #0A0E27;
-  --aurora-bg2: #1A0A2E;
-  --aurora-bg3: #2D1B69;
+  --aurora-bg: #15141A;
+  --aurora-mid: #211E28;
+  --aurora-bg2: #23191F;
+  --aurora-bg3: #422637;
 
   /* Aurora Colors */
-  --aurora-pink: #E8909E;
+  --aurora-pink: #FFAB9F;
   --aurora-purple: #C4A0D2;
-  --aurora-gold: #D4A574;
+  --aurora-gold: #F4C57C;
 
   /* Semantic Colors — 实色字面量只留在 token 定义块（issue #245） */
   --color-danger: #F97373;
-  --color-memory: #F0C4C0;
-  --text-on-accent: #0A0E27;
+  --color-memory: #9DE2CF;
+  --text-on-accent: #15141A;
 
   /* Glass */
   --glass-bg: rgba(255,255,255,0.08);
   --glass-border: rgba(255,255,255,0.12);
-  --glass-fallback: rgba(15,19,52,0.88);
+  --glass-fallback: rgba(25,23,31,0.88);
 
   /* Font Roles — 共享字号角色，页面 WXSS 只允许引用角色 token（glyph/display/scale-hold 例外登记在 tests/typography-roles.test.js） */
   --font-size-month-title: 44rpx;
@@ -32,8 +33,8 @@ page {
   --font-size-body-lg: 34rpx;
   --font-size-body: 30rpx;
   --font-size-caption: 26rpx;
-  --font-size-calendar-date: 28rpx;
-  --font-size-calendar-date-compact: 30rpx;
+  --font-size-calendar-date: 30rpx;
+  --font-size-calendar-date-compact: 32rpx;
   --font-size-calendar-micro: 24rpx;
 
   /* 共享文字字重、行高、字距。页面只引用这些 token，不另写同义数字。 */
@@ -112,9 +113,9 @@ page {
 }
 
 /* ===== Aurora（issue #163）— 一层静止基底 + 三个有边界的色团 =====
-   基底 .page::before 只画海军 → 深蓝 → 深梅的纵向过渡，不动。动感交给每页根下 .aurora 里的三个色团：
+   基底 .page::before 只画墨黑 → 暮灰 → 深梅的纵向过渡，不动。动感交给每页根下 .aurora 里的三个色团：
    每个色团一层动画（位移、轻微缩放、透明度），周期 12s / 10s / 8s，负延迟错开起点，往返呼吸；
-   不再整页缩放。色团的颜色只取玫瑰、薰衣草和蓝紫，柔金留给预测与节日。 */
+   不再整页缩放。珊瑚、薰衣草和梅色留在背景，薄荷与柔金留给记录与日期。 */
 .page {
   position: relative;
   min-height: 100vh;
@@ -128,7 +129,7 @@ page {
   right: 0;
   bottom: 0;
   left: 0;
-  background: linear-gradient(168deg, var(--aurora-bg) 0%, var(--aurora-bg) 28%, #12163D 62%, #1A0A2E 100%);
+  background: linear-gradient(168deg, var(--aurora-bg) 0%, var(--aurora-bg) 28%, var(--aurora-mid) 62%, var(--aurora-bg2) 100%);
   pointer-events: none;
   z-index: 0;
 }
@@ -146,13 +147,13 @@ page {
   position: absolute;
   pointer-events: none;
 }
-/* 蓝紫深处：大而暗的色团压在下半屏，给画面纵深 */
+/* 下半屏的梅色余晖 */
 .aurora-bloom-violet {
   left: -30%;
   top: 38%;
   width: 160%;
   height: 80%;
-  background: radial-gradient(closest-side, rgba(45,27,105,0.75), rgba(45,27,105,0.36) 48%, rgba(45,27,105,0));
+  background: radial-gradient(closest-side, rgba(66,38,55,0.75), rgba(66,38,55,0.36) 48%, rgba(66,38,55,0));
   animation: auroraViolet 12s ease-in-out -6s infinite alternate;
 }
 /* 玫瑰：左上的暖光 */
@@ -161,7 +162,7 @@ page {
   top: -12%;
   width: 120%;
   height: 62%;
-  background: radial-gradient(closest-side, rgba(232,144,158,0.14), rgba(232,144,158,0.06) 50%, rgba(232,144,158,0));
+  background: radial-gradient(closest-side, rgba(255,171,159,0.10), rgba(255,171,159,0.05) 50%, rgba(255,171,159,0));
   animation: auroraRose 10s ease-in-out -3s infinite alternate;
 }
 /* 薰衣草：右侧中段的冷光 */
@@ -170,7 +171,7 @@ page {
   top: 20%;
   width: 110%;
   height: 56%;
-  background: radial-gradient(closest-side, rgba(196,160,210,0.11), rgba(196,160,210,0.05) 50%, rgba(196,160,210,0));
+  background: radial-gradient(closest-side, rgba(196,160,210,0.07), rgba(196,160,210,0.03) 50%, rgba(196,160,210,0));
   animation: auroraLavender 8s ease-in-out -5s infinite alternate;
 }
 @keyframes auroraViolet {
@@ -213,7 +214,7 @@ page {
   content: '';
   position: absolute;
   top: 0; left: 0; right: 0; height: 1px;
-  background: linear-gradient(90deg, transparent 0%, rgba(232,144,158,0.42) 24%, rgba(255,255,255,0.30) 50%, rgba(196,160,210,0.32) 76%, transparent 100%);
+  background: linear-gradient(90deg, transparent 0%, rgba(255,171,159,0.42) 24%, rgba(255,255,255,0.30) 50%, rgba(196,160,210,0.32) 76%, transparent 100%);
 }
 /* ===== Premium Button — 实色玫瑰，不再常驻发光 ===== */
 .btn-premium {
@@ -255,7 +256,7 @@ page {
   transition: opacity var(--duration-press-in) ease;
 }
 .btn-premium::before {
-  box-shadow: 0 8rpx 30rpx rgba(232,144,158,0.28);
+  box-shadow: 0 8rpx 30rpx rgba(255,171,159,0.28);
 }
 .btn-premium:active,
 .btn-premium.btn-premium-hover {

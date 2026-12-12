@@ -135,7 +135,9 @@ JSON-RPC error、`isError`、结构化或文本 JSON 中的 `success:false`、�
 
 ### 整合视觉运行证明
 
-`npm run devtools:aesthetic-proof -- --runtime-proof .scratch/runtime-probe.json` 在当前编译挑战和替身 Room 下直接检查 DOM 状态：paired 首页恰好一个双心标题组、waiting 为零；经期与设置安静卡存在；直接展开旧月份时，默认月份保持已访问且目标月份首次挂载；欢乐时光书写区带计算后的像素最小高。结果写入 `.scratch/standin/aesthetic-runtime-proof/result.json`，两轮都核对真实存储与 `wx.cloud` 恢复。它补足截图无法证明的隐藏状态，不替代逐张视觉审查。
+`npm run devtools:aesthetic-proof -- --runtime-proof .scratch/runtime-probe.json` 在当前编译挑战和替身 Room 下直接检查 DOM 状态：paired 首页恰好一个双心标题组、waiting 为零；经期月份卡存在；直接展开旧月份时，默认月份保持已访问且目标月份首次挂载；欢乐时光书写区带计算后的像素最小高。两种房间状态下设置页都应只有一个偏好区、三个分组和一个密度控件，仅 waiting 有一个邀请按钮。结果写入 `.scratch/standin/aesthetic-runtime-proof/result.json`（schemaVersion 2，分别记录 `paired.settings` 和 `waiting.settings`），两轮都核对真实存储与 `wx.cloud` 恢复。它补足截图无法证明的隐藏状态，不替代逐张视觉审查。
+
+微信环境不可用时，`npm run test:hit` 仍会用实际月历模板、样式和固定节日样本测量清爽密度的日期与经期带，并检查加载格背景裁切。月初空白格占列但不参与测量。每个宽度的结果在 `.scratch/coordinate-hit/evidence.json` 的 `calendar` 中；390px 另注入旧版错位和粘连，确认能检出后移除。这些是离线回归，不能给截图标记 current。
 
 ### 共享弹层原生交互证明
 

@@ -5,8 +5,8 @@ const { readSource } = require('./sourceFiles')
 
 const { meetsContrast } = require('./contrast')
 
-const CANVAS_NAVY = '#0A0E27'
-const WARM_ROSE = '#E8909E'
+const CANVAS_NAVY = '#15141A'
+const WARM_ROSE = '#FFAB9F'
 
 function customProperties(css) {
   return Object.fromEntries(

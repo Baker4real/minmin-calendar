@@ -103,7 +103,9 @@ WXML/WXSS 的 Impeccable 静态检查走 `npm run impeccable:detect -- --target 
 
 组件级视觉审计先用 `node tests/impeccableAudit.mjs --component calendar`（全站审计用 `--component all` 一次性生成去重后的双设计文档章节索引、六视角摘要与 `.scratch/**/captures.jsonl` 账本清单；宿主有标准输出长度上限时加 `--compact` 输出单行 JSON，或加 `--out <路径>` 把完整摘要落盘并只向 stdout 打印单行回执）；`--list-components` 列出 calendar、atmosphere、typography、sheets、feedback、motion 六个单组件视角。只读 JSON 摘要给出带行号的设计段落、静态选择器引用、动效、相关测试，以及 `.scratch/screenshots/captures.jsonl` 的 current / runtime-unconfirmed / stale / historical-unbound 分类；`--captures <路径>` 可指定其他账本（如 `.scratch/standin/<run>/captures.jsonl`）。缺失源码、未知组件和损坏账本会直接失败。摘要是定位入口，不替代 DESIGN.md、真实界面审美判断或微信验收；检测器命中也只是待回源候选。需要直接管道解析 stdout 时使用上述 `node` 入口；`npm run impeccable:audit` 是等价的交互命令，但 npm notice 会混进 stdout。
 
-UI 改动仍需微信开发者工具验证。连接预检、MCP 备用路径、截图与视口记录见 [开发者工具验证](docs/devtools-verification.md)。选择器 `tap()` 可以绕过遮挡，不能证明实际点击可达；Chromium 坐标回归只验证提取的导航栏 CSS，微信验收另行记录实际视口。
+视觉审计传 `--out` 时，先看回执的 `sections`，按文件与行号读取对应段落，不必展开全部历史截图账本。改色时从 [设计色板](DESIGN.md#colors) 对照 `app.wxss` 和 `app.json`，通过 `npm run assets:generate` 重绘，随后用 `npm run assets:check` 核对全部 PNG；字体渲染与量化依赖本机环境，不用另一平台生成的图覆盖原件。
+
+UI 改动仍需微信开发者工具验证。连接预检、MCP 备用路径、截图与视口记录见 [开发者工具验证](docs/devtools-verification.md)。选择器 `tap()` 可以绕过遮挡，不能证明实际点击可达；Chromium 回归覆盖导航、快捷入口、返回键、跨节日日期与经期带对齐、骨架留白，微信验收另行记录实际视口。
 
 每个 epic 的验证记录（要点、测试数、未验证项）在 [docs/verification-log.md](docs/verification-log.md)。
 

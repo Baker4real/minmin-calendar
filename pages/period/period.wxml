@@ -23,12 +23,11 @@
         aria-checked="{{segment === 'memory'}}" hover-start-time="20" hover-stay-time="70" hover-class="segment-option-hover">欢乐时光</view>
     </view>
 
-
     <view class="segment-panel segment-panel-{{segmentMotion}}">
     <view wx:if="{{segment === 'period'}}" class="record-segment {{loading && !hasLoaded ? 'record-skeleton' : 'record-content-reveal'}}">
       <!-- 首次加载与首次失败仍保留概览；确认同步成功且为零条时撤掉，让空态紧跟新增按钮。 -->
       <view wx:if="{{loading || !hasLoaded || periodCount > 0}}" class="cycle-card glass-surface">
-        <text class="card-label">周期概览</text>
+        <view class="overview-heading"><text class="card-label">周期概览</text></view>
         <view class="cycle-stats">
           <view class="cycle-item">
             <text class="cycle-label">总记录</text>
@@ -76,10 +75,16 @@
         <text class="load-failed-text">经期记录加载失败</text>
         <view class="btn-premium button-primary retry-btn" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">重试</view>
       </view>
+      <!-- 刷新失败保留数字与整份列表；重试放在第一组上方，长列表不必滚到底。 -->
+      <view wx:if="{{loadFailed && hasLoaded && !loading}}" class="list-retry" bindtap="loadData" aria-role="button" aria-label="刷新失败，点按重试" hover-start-time="20" hover-stay-time="70" hover-class="list-retry-hover">
+        <text class="list-retry-text">刷新失败，正在显示上次的内容</text>
+        <text class="retry-action" aria-hidden="true">重试</text>
+      </view>
       <view wx:if="{{periodCount > 0 && !loading}}" class="period-year-list">
         <view class="period-year" wx:for="{{periodGroups}}" wx:key="key" wx:for-item="yearGroup">
           <view class="period-year-title" bindtap="togglePeriodYear" data-key="{{yearGroup.key}}" aria-role="button" aria-label="{{yearGroup.ariaLabel}}" aria-expanded="{{yearGroup.expanded}}" hover-start-time="20" hover-stay-time="70" hover-class="period-year-title-hover">
             <text>{{yearGroup.title}}</text>
+            <view class="year-rule" aria-hidden="true"></view>
             <view class="ui-icon ui-icon-down ui-icon-24 fold-caret {{yearGroup.expanded ? 'fold-caret-expanded' : ''}}" aria-hidden="true"></view>
           </view>
           <view class="disclosure-grid fold-grid {{yearGroup.expanded ? 'fold-grid-expanded' : ''}}" aria-hidden="{{!yearGroup.expanded}}">
@@ -96,19 +101,22 @@
                   <view class="disclosure-inner fold-inner" wx:if="{{group.expanded || periodContentMounts[group.key]}}">
                     <view class="list-item" wx:for="{{group.records}}" wx:key="_id" bindtap="editPeriod" data-id="{{item._id}}" aria-role="button" aria-label="编辑经期记录 {{item.rangeSummary}}" hover-start-time="20" hover-stay-time="70" hover-class="list-item-hover">
                       <view class="item-left">
-                        <view class="item-date">
-                          <text>{{item.dateLabel}}</text><text wx:if="{{item.authorLabel}}" class="item-author"> · {{item.authorLabel}}</text>
+                        <view class="item-heading">
+                          <view class="item-date">
+                            <text>{{item.dateLabel}}</text><text wx:if="{{item.authorLabel}}" class="item-author"> · {{item.authorLabel}}</text>
+                          </view>
+                          <view class="item-right">
+                            <text wx:if="{{item.status === 'known-end'}}" class="item-duration">{{item.durationText}}</text>
+                            <text wx:elif="{{item.status === 'ongoing'}}" class="item-duration ongoing">{{item.durationText}}</text>
+                            <text wx:else class="item-duration unknown-end">{{item.durationText}}</text>
+                            <view class="ui-icon ui-icon-right ui-icon-24 item-arrow" aria-hidden="true"></view>
+                          </view>
                         </view>
+                        <view wx:if="{{item.note}}" class="item-note">{{item.note}}</view>
                         <view wx:if="{{item.flowLabel || item.symptomText}}" class="item-tags">
                           <text wx:if="{{item.flowLabel}}" class="item-tag flow">{{item.flowLabel}}</text>
                           <text wx:for="{{item.symptomLabels}}" wx:for-item="tag" wx:key="*this" class="item-tag">{{tag}}</text>
                         </view>
-                        <view wx:if="{{item.note}}" class="item-note">{{item.note}}</view>
-                      </view>
-                      <view class="item-right">
-                        <text wx:if="{{item.status === 'known-end'}}" class="item-duration">{{item.durationText}}</text>
-                        <text wx:else class="item-duration ongoing">{{item.durationText}}</text>
-                        <view class="ui-icon ui-icon-right ui-icon-24 item-arrow" aria-hidden="true"></view>
                       </view>
                     </view>
                   </view>
@@ -121,15 +129,12 @@
       <!-- 空态只在成功同步 0 条且当前没有失败时出现；刷新失败时由重试行解释。 -->
       <view wx:elif="{{hasLoaded && periodCount === 0 && !loading && !loadFailed}}" class="empty-state record-empty">
         <view class="record-empty-heart" aria-hidden="true"></view>
-        <text>经期开始那天点「{{periodQuickLabel}}」；{{predictionThresholdText}}</text>
+        <text class="record-guide">经期开始那天点「{{periodQuickLabel}}」；{{predictionThresholdText}}</text>
       </view>
 
-      <!-- 已成功加载过再失败：保留上次列表与数字，重试留在列表区域 -->
-      <view wx:if="{{loadFailed && hasLoaded && !loading}}" class="list-retry" bindtap="loadData" aria-role="button" aria-label="刷新失败，点按重试" hover-start-time="20" hover-stay-time="70" hover-class="list-retry-hover">
-        <text class="list-retry-text">刷新失败，正在显示上次的内容</text>
-      </view>
-
-      <view wx:if="{{loading}}" class="skeleton-card glass-surface">
+      <view wx:if="{{loading}}" class="skeleton-year" aria-hidden="true"></view>
+      <view wx:if="{{loading}}" class="skeleton-card glass-surface" aria-role="status" aria-label="正在加载经期记录">
+        <view class="skeleton-month" aria-hidden="true"></view>
         <view class="skeleton-item" wx:for="{{[0, 1, 2]}}" wx:key="*this">
           <view class="skeleton-body">
             <view class="skeleton-line skeleton-line-title"></view>
@@ -140,10 +145,10 @@
       </view>
     </view>
 
-    <view wx:else class="record-segment {{memoryLoading && !memoryHasLoaded ? 'record-skeleton' : 'record-content-reveal'}}">
+    <view wx:else class="record-segment memory-segment {{memoryLoading && !memoryHasLoaded ? 'record-skeleton' : 'record-content-reveal'}}">
       <!-- 与周期概览对称：只有成功同步后的数字才作为事实呈现；首次加载与失败保留同高占位。 -->
       <view wx:if="{{memoryLoading || !memoryHasLoaded || memoryCount > 0}}" class="cycle-card memory-overview glass-surface">
-        <text class="card-label">共同点滴</text>
+        <view class="overview-heading"><text class="card-label">共同点滴</text></view>
         <view class="cycle-stats memory-stats">
           <view class="cycle-item">
             <text class="cycle-label">总记录</text>
@@ -175,6 +180,10 @@
       <view wx:if="{{memoryLoadFailed && !memoryHasLoaded && !memoryLoading}}" class="empty-state record-empty load-failed" bindtap="loadMemoryData" aria-role="button" aria-label="加载失败，点按重试" hover-start-time="20" hover-stay-time="70" hover-class="load-failed-hover">
         <text class="load-failed-text">欢乐时光加载失败</text>
         <view class="btn-premium button-primary retry-btn" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">重试</view>
+      </view>
+      <view wx:if="{{memoryLoadFailed && memoryHasLoaded && !memoryLoading}}" class="list-retry" bindtap="loadMemoryData" aria-role="button" aria-label="刷新失败，点按重试" hover-start-time="20" hover-stay-time="70" hover-class="list-retry-hover">
+        <text class="list-retry-text">刷新失败，正在显示上次的内容</text>
+        <text class="retry-action" aria-hidden="true">重试</text>
       </view>
       <!-- 欢乐时光月份分组：首月默认展开；双层网格保留行动画，收起时读屏与点按都隔离。 -->
       <view wx:if="{{memoryCount > 0 && !memoryLoading}}" class="memory-month-list">
@@ -208,15 +217,11 @@
       <!-- 空态只在成功同步 0 条且当前没有失败时出现，与经期列表的规则一致。 -->
       <view wx:elif="{{memoryHasLoaded && memoryCount === 0 && !memoryLoading && !memoryLoadFailed}}" class="empty-state record-empty">
         <view class="record-empty-heart" aria-hidden="true"></view>
-        <text>想记的那天点「记欢乐时光」，写一句就留在日历上</text>
+        <text class="record-guide">还没有欢乐时光</text>
       </view>
 
-      <!-- 已成功加载过再失败：保留上次列表，重试留在列表区域；和经期段同一条重试行（issue #166） -->
-      <view wx:if="{{memoryLoadFailed && memoryHasLoaded && !memoryLoading}}" class="list-retry" bindtap="loadMemoryData" aria-role="button" aria-label="刷新失败，点按重试" hover-start-time="20" hover-stay-time="70" hover-class="list-retry-hover">
-        <text class="list-retry-text">刷新失败，正在显示上次的内容</text>
-      </view>
-
-      <view wx:if="{{memoryLoading}}" class="skeleton-card glass-surface">
+      <view wx:if="{{memoryLoading}}" class="skeleton-card glass-surface" aria-role="status" aria-label="正在加载欢乐时光">
+        <view class="skeleton-month" aria-hidden="true"></view>
         <view class="skeleton-item" wx:for="{{[0, 1, 2]}}" wx:key="*this">
           <view class="skeleton-dot"></view>
           <view class="skeleton-body">

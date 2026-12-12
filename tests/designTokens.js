@@ -5,17 +5,17 @@ const { readSource } = require('./sourceFiles')
 
 // 色板唯一权威是 DESIGN.md（含警示红、极光中间色、tab 未选中等补登色）；色板变更时同步本表
 const PALETTE_HEXES = [
-  '#E8909E',
+  '#FFAB9F',
   '#C4A0D2',
-  '#F0C4C0',
-  '#D4A574',
+  '#9DE2CF',
+  '#F4C57C',
   '#FFFFFF',
-  '#0A0E27',
-  '#1A0A2E',
-  '#12163D',
-  '#2D1B69',
+  '#15141A',
+  '#23191F',
+  '#211E28',
+  '#422637',
   '#F97373',
-  '#7A7C8C'
+  '#A8A3AE'
 ]
 
 // DESIGN 登记的按压缩放区间：Pressed 用 transform: scale(0.94–0.98)
@@ -44,7 +44,7 @@ function findOffScaleTextOpacities(css) {
 
 function findLiteralTextColorDiscipline(css) {
   const violations = []
-  const rose = /#e8909e\b/i
+  const rose = /#ffab9f\b/i
   const white = /#(?:fff|ffffff)\b/i
   const border = /^(?:border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?)$/
   for (const rule of parseWxssRules(css)) {

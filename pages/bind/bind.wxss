@@ -8,7 +8,7 @@
 /* ===== Aurora Bloom: Bind Page ===== */
 
 .content {
-  padding: 60rpx 30rpx calc(60rpx + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 128rpx 32rpx calc(var(--space-lg) + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -23,11 +23,11 @@
   align-items: center;
   width: 100%;
   max-width: 100%;
-  margin-bottom: 20rpx;
+  margin-bottom: var(--space-lg);
 }
 .hero-icon {
   position: relative;
-  margin-bottom: 20rpx;
+  margin-bottom: var(--space-page-gutter);
   animation: heroIn 0.6s var(--ease-out) both;
 }
 /* 入场只做淡入 + 轻微放大，不做 overshoot 回弹（issue #58） */
@@ -49,14 +49,27 @@
 }
 .hero-desc {
   max-width: 100%;
-  font-size: var(--font-size-caption);
+  font-size: var(--font-size-body);
   font-weight: var(--font-weight-assist);
-  line-height: var(--line-height-assist);
+  line-height: var(--line-height-body);
   letter-spacing: var(--letter-spacing-assist);
   text-indent: var(--letter-spacing-assist);
   color: rgba(255,255,255,0.72);
-  margin-top: 16rpx;
+  margin-top: var(--space-sm);
   text-align: center;
+}
+
+/* 短屏把留白让给房间码和操作，不移动已挂载的表单。 */
+@media (max-height: 700px) {
+  .content {
+    padding-top: var(--space-md);
+  }
+  .hero {
+    margin-bottom: var(--space-page-gutter);
+  }
+  .hero-icon {
+    margin-bottom: var(--space-xs);
+  }
 }
 
 /* issue #115：第一次未绑定或校验失败时，卡片和错误条一起显现。
@@ -78,11 +91,15 @@
   animation: bindReveal var(--duration-enter) var(--ease-out) both;
 }
 
-.premium-card {
+.premium-card,
+.bind-choices {
   width: 100%;
-  padding: 40rpx;
-  margin-top: 30rpx;
+  padding: 30rpx;
   box-sizing: border-box;
+}
+/* 未选择时只露出两个等权入口。与展开的卡片内缘对齐，选中时轨道不跳动。 */
+.bind-choices {
+  border: 1px solid transparent;
 }
 
 /* 创建/加入与记录、设置共用 shared/segmented-control.wxss；本页只保留卡内容器的下间距。 */
@@ -97,6 +114,12 @@
   width: 100%;
   transition: grid-template-rows var(--duration-state) var(--ease-out), opacity var(--duration-state) ease;
 }
+/* 让原生输入的 4rpx 焦点环留在折叠裁切区域内。 */
+.bind-form-panel-inner {
+  min-width: 0;
+  margin: 0 -8rpx;
+  padding: 0 var(--space-xs);
+}
 .info-text {
   display: block;
   font-size: var(--font-size-caption);
@@ -105,11 +128,39 @@
   letter-spacing: var(--letter-spacing-assist);
   text-indent: var(--letter-spacing-assist);
   color: rgba(255,255,255,0.72);
-  margin-bottom: 30rpx;
+  margin-bottom: var(--space-page-block-gap);
+  text-align: left;
+}
+.leave-recovery-notice {
+  margin: 0 var(--space-page-row-inset);
+  text-align: center;
+}
+.restored-notice {
+  margin: var(--space-page-block-gap) 0 0;
   text-align: center;
 }
 
 /* Code Input – Dark Glass */
+.join-code-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+.join-code-heading .info-text {
+  margin-bottom: 0;
+}
+.code-count {
+  flex-shrink: 0;
+  color: rgba(255,255,255,0.72);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-assist);
+}
+.code-count-over {
+  color: var(--color-danger);
+}
 .code-input {
   height: 88rpx;
   border: 1px solid rgba(255,255,255,0.08);
@@ -117,8 +168,8 @@
   font-size: 40rpx;
   line-height: 88rpx;
   text-align: center;
-  margin-bottom: 30rpx;
-  background: rgba(10,14,39,0.88);
+  margin-bottom: var(--space-page-gutter);
+  background: rgba(21,20,26,0.88);
   font-weight: var(--font-weight-body);
   color: rgba(255,255,255,0.92);
 }
@@ -136,7 +187,7 @@
   line-height: 88rpx;
 }
 
-/* #293：未满六位且非加载中的加入入口保持禁用语义，但退为不透明的中性轻玻璃；
+/* #293：长度不符且非加载中的加入入口保持禁用语义，但退为不透明的中性轻玻璃；
    玻璃回退保证双表面文字对比度，静止与按下都不缩放、不变色、不发光。 */
 .btn-premium.join-code-inert {
   background: linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback);
@@ -154,11 +205,10 @@
 
 /* Bound Status — 成功态用主色玫瑰，不引入色板外绿色 */
 .bound-status {
-  font-size: var(--font-size-body-lg);
+  font-size: var(--font-size-title);
   font-weight: var(--font-weight-body);
-  line-height: var(--line-height-body);
-  text-align: center;
-  margin-bottom: 20rpx;
+  line-height: var(--line-height-snug);
+  margin-bottom: var(--space-xs);
   color: var(--aurora-pink);
 }
 /* #271：房间码、深海凭证票根与 88/60 复制胶囊全部共用 shared/room-code.wxss。 */
@@ -188,7 +238,7 @@
 /* 创建/加入被「请先解除绑定」拒绝时，当前屏直接给出的解除绑定入口（needUnbind 中间态，
    错误恢复路径；样式跟随 app 级 .btn-danger 警示红族） */
 .unbind-inline {
-  margin-top: 30rpx;
+  margin-top: 32rpx;
 }
 .error-msg {
   display: block;
@@ -201,13 +251,16 @@
   letter-spacing: var(--letter-spacing-assist);
   text-indent: var(--letter-spacing-assist);
   color: var(--color-danger);
-  margin-top: 20rpx;
   text-align: center;
+  overflow-wrap: normal;
   /* 错误条压在极光上：10% 红是叠在海军回退上的平涂层（issue #163），否则极光最亮处红字不到 4.5:1 */
   background: linear-gradient(rgba(249,115,115,0.1), rgba(249,115,115,0.1)), var(--glass-fallback);
   padding: 16rpx 30rpx;
   border-radius: var(--radius-sm);
   border: 1px solid rgba(249,115,115,0.24);
+}
+.check-feedback {
+  margin-bottom: var(--space-page-gutter);
 }
 /* 校验失败重试与首页、记录 tab 共用 shared/retry-row.wxss（#234）；本页只留与错误条的间距。 */
 .error-retry {

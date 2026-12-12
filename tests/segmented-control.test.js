@@ -52,8 +52,8 @@ test('bind, record and settings segmented options share the 26rpx quiet-rose opt
     assert.equal(active['border-color'], 'transparent')
 
     const activePressed = declarations(file, `${option}:active.active`)
-    assert.equal(activePressed.background, 'rgba(232,144,158,0.14)')
-    assert.equal(activePressed['border-color'], 'rgba(232,144,158,0.58)')
+    assert.equal(activePressed.background, 'rgba(255,171,159,0.14)')
+    assert.equal(activePressed['border-color'], 'rgba(255,171,159,0.58)')
   }
 })
 
@@ -73,7 +73,7 @@ test('card and canvas segmented containers share 4rpx concentric tracks and reta
       )
       assert.equal(box.border, '1px solid rgba(255,255,255,0.11)')
     } else {
-      assert.equal(box.background, 'rgba(10,14,39,0.45)')
+      assert.equal(box.background, 'rgba(21,20,26,0.45)')
       assert.equal(box.border, '1px solid rgba(255,255,255,0.07)')
     }
 
@@ -111,8 +111,8 @@ test('two- and three-column segment thumbs keep 24/20rpx concentric radii and ac
   assert.equal(thumb.top, '4rpx')
   assert.equal(thumb.bottom, '4rpx')
   assert.equal(thumb.left, '4rpx')
-  assert.equal(thumb.background, 'rgba(232,144,158,0.14)')
-  assert.equal(thumb.border, '1px solid rgba(232,144,158,0.48)')
+  assert.equal(thumb.background, 'rgba(255,171,159,0.14)')
+  assert.equal(thumb.border, '1px solid rgba(255,171,159,0.48)')
   assert.equal(thumb['border-radius'], 'var(--radius-md)')
   assert.equal(thumb['pointer-events'], 'none')
   assert.equal(thumb.transition, 'transform var(--duration-state) var(--ease-out)')

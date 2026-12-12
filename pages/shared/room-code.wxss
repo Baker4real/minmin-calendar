@@ -10,6 +10,7 @@
   word-break: normal;
 }
 .room-code-value.muted {
+  font-size: var(--font-size-body);
   color: var(--text-secondary);
   font-weight: var(--font-weight-body);
   letter-spacing: 0;
@@ -21,12 +22,13 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 16rpx;
-  margin-bottom: 30rpx;
+  gap: var(--space-sm);
+  min-height: 88rpx;
+  margin-bottom: var(--space-page-gutter);
   padding: 20rpx 24rpx;
   border-radius: var(--radius-md);
-  background: rgba(10,14,39,0.52);
-  border: 1px solid rgba(232,144,158,0.20);
+  background: rgba(21,20,26,0.52);
+  border: 1px solid rgba(255,171,159,0.20);
   box-shadow: inset 0 2rpx 6rpx rgba(0,0,0,0.28);
 }
 .room-credential-ticket .room-code-value {
@@ -38,6 +40,7 @@
 /* 88rpx 透明触控热区包裹 60rpx 淡玫瑰胶囊；两层都不投柔光，根除票根外粉雾。 */
 .copy-btn {
   flex-shrink: 0;
+  min-width: 128rpx;
   height: 88rpx;
   min-height: 88rpx;
   box-sizing: border-box;
@@ -57,11 +60,12 @@
   justify-content: center;
   height: 60rpx;
   min-height: 60rpx;
+  min-width: 100%;
   box-sizing: border-box;
   padding: 0 28rpx;
-  background: rgba(232,144,158,0.14);
+  background: rgba(255,171,159,0.14);
   color: var(--aurora-pink);
-  border: 1px solid rgba(232,144,158,0.45);
+  border: 1px solid rgba(255,171,159,0.45);
   border-radius: var(--radius-full);
   box-shadow: none;
   white-space: nowrap;

@@ -7,7 +7,7 @@ const { contrastGrounds, contrastRatio, surfaceFill } = require('./contrast')
 const { parseWxssRules } = require('./designTokens')
 
 // issue #57：可点击箭头与其他次要入口的对比度对齐「正文次级」基准 ——
-// 未选中 tab `#7A7C8C` 在画布 `#0A0E27` 上达 4.5:1（tabbar-contrast 钉住），
+// 未选中 tab `#A8A3AE` 在画布 `#15141A` 上达 4.5:1（tabbar-contrast 钉住），
 // 箭头/次要入口按同一量级验收：各自表面上合成后的有效对比度 ≥ 4.5:1。
 
 const repoRoot = path.join(__dirname, '..')
@@ -171,7 +171,7 @@ const CASES = [
   // 绑定页条目按收敛后的 Aurora 海军面验收（issue #104）：紫域画布/紫卡覆盖已删，
   // 卡片表面与其他页面同源——app 级 .premium-card（白玻璃 + 海军实底回退）
   { file: 'pages/bind/bind.wxss', selector: '.room-code-value', surfaces: [['app.wxss', '.premium-card']], note: '绑定页房间码展示文本' },
-  // issue #104：成功标题回到主色玫瑰 #E8909E（DESIGN.md「成功态用主色玫瑰」），
+  // issue #104：成功标题回到主色玫瑰 #FFAB9F（DESIGN.md「成功态用主色玫瑰」），
   // 在海军卡合成面上钉住 ≥4.5:1
   { file: 'pages/bind/bind.wxss', selector: '.bound-status', surfaces: [['app.wxss', '.premium-card']], note: '绑定页已绑定成功标题' },
   // #271：两页复制胶囊的玫瑰字在深海票根与 14% 玫瑰淡底的实际合成面上验收。
@@ -203,7 +203,7 @@ const CASES = [
 ]
 
 test('the 4.5:1 benchmark: unselected tab grey on canvas navy', () => {
-  const ratio = contrastRatio('#7A7C8C', '#0A0E27')
+  const ratio = contrastRatio('#A8A3AE', '#15141A')
   assert.ok(ratio >= MIN_SECONDARY_RATIO, `benchmark drifted: ${ratio.toFixed(2)}:1`)
 })
 

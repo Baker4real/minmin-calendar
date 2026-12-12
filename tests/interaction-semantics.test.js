@@ -300,7 +300,7 @@ test('month navigation, sheet dismiss, quick record and sheet actions are screen
 
 })
 
-test('recap rows expose full sentences through structured date badges and prediction leads with a warm-gold glass hero', () => {
+test('recap rows expose full sentences and prediction uses a single gold text cue', () => {
   const elements = elementsOf('pages/index/index.wxml')
   const recapRow = elements.find(element => element.classes.includes('recap-highlight-row'))
   assert.ok(recapRow)
@@ -316,30 +316,18 @@ test('recap rows expose full sentences through structured date badges and predic
   const prediction = elements.find(element => element.classes.includes('prediction-summary'))
   assert.ok(prediction)
   assert.ok(prediction.parent.classes.includes('prediction-hero'))
-  const rail = prediction.parent.children.find(element => element.classes.includes('prediction-hero-rail'))
-  assert.ok(rail, 'the warm-gold cue is an independent element inside the hero')
-  assert.equal(rail.attrs['aria-hidden'], 'true', 'the decorative rail stays out of the summary readout')
-  const hero = declsOf('pages/index/index.wxss', '.prediction-hero')
-  assert.equal(hero.border, '1px solid rgba(212,165,116,0.28)')
-  assert.equal(hero['border-left'], undefined, 'the uniform frame has no one-sided border seam')
-  assert.equal(hero.background, 'var(--glass-bg)')
-  const railStyle = declsOf('pages/index/index.wxss', '.prediction-hero-rail')
-  assert.equal(railStyle.position, 'absolute')
-  assert.equal(railStyle.width, '4rpx')
-  assert.equal(railStyle['border-radius'], 'var(--radius-full)')
-  assert.equal(railStyle.background, 'var(--aurora-gold)')
-  assert.equal(declsOf('pages/index/index.wxss', '.prediction-summary').color, 'rgba(255,255,255,0.92)')
+  assert.equal(prediction.parent.children.length, 1)
+  assert.equal(declsOf('pages/index/index.wxss', '.prediction-summary').color, 'var(--aurora-gold)')
 })
 
-test('legend samples gain breathing room and day-detail rails become inset rounded semantic columns', () => {
+test('day detail repeats the calendar symbols without duplicating their readout or capturing taps', () => {
   assert.equal(declsOf('pages/index/index.wxss', '.legend-row').padding, '20rpx 0')
-  const rail = declsOf('pages/index/index.wxss', '.detail-rail')
-  assert.equal(rail.width, '4rpx')
-  assert.equal(rail['min-height'], '64rpx')
-  assert.equal(rail.margin, '6rpx 0')
-  assert.equal(rail['border-radius'], 'var(--radius-full)')
-  assert.equal(rail['box-shadow'], undefined)
-  assert.equal(declsOf('pages/index/index.wxss', '.memory-detail .detail-rail')['box-shadow'], undefined)
+  const markers = elementsOf('pages/index/index.wxml').filter(el => el.classes.includes('detail-marker'))
+  assert.deepEqual(markers.map(el => el.parent.attrs['data-kind']), ['period', 'memory'])
+  assert.ok(markers[0].children.some(el => el.classes.includes('action-sample')))
+  assert.match(readPage('pages/index/index.wxml'), /<text class="detail-marker" aria-hidden="true">♥<\/text>/)
+  for (const marker of markers) assert.equal(marker.attrs['aria-hidden'], 'true')
+  assert.equal(declsOf('pages/index/index.wxss', '.detail-marker')['pointer-events'], 'none')
 })
 
 test('day detail record rows show edit arrows while meaning blocks stay borderless without arrows', () => {

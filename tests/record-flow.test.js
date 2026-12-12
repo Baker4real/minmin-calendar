@@ -237,7 +237,8 @@ test('record tab memory segment mirrors the standalone memory list state contrac
   // 空列表说明保持安静：没有按钮、不可点；失败期间不显示断言式空态句
   const emptyBlock = /wx:elif="\{\{memoryHasLoaded && memoryCount === 0 && !memoryLoading && !memoryLoadFailed\}\}" class="empty-state record-empty">\s*<view class="record-empty-heart" aria-hidden="true"><\/view>([\s\S]*?)<\/view>/.exec(periodWxml)
   assert.ok(emptyBlock, 'expected the memory segment empty state block')
-  assert.match(emptyBlock[1], /想记的那天点「记欢乐时光」，写一句就留在日历上/)
+  assert.match(emptyBlock[1], /还没有欢乐时光/)
+  assert.match(periodWxss, /\.memory-segment \.record-empty-heart\s*\{[^}]*background-color:\s*var\(--color-memory\)/)
   assert.doesNotMatch(emptyBlock[1], /点上面按钮新增/)
   assert.doesNotMatch(emptyBlock[1], /retry-btn|bindtap/)
 
@@ -396,15 +397,15 @@ test('memory letter feedback lights rose without restoring nested wells', () => 
   const rules = parseWxssRules(readRawPageFile('pages/memory/edit/edit.wxss'))
   const focused = rules.find(rule => rule.selectors.includes('.form-control.form-control-focused'))
   assert.ok(focused, 'memory reuses the registered local focus selector')
-  assert.equal(focused.decls.background, 'rgba(10,14,39,0.12)', 'focus adds only a faint deep writing surface')
-  assert.equal(focused.decls['box-shadow'], '0 0 0 4rpx rgba(232,144,158,0.14)', 'focus keeps the soft outer rose glow without an inset shadow')
+  assert.equal(focused.decls.background, 'rgba(21,20,26,0.12)', 'focus adds only a faint deep writing surface')
+  assert.equal(focused.decls['box-shadow'], '0 0 0 4rpx rgba(255,171,159,0.14)', 'focus keeps the soft outer rose glow without an inset shadow')
 
   for (const selector of ['.memory-date-letter.memory-date-letter-hover', '.memory-date-letter.form-control-focused']) {
     const letterFeedback = rules.find(rule => rule.selectors.includes(selector))
     assert.ok(letterFeedback, `${selector} uses the quiet rose treatment`)
-    assert.equal(letterFeedback.decls.background, 'rgba(232,144,158,0.08)')
+    assert.equal(letterFeedback.decls.background, 'rgba(255,171,159,0.08)')
     assert.equal(letterFeedback.decls['border-color'], 'transparent')
-    assert.equal(letterFeedback.decls['border-bottom-color'], 'rgba(232,144,158,0.45)')
+    assert.equal(letterFeedback.decls['border-bottom-color'], 'rgba(255,171,159,0.45)')
     if (selector === '.memory-date-letter.form-control-focused') {
       assert.equal(letterFeedback.decls['box-shadow'], 'none', 'the date eyebrow never grows an outer focus ring')
     }

@@ -40,7 +40,7 @@ test('glass surfaces share one structural base while modifiers keep their tint a
   const modifiers = [
     ['app.wxss', '.premium-card', 'linear-gradient(rgba(255,255,255,0.095), rgba(255,255,255,0.035)), var(--glass-fallback)', undefined],
     ['pages/index/index.wxss', '.calendar-swipe', 'linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback)', '1px solid rgba(255,255,255,0.1)'],
-    ['pages/period/period.wxss', '.cycle-card', 'linear-gradient(135deg, rgba(232,144,158,0.18), rgba(196,160,210,0.12)), var(--glass-fallback)', '1px solid rgba(255,255,255,0.12)'],
+    ['pages/period/period.wxss', '.cycle-card', 'linear-gradient(135deg, rgba(255,171,159,0.18), rgba(196,160,210,0.12)), var(--glass-fallback)', '1px solid rgba(255,255,255,0.12)'],
     ['pages/period/period.wxss', '.skeleton-card', 'linear-gradient(var(--glass-bg), var(--glass-bg)), var(--glass-fallback)', '1px solid rgba(255,255,255,0.12)']
   ]
   for (const [file, selector, background, border] of modifiers) {
@@ -173,9 +173,9 @@ test('secondary outline buttons share one flex base while ghost, confirmation an
 
   const modifiers = [
     ['pages/bind/bind.wxss', '.btn-ghost', 'transparent', 'var(--aurora-pink)', '1.5px solid var(--aurora-pink)', 'var(--radius-md)'],
-    ['pages/index/index.wxss', '.quick-btn.btn-ghost', 'var(--aurora-bg)', 'var(--aurora-pink)', '1.5px solid var(--aurora-pink)', 'var(--radius-card)'],
-    ['pages/shared/confirmation-sheet.wxss', '.confirmation-secondary', 'transparent', 'var(--aurora-pink)', '1px solid rgba(232,144,158,0.45)', 'var(--radius-md)'],
-    ['pages/settings/settings.wxss', '.room-action-btn', 'rgba(232,144,158,0.08)', 'var(--aurora-pink)', '1px solid rgba(232,144,158,0.45)', 'var(--radius-sm)']
+    ['pages/index/index.wxss', '.quick-btn.btn-ghost', 'var(--aurora-bg)', 'var(--color-memory)', '1.5px solid var(--color-memory)', 'var(--radius-card)'],
+    ['pages/shared/confirmation-sheet.wxss', '.confirmation-secondary', 'transparent', 'var(--aurora-pink)', '1px solid rgba(255,171,159,0.45)', 'var(--radius-md)'],
+    ['pages/settings/settings.wxss', '.room-action-btn', 'rgba(255,171,159,0.08)', 'var(--aurora-pink)', '1px solid rgba(255,171,159,0.45)', 'var(--radius-sm)']
   ]
   for (const [file, selector, background, color, border, radius] of modifiers) {
     const decls = rawDeclarations(file, selector)

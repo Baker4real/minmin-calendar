@@ -55,7 +55,7 @@ test('shared sheet drag zones light the handle rose while pressed and instantly 
 
   const sharedWxss = readSource(path.join(repoRoot, 'pages/shared/confirmation-sheet.wxss'), 'utf8')
   assert.match(sharedWxss, /\.sheet-handle\s*\{[^}]*transition:\s*background-color var\(--duration-press\) ease/)
-  assert.match(sharedWxss, /\.sheet-drag-zone:active \.sheet-handle,\s*\.sheet-drag-zone\.sheet-drag-zone-hover \.sheet-handle\s*\{[^}]*background-color:\s*rgba\(232,144,158,0\.55\)/)
+  assert.match(sharedWxss, /\.sheet-drag-zone:active \.sheet-handle,\s*\.sheet-drag-zone\.sheet-drag-zone-hover \.sheet-handle\s*\{[^}]*background-color:\s*rgba\(255,171,159,0\.55\)/)
   const reduced = sharedWxss.slice(sharedWxss.indexOf('@media (prefers-reduced-motion: reduce)'))
   assert.match(reduced, /\.sheet-handle,[\s\S]*?transition:\s*none/)
 })
@@ -227,11 +227,11 @@ test('settings help adopts home sheet geometry while month and day keep their vi
   const month = declarations('pages/index/index.wxss', '.calendar-jump-sheet')
   const info = declarations('pages/index/index.wxss', '.calendar-info-panel')
   assert.equal(month['max-height'], '86vh')
-  assert.match(month.background, /rgba\(232,144,158,0\.14\)/)
-  assert.match(month.background, /rgba\(18,22,61,0\.96\)/)
+  assert.match(month.background, /rgba\(255,171,159,0\.14\)/)
+  assert.match(month.background, /rgba\(33,30,40,0\.96\)/)
   assert.equal(info['max-height'], '84vh')
-  assert.match(shared.background, /rgba\(232,144,158,0\.12\)/)
-  assert.match(shared.background, /rgba\(18,22,61,0\.94\)/)
+  assert.match(shared.background, /rgba\(255,171,159,0\.12\)/)
+  assert.match(shared.background, /rgba\(33,30,40,0\.94\)/)
 })
 
 test('date picker disables native masks, aligns pixel geometry and keeps the disabled confirm contract', () => {
@@ -252,10 +252,10 @@ test('date picker disables native masks, aligns pixel geometry and keeps the dis
   assert.equal(indicator.height, '{{datePickerRowHeight}}px')
   assert.equal(indicator.top, '{{datePickerIndicatorTop}}px')
   assert.equal(indicator['box-sizing'], 'border-box')
-  assert.equal(indicator['background-color'], 'rgba(232,144,158,0.10)')
+  assert.equal(indicator['background-color'], 'rgba(255,171,159,0.10)')
   assert.equal(indicator.border, '0', 'the default bright column separators are cleared')
-  assert.equal(indicator['border-top'], '1px solid rgba(232,144,158,0.32)')
-  assert.equal(indicator['border-bottom'], '1px solid rgba(232,144,158,0.32)')
+  assert.equal(indicator['border-top'], '1px solid rgba(255,171,159,0.32)')
+  assert.equal(indicator['border-bottom'], '1px solid rgba(255,171,159,0.32)')
 
   const options = nodes.filter(tag => tag.classes.includes('date-picker-option'))
   assert.equal(options.length, 3)
@@ -284,7 +284,7 @@ test('date picker disables native masks, aligns pixel geometry and keeps the dis
     assert.equal(mask.left, '0')
     assert.equal(mask.right, '0')
     assert.equal(mask.height, 'var(--date-picker-mask-height)')
-    assert.equal(mask['background-image'], `linear-gradient(to ${direction}, var(--glass-fallback) 0%, rgba(18,22,61,0) 100%)`)
+    assert.equal(mask['background-image'], `linear-gradient(to ${direction}, var(--glass-fallback) 0%, rgba(33,30,40,0) 100%)`)
     assert.equal(mask['background-repeat'], 'no-repeat')
     assert.equal(mask['pointer-events'], 'none')
   }

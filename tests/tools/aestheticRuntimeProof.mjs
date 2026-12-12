@@ -1,12 +1,32 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { withStandin, defaultRecords } from './devtoolsStandin.mjs'
 import { confirmRuntimeProbe, fingerprintRuntimeSources } from './captureEvidence.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+export function verifySettingsSurface(counts, roomStatus) {
+  const expectedInvites = roomStatus === 'waiting' ? 1 : 0
+  if (counts.preferences !== 1 || counts.groups !== 3 || counts.density !== 1 || counts.invites !== expectedInvites) {
+    throw new Error(`unexpected settings surface (${roomStatus}): ${JSON.stringify(counts)}`)
+  }
+}
+
+async function settingsSurface(h, roomStatus) {
+  await h.goto('pages/settings/settings', { waitFor: data => data.roomCodeLoaded && data.roomStatus === roomStatus, settle: 0 })
+  const page = await h.page()
+  const counts = {
+    preferences: (await page.$$('.settings-preferences')).length,
+    groups: (await page.$$('.settings-preferences .settings-group')).length,
+    density: (await page.$$('.settings-preferences .density-control')).length,
+    invites: (await page.$$('.settings-share-invite')).length
+  }
+  verifySettingsSurface(counts, roomStatus)
+  return counts
+}
 
 async function main() {
   const args = { ws: 'ws://127.0.0.1:9420', out: path.join(ROOT, '.scratch', 'standin', 'aesthetic-runtime-proof', 'result.json') }
@@ -25,7 +45,7 @@ async function main() {
     const loaded = await h.evaluate(function () { return require('utils/__captureProbe.js') })
     return confirmRuntimeProbe(ROOT, probe, loaded)
   }
-  const output = { schemaVersion: 1, source, paired: null, waiting: null }
+  const output = { schemaVersion: 2, source, paired: null, waiting: null }
 
   {
     const { result, report } = await withStandin({
@@ -47,15 +67,13 @@ async function main() {
       await headers.at(-1).tap()
       await sleep(0)
       const mountedAfter = (await page.$$('.list-item')).length
-      await h.goto('pages/settings/settings', { settle: 0 })
-      page = await h.page()
-      const quietSettingsCards = (await page.$$('.quiet-card')).length
+      const settings = await settingsSurface(h, 'paired')
       await h.goto('pages/memory/edit/edit?date=2026-11-27', { settle: 0 })
       page = await h.page()
       const input = await page.$('.memory-note-input')
       const memoryEditorStyle = await input.attribute('style')
       await confirmLoaded(h)
-      return { runtime, home, quietPeriodCards, totalMemories, mountedBefore, mountedAfter, quietSettingsCards, memoryEditorStyle }
+      return { runtime, home, quietPeriodCards, totalMemories, mountedBefore, mountedAfter, settings, memoryEditorStyle }
     })
     if (!report.storageMatches || !report.stubGone) throw new Error('paired proof did not restore the real app')
     output.paired = result
@@ -70,7 +88,11 @@ async function main() {
       const runtime = await confirmLoaded(h)
       await h.goto('pages/index/index', { settle: 0 })
       const page = await h.page()
-      return { runtime, roomPaired: (await page.data()).roomPaired, pairMarks: (await page.$$('.nav-pair-mark')).length }
+      const roomPaired = (await page.data()).roomPaired
+      const pairMarks = (await page.$$('.nav-pair-mark')).length
+      const settings = await settingsSurface(h, 'waiting')
+      await confirmLoaded(h)
+      return { runtime, roomPaired, pairMarks, settings }
     })
     if (!report.storageMatches || !report.stubGone) throw new Error('waiting proof did not restore the real app')
     output.waiting = result
@@ -81,9 +103,11 @@ async function main() {
   const { paired, waiting } = output
   if (!paired.home.roomPaired || paired.home.pairMarks !== 1 || paired.home.pairedTitles !== 1) throw new Error('paired mark missing')
   if (waiting.roomPaired || waiting.pairMarks !== 0) throw new Error('waiting mark leaked')
-  if (paired.quietPeriodCards < 1 || paired.quietSettingsCards !== 3) throw new Error('quiet cards missing')
+  if (paired.quietPeriodCards < 1) throw new Error('period month cards missing')
   if (!(paired.mountedBefore < paired.totalMemories && paired.mountedAfter === paired.totalMemories)) throw new Error('lazy rows did not retain the default month and mount the first expansion')
   if (!paired.memoryEditorStyle.includes('min-height:')) throw new Error('memory geometry missing')
 }
 
-main().catch(error => { console.error(error.message); process.exit(1) })
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(error => { console.error(error.message); process.exit(1) })
+}

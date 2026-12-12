@@ -21,7 +21,7 @@
 .tab-bar {
   padding: 4rpx;
   border-radius: var(--radius-card);
-  background: rgba(10,14,39,0.45);
+  background: rgba(21,20,26,0.45);
   border: 1px solid rgba(255,255,255,0.07);
 }
 
@@ -41,8 +41,8 @@
   bottom: 4rpx;
   left: 4rpx;
   box-sizing: border-box;
-  background: rgba(232,144,158,0.14);
-  border: 1px solid rgba(232,144,158,0.48);
+  background: rgba(255,171,159,0.14);
+  border: 1px solid rgba(255,171,159,0.48);
   border-radius: var(--radius-md);
   pointer-events: none;
   transition: transform var(--duration-state) var(--ease-out);
@@ -97,7 +97,7 @@
 /* 绑定首屏尚未选择入口时，两枚入口以等权玫瑰轻玻璃呈现；选择后由 active 接管。 */
 .tab.tab-equal {
   background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(232,144,158,0.28);
+  border: 1px solid rgba(255,171,159,0.28);
   color: rgba(255,255,255,0.92);
 }
 
@@ -130,8 +130,8 @@
 .tab:active.active,
 .tab.tab-hover.active {
   transform: scale(0.98);
-  background: rgba(232,144,158,0.14);
-  border-color: rgba(232,144,158,0.58);
+  background: rgba(255,171,159,0.14);
+  border-color: rgba(255,171,159,0.58);
   transition: background-color var(--duration-press-in) ease, border-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
 

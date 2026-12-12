@@ -118,7 +118,9 @@
       aria-label="{{item.ariaLabel}}"
       hover-start-time="20" hover-stay-time="70" hover-class="day-detail-row-hover"
     >
-      <view class="detail-rail"></view>
+      <view class="detail-marker" aria-hidden="true">
+        <template is="periodBandSample" data="{{...periodBandSample, calendarDensity: calendarDensity}}" />
+      </view>
       <view class="detail-copy">
         <text class="text-pair-title detail-title">经期<text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
         <text class="text-pair-desc detail-main">{{item.range}}</text>
@@ -139,7 +141,7 @@
       aria-label="{{item.ariaLabel}}"
       hover-start-time="20" hover-stay-time="70" hover-class="day-detail-row-hover"
     >
-      <view class="detail-rail"></view>
+      <text class="detail-marker" aria-hidden="true">♥</text>
       <view class="detail-copy">
         <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
         <text class="text-pair-desc detail-main">{{item.note}}</text>
@@ -190,7 +192,6 @@
 
   <view wx:elif="{{infoSheetMode == 'prediction'}}" class="prediction-explanation">
     <view class="prediction-hero">
-      <view class="prediction-hero-rail" aria-hidden="true"></view>
       <text class="text-pair-title prediction-summary">{{predictionExplanation.summary}}</text>
     </view>
     <text
@@ -238,7 +239,7 @@
 
 <template name="datePickerSheetBody">
   <view class="date-picker-columns" style="height: {{datePickerHeight}}px; --date-picker-mask-height: {{datePickerMaskHeight}}px;">
-    <picker-view class="date-picker-view" style="height: {{datePickerHeight}}px;" value="{{datePickerValue}}" bindchange="onDatePickerChange" bindpickstart="onDatePickerPickStart" bindpickend="onDatePickerPickEnd" immediate-change="{{true}}" mask-style="background-image: none; border: 0;" indicator-style="height: {{datePickerRowHeight}}px; top: {{datePickerIndicatorTop}}px; box-sizing: border-box; background-color: rgba(232,144,158,0.10); border: 0; border-top: 1px solid rgba(232,144,158,0.32); border-bottom: 1px solid rgba(232,144,158,0.32);" aria-role="listbox" aria-label="{{datePickerName}}">
+    <picker-view class="date-picker-view" style="height: {{datePickerHeight}}px;" value="{{datePickerValue}}" bindchange="onDatePickerChange" bindpickstart="onDatePickerPickStart" bindpickend="onDatePickerPickEnd" immediate-change="{{true}}" mask-style="background-image: none; border: 0;" indicator-style="height: {{datePickerRowHeight}}px; top: {{datePickerIndicatorTop}}px; box-sizing: border-box; background-color: rgba(255,171,159,0.10); border: 0; border-top: 1px solid rgba(255,171,159,0.32); border-bottom: 1px solid rgba(255,171,159,0.32);" aria-role="listbox" aria-label="{{datePickerName}}">
       <picker-view-column class="date-picker-column" aria-label="{{datePickerYearAria}}">
         <view wx:for="{{datePickerYears}}" wx:key="value" class="date-picker-option" style="height: {{datePickerRowHeight}}px; line-height: {{datePickerRowHeight}}px;">{{item.label}}</view>
       </picker-view-column>

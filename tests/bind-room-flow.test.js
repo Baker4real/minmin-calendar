@@ -38,7 +38,7 @@ test('bind and home unbound render the same inline rose-and-lavender glass-heart
   const sourceHeart = /const HEART = '([^']+)'/.exec(generator)
   assert.ok(sourceHeart, 'the #265 invitation artwork remains the brand source')
   const css = readPageFile('pages/shared/brand-hearts.wxss')
-  for (const [selector, color] of [['.brand-heart-rose', '#E8909E'], ['.brand-heart-lavender', '#C4A0D2']]) {
+  for (const [selector, color] of [['.brand-heart-rose', '#FFAB9F'], ['.brand-heart-lavender', '#C4A0D2']]) {
     const rule = findRule(css, selector)
     const asset = /url\("(data:image\/svg\+xml,[^"]+)"\)/.exec(rule['background-image'] || '')
     assert.ok(asset, `${selector} uses an inline vector without an image request`)
@@ -113,8 +113,8 @@ test('bind and settings credential tickets share one navy slot and glow-free 88/
   assert.equal(ticket['justify-content'], 'flex-start')
   assert.equal(ticket.padding, '20rpx 24rpx')
   assert.equal(ticket['border-radius'], 'var(--radius-md)')
-  assert.equal(ticket.background, 'rgba(10,14,39,0.52)')
-  assert.equal(ticket.border, '1px solid rgba(232,144,158,0.20)')
+  assert.equal(ticket.background, 'rgba(21,20,26,0.52)')
+  assert.equal(ticket.border, '1px solid rgba(255,171,159,0.20)')
   assert.equal(ticket['box-shadow'], 'inset 0 2rpx 6rpx rgba(0,0,0,0.28)')
 
   const code = findRule(sharedCss, '.room-credential-ticket .room-code-value')
@@ -134,9 +134,9 @@ test('bind and settings credential tickets share one navy slot and glow-free 88/
   assert.equal(surface['justify-content'], 'center')
   assert.equal(surface.height, '60rpx')
   assert.equal(surface.padding, '0 28rpx')
-  assert.equal(surface.background, 'rgba(232,144,158,0.14)')
+  assert.equal(surface.background, 'rgba(255,171,159,0.14)')
   assert.equal(surface.color, 'var(--aurora-pink)')
-  assert.equal(surface.border, '1px solid rgba(232,144,158,0.45)')
+  assert.equal(surface.border, '1px solid rgba(255,171,159,0.45)')
   assert.equal(surface['border-radius'], 'var(--radius-full)')
   assert.equal(surface['box-shadow'], 'none')
   assert.equal(surface['pointer-events'], 'none')
@@ -272,10 +272,10 @@ test('bind unbound form rides the navy Aurora glass while the error strip keeps 
   const tabBar = Object.assign({}, ...parseWxssRules(css)
     .filter(rule => rule.selectors.includes('.tab-bar'))
     .map(rule => rule.decls))
-  assert.equal(tabBar.background, 'rgba(10,14,39,0.45)')
+  assert.equal(tabBar.background, 'rgba(21,20,26,0.45)')
   assert.equal(tabBar.border, '1px solid rgba(255,255,255,0.07)')
   const codeInput = findRule(css, '.code-input')
-  assert.equal(codeInput.background, 'rgba(10,14,39,0.88)')
+  assert.equal(codeInput.background, 'rgba(21,20,26,0.88)')
   assert.equal(codeInput.border, '1px solid rgba(255,255,255,0.08)')
 
   // 卡片不再覆盖紫玻璃 tint：布局声明保留，background 交回 app 级 .premium-card
@@ -746,7 +746,7 @@ test('bind create and join panels breathe with two-layer grid and keep collapsed
   }
   const equalEntry = findRule(readPageFile('pages/shared/segmented-control.wxss'), '.tab.tab-equal')
   assert.equal(equalEntry.background, 'rgba(255,255,255,0.05)')
-  assert.equal(equalEntry.border, '1px solid rgba(232,144,158,0.28)')
+  assert.equal(equalEntry.border, '1px solid rgba(255,171,159,0.28)')
   assert.equal(equalEntry.color, 'rgba(255,255,255,0.92)')
   const bindRawCss = readRawPageFile('pages/bind/bind.wxss')
   assert.match(bindRawCss, /@import '\.\.\/shared\/disclosure\.wxss';/)

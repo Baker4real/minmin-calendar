@@ -5,6 +5,8 @@ const path = require('node:path')
 const zlib = require('node:zlib')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 const { addIndexedBlueNoise, highPass } = require('./indexedBlueNoise.cjs')
+const { declarations } = require('../designTokens')
+const { tabBar } = require('../../app.json')
 
 const root = path.resolve(__dirname, '../..')
 const out = path.join(root, '.scratch', 'brand-assets')
@@ -16,9 +18,9 @@ const PACKAGE_MEDIA_LIMIT = 200 * 1024
 const ICON_FILES = ['calendar', 'calendar_active', 'list', 'list_active', 'settings', 'settings_active']
   .map(name => `images/${name}.png`)
 
-fs.mkdirSync(out, { recursive: true })
-process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-const { chromium } = workspaceRequire(root)('playwright')
+const theme = declarations('app.wxss', 'page')
+const rose = theme['--aurora-pink']
+const lavender = theme['--aurora-purple']
 const { Jimp } = workspaceRequire(root)('jimp-modern')
 
 const HEART = 'M 0 82 C -11 69 -82 19 -82 -34 C -82 -76 -28 -92 0 -50 C 28 -92 82 -76 82 -34 C 82 19 11 69 0 82 Z'
@@ -60,13 +62,13 @@ function heart(id, color, transform) {
 
 function artworkSvg(width, height, applicationIcon = false) {
   const hearts = applicationIcon
-    ? `${heart('lavender', '#C4A0D2', 'translate(554 477) rotate(7) scale(2.12)')}${heart('rose', '#E8909E', 'translate(454 495) rotate(-7) scale(2.12)')}`
-    : `${heart('lavender', '#C4A0D2', 'translate(550 318) rotate(7) scale(1.48)')}${heart('rose', '#E8909E', 'translate(450 338) rotate(-7) scale(1.48)')}`
+    ? `${heart('lavender', lavender, 'translate(554 477) rotate(7) scale(2.12)')}${heart('rose', rose, 'translate(454 495) rotate(-7) scale(2.12)')}`
+    : `${heart('lavender', lavender, 'translate(550 318) rotate(7) scale(1.48)')}${heart('rose', rose, 'translate(450 338) rotate(-7) scale(1.48)')}`
   const lettering = applicationIcon ? '' : `
     <text x="500" y="625" text-anchor="middle" fill="#FFFFFF" fill-opacity=".94"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="66" font-weight="600"
       letter-spacing="2">美少女的日历</text>
-    <text x="500" y="716" text-anchor="middle" fill="#F0C4C0" fill-opacity=".88"
+    <text x="500" y="716" text-anchor="middle" fill="${theme['--color-memory']}" fill-opacity=".88"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="31" font-weight="400"
       letter-spacing="2">把这一份温柔，留给我们</text>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
@@ -76,6 +78,7 @@ function artworkSvg(width, height, applicationIcon = false) {
 }
 
 function hexRgb(hex) {
+  assert.match(hex, /^#[0-9a-f]{6}$/i)
   const value = Number.parseInt(hex.slice(1), 16)
   return [(value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff]
 }
@@ -85,14 +88,14 @@ function mixColor(base, overlay, alpha) {
 }
 
 function createBackground(width, height, seed, withNoise) {
-  const image = new Jimp({ width, height, color: 0x0a0e27ff })
-  const top = hexRgb('#0A0E27')
-  const middle = hexRgb('#12163D')
-  const bottom = hexRgb('#1A0A2E')
+  const image = new Jimp({ width, height })
+  const top = hexRgb(theme['--aurora-bg'])
+  const middle = hexRgb(theme['--aurora-mid'])
+  const bottom = hexRgb(theme['--aurora-bg2'])
   const blooms = [
-    { x: .18, y: .17, rx: .56, ry: .54, color: hexRgb('#E8909E'), opacity: .18 },
-    { x: .84, y: .32, rx: .54, ry: .64, color: hexRgb('#C4A0D2'), opacity: .17 },
-    { x: .52, y: .86, rx: .68, ry: .60, color: hexRgb('#2D1B69'), opacity: .48 }
+    { x: .18, y: .17, rx: .56, ry: .54, color: hexRgb(rose), opacity: .18 },
+    { x: .84, y: .32, rx: .54, ry: .64, color: hexRgb(lavender), opacity: .17 },
+    { x: .52, y: .86, rx: .68, ry: .60, color: hexRgb(theme['--aurora-bg3']), opacity: .48 }
   ]
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -250,10 +253,13 @@ function quantizeInvite(smoothCandidate) {
 }
 
 async function main() {
+  fs.mkdirSync(out, { recursive: true })
+  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
+  const { chromium } = workspaceRequire(root)('playwright')
   const generated = new Map()
   for (const name of ['calendar', 'list', 'settings']) {
-    generated.set(`images/${name}.png`, await renderIcon(name, '#7A7C8C'))
-    generated.set(`images/${name}_active.png`, await renderIcon(name, '#E8909E'))
+    generated.set(`images/${name}.png`, await renderIcon(name, tabBar.color))
+    generated.set(`images/${name}_active.png`, await renderIcon(name, tabBar.selectedColor))
   }
   const browser = await chromium.launch({ headless: true })
   let candidate
@@ -309,7 +315,8 @@ async function main() {
   console.log(JSON.stringify(report, null, 2))
 }
 
-main().catch(error => {
+module.exports = { artworkSvg }
+if (require.main === module) main().catch(error => {
   console.error(error)
   process.exitCode = 1
 })

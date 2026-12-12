@@ -109,19 +109,19 @@ function ruleTextFor(wxss, selector) {
 
 test('active flow chip uses rose type over the quiet eight-percent treatment', () => {
   const flow = activeChipPair(PERIOD_EDIT_WXSS, 'flow-chip')
-  assert.equal(flow.color, '#E8909E')
-  assert.equal(declarationFor(PERIOD_EDIT_WXSS, '.flow-chip.active', 'background'), 'rgba(232,144,158,0.08)')
-  assert.equal(declarationFor(PERIOD_EDIT_WXSS, '.flow-chip.active', 'border-color'), 'rgba(232,144,158,0.45)')
+  assert.equal(flow.color, '#FFAB9F')
+  assert.equal(declarationFor(PERIOD_EDIT_WXSS, '.flow-chip.active', 'background'), 'rgba(255,171,159,0.08)')
+  assert.equal(declarationFor(PERIOD_EDIT_WXSS, '.flow-chip.active', 'border-color'), 'rgba(255,171,159,0.45)')
 })
 
 test('active symptom chip uses rose type, a sixteen-percent fill and a sixty-two-percent outline', () => {
   const color = cascadedDeclaration(PERIOD_EDIT_WXSS, 'symptom-chip', 'color', selectorIsActiveChip)
-  assert.equal(cssColorToHex(color), '#E8909E')
+  assert.equal(cssColorToHex(color), '#FFAB9F')
   assert.equal(
     declarationFor(PERIOD_EDIT_WXSS, '.symptom-chip.active', 'background'),
-    'linear-gradient(rgba(232,144,158,0.16), rgba(232,144,158,0.16)), var(--glass-fallback)'
+    'linear-gradient(rgba(255,171,159,0.16), rgba(255,171,159,0.16)), var(--glass-fallback)'
   )
-  assert.equal(declarationFor(PERIOD_EDIT_WXSS, '.symptom-chip.active', 'border-color'), 'rgba(232,144,158,0.62)')
+  assert.equal(declarationFor(PERIOD_EDIT_WXSS, '.symptom-chip.active', 'border-color'), 'rgba(255,171,159,0.62)')
 })
 
 test('period edit chips keep the 88rpx touch floor', () => {
@@ -138,8 +138,8 @@ test('period edit chips keep the 88rpx touch floor', () => {
 // #294 的列表标签是只读分类，不与分段滑块或编辑页可点芯片共用形状和描边。
 test('list flow tag uses a twelve-percent rose flat tint without an outline', () => {
   for (const [property, expected] of [
-    ['color', '#E8909E'],
-    ['background', 'rgba(232,144,158,0.12)']
+    ['color', '#FFAB9F'],
+    ['background', 'rgba(255,171,159,0.12)']
   ]) {
     const flowValue = declarationFor(PERIOD_LIST_WXSS, '.item-tag.flow', property)
     assert.equal(property === 'color' ? cssColorToHex(flowValue) : flowValue, expected)
@@ -147,17 +147,17 @@ test('list flow tag uses a twelve-percent rose flat tint without an outline', ()
   assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag.flow', 'border-color'), undefined)
   assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'border'), '0')
   assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'border-radius'), 'var(--radius-sm)')
-  assert.equal(cssColorToHex(declarationFor(PERIOD_LIST_WXSS, '.segment-option.active', 'color')), '#E8909E')
-  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.segment-thumb', 'background'), 'rgba(232,144,158,0.14)')
-  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.segment-thumb', 'border'), '1px solid rgba(232,144,158,0.48)')
+  assert.equal(cssColorToHex(declarationFor(PERIOD_LIST_WXSS, '.segment-option.active', 'color')), '#FFAB9F')
+  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.segment-thumb', 'background'), 'rgba(255,171,159,0.14)')
+  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.segment-thumb', 'border'), '1px solid rgba(255,171,159,0.48)')
 })
 
 test('list flow tag quiet treatment leaves the in-progress duration solid', () => {
   assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-duration.ongoing', 'color'), 'var(--text-on-accent)')
-  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-duration.ongoing', 'background'), 'rgba(232,144,158,0.92)')
+  assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-duration.ongoing', 'background'), 'rgba(255,171,159,0.92)')
   const editChip = activeChipPair(PERIOD_EDIT_WXSS, 'flow-chip')
-  assert.equal(editChip.color, '#E8909E')
-  assert.equal(declarationFor(PERIOD_EDIT_WXSS, '.flow-chip.active', 'background'), 'rgba(232,144,158,0.08)')
+  assert.equal(editChip.color, '#FFAB9F')
+  assert.equal(declarationFor(PERIOD_EDIT_WXSS, '.flow-chip.active', 'background'), 'rgba(255,171,159,0.08)')
 })
 
 test('list symptom tags use a seven-percent white flat tint with secondary text', () => {
@@ -166,10 +166,10 @@ test('list symptom tags use a seven-percent white flat tint with secondary text'
   assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'border'), '0')
   assert.equal(declarationFor(PERIOD_LIST_WXSS, '.item-tag', 'border-radius'), 'var(--radius-sm)')
   const symptomRule = ruleTextFor(PERIOD_LIST_WXSS, '.item-tag')
-  assert.doesNotMatch(symptomRule, /aurora-pink|232,\s*144,\s*158/)
+  assert.doesNotMatch(symptomRule, /aurora-pink|255,\s*171,\s*159/)
 })
 
 test('period list styles drop prediction gold from the flow tag', () => {
-  assert.doesNotMatch(ruleTextFor(PERIOD_LIST_WXSS, '.item-tag.flow'), /212,\s*165,\s*116|aurora-gold|D4A574/i)
-  assert.doesNotMatch(PERIOD_LIST_WXSS, /212,\s*165,\s*116/)
+  assert.doesNotMatch(ruleTextFor(PERIOD_LIST_WXSS, '.item-tag.flow'), /244,\s*197,\s*124|aurora-gold|F4C57C/i)
+  assert.doesNotMatch(PERIOD_LIST_WXSS, /244,\s*197,\s*124/)
 })

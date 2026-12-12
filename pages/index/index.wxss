@@ -31,7 +31,7 @@
   /* 各用 1px padding 吸收描边；1.4 行高释放内边距，上下 8rpx 外边距计入首屏账本。 */
   padding: calc(13.2rpx - 1px) 16rpx calc(17.2rpx - 1px);
   box-sizing: border-box;
-  border: 1px solid rgba(232,144,158,0.2);
+  border: 1px solid rgba(255,171,159,0.2);
   border-radius: var(--radius-card);
   background: linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback);
   text-align: left;
@@ -80,9 +80,9 @@ button.home-share-invite {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(232,144,158,0.32);
+  border: 1px solid rgba(255,171,159,0.32);
   border-radius: var(--radius-full);
-  background: rgba(232,144,158,0.1);
+  background: rgba(255,171,159,0.1);
   color: var(--aurora-pink);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-title);
@@ -90,8 +90,8 @@ button.home-share-invite {
 .home-share-invite:active,
 .home-share-invite.home-share-invite-hover {
   transform: scale(0.96);
-  background: rgba(232,144,158,0.16);
-  border-color: rgba(232,144,158,0.45);
+  background: rgba(255,171,159,0.16);
+  border-color: rgba(255,171,159,0.45);
   transition: transform var(--duration-press-in) var(--ease-out), background-color var(--duration-press-in) ease, border-color var(--duration-press-in) ease;
 }
 
@@ -131,6 +131,12 @@ button.home-share-invite {
   z-index: 1;
   color: var(--aurora-pink);
 }
+.month-year {
+  margin-right: 10rpx;
+  font-size: var(--font-size-body-lg);
+  font-weight: var(--font-weight-assist);
+  color: rgba(255,255,255,0.72);
+}
 /* 最小宽度兜住最坏文案「2026年12月」：1 位数和 2 位数月份同宽，切月时胶囊不变宽、不挪位（issue #164） */
 .month-title-trigger {
   min-height: 88rpx;
@@ -150,7 +156,7 @@ button.home-share-invite {
 .month-title-trigger:active,
 .month-title-trigger.month-title-trigger-hover {
   transform: scale(0.97);
-  background: rgba(232,144,158,0.14);
+  background: rgba(255,171,159,0.14);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
 /* 和月份标题同一玫瑰：按吸顶区 → 月份导航 → 触发钮的实际合成面算，85% 玫瑰只有约 4.2:1（issue #163） */
@@ -228,7 +234,7 @@ button.home-share-invite {
   flex-direction: column;
   box-sizing: border-box;
   padding: 0 var(--space-page-gutter);
-  background: linear-gradient(180deg, rgba(10,14,39,0.86) 0%, rgba(10,14,39,0.94) 100%);
+  background: linear-gradient(180deg, rgba(21,20,26,0.86) 0%, rgba(21,20,26,0.94) 100%);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   border-bottom: 1px solid rgba(255,255,255,0.08);
@@ -261,8 +267,8 @@ button.home-share-invite {
   justify-content: center;
   box-sizing: border-box;
   border-radius: var(--radius-full);
-  border: 1px solid rgba(232,144,158,0.45);
-  background: rgba(232,144,158,0.12);
+  border: 1px solid rgba(255,171,159,0.45);
+  background: rgba(255,171,159,0.12);
   color: var(--aurora-pink);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-control);
@@ -272,8 +278,8 @@ button.home-share-invite {
 .back-today-inline:active .back-today-inline-surface,
 .back-today-inline.back-today-inline-hover .back-today-inline-surface {
   transform: scale(0.96);
-  background: rgba(232,144,158,0.18);
-  border-color: rgba(232,144,158,0.62);
+  background: rgba(255,171,159,0.18);
+  border-color: rgba(255,171,159,0.62);
   transition: transform var(--duration-press-in) var(--ease-out), background-color var(--duration-press-in) ease, border-color var(--duration-press-in) ease;
 }
 .home-status {
@@ -322,7 +328,7 @@ button.home-share-invite {
   line-height: var(--line-height-assist);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  color: var(--text-secondary);
+  color: var(--aurora-gold);
 }
 .home-status-arrow {
   flex: none;
@@ -344,11 +350,22 @@ button.home-share-invite {
   box-shadow: 0 16rpx 64rpx rgba(0,0,0,0.2);
 }
 .week-header {
+  position: relative;
   display: flex;
   padding: 8rpx 10rpx;
   margin-bottom: 0;
   background: transparent;
   border: 0;
+}
+.week-header::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 24rpx;
+  right: 24rpx;
+  height: 1px;
+  background: rgba(255,255,255,0.08);
+  pointer-events: none;
 }
 .week-cell {
   flex: 1;
@@ -435,7 +452,10 @@ button.home-share-invite {
   font-size: var(--font-size-calendar-date-compact);
   line-height: 38rpx;
 }
-/* 清爽密度也读节日/调休：标签行占固定槽位，保证日期数字横向对齐 */
+/* 清爽格整体居中，以最满的「节日 + 标记」列为准。没有节日时标记仍紧随色带，空白留在下方。 */
+.calendar-density-compact .day-info {
+  height: 72rpx;
+}
 .calendar-density-compact .day-tag-line {
   height: 34rpx;
   margin-top: 2rpx;
@@ -486,7 +506,7 @@ button.home-share-invite {
   font-size: var(--font-size-calendar-date);
   font-weight: var(--font-weight-control);
   font-variant-numeric: tabular-nums;
-  color: rgba(255,255,255,0.85);
+  color: rgba(255,255,255,0.92);
   line-height: 32rpx;
 }
 
@@ -527,7 +547,7 @@ button.home-share-invite {
 }
 .day-cell.today .day-num::before {
   border: 2rpx solid rgba(196,160,210,0.55);
-  background: rgba(232,144,158,0.14);
+  background: rgba(255,171,159,0.14);
 }
 /* 今天的状态强调（issue #165）：回到今天时，日期胶囊的位置亮起一圈更亮、更粗的薰衣草描边再落回 0，只动透明度、播一次。
    形状、位置和胶囊重合（框见上），经期中的今天也照常围住日期，播完不留痕。
@@ -535,7 +555,7 @@ button.home-share-invite {
    只在 .calendar-days 带强调记号时存在，静止的日历不多一层；a、b 交替才会从头重播 */
 .calendar-days.calendar-emphasis-today-a .day-cell.today .day-num::after,
 .calendar-days.calendar-emphasis-today-b .day-cell.today .day-num::after {
-  border: 4rpx solid rgba(196,160,210,0.95);
+  border: 3rpx solid rgba(196,160,210,0.95);
   opacity: 0;
 }
 .calendar-days.calendar-emphasis-today-a .day-cell.today .day-num::after {
@@ -564,13 +584,13 @@ button.home-share-invite {
   margin-top: 2rpx;
   font-size: var(--font-size-calendar-micro);
   font-weight: var(--font-weight-assist);
-  color: rgba(255,255,255,0.6);
+  color: rgba(255,255,255,0.72);
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
 }
 .day-cell.holiday .day-lunar {
-  color: rgba(255,255,255,0.6);
+  color: rgba(255,255,255,0.72);
 }
 /* 节日/调休行与标记行的容器：常规排版两行竖排，合并信息行时横成一行 */
 .day-info {
@@ -652,15 +672,15 @@ button.home-share-invite {
   height: 100%;
   z-index: 0;
   pointer-events: none;
-  background: rgba(232,144,158,0.22);
+  background: rgba(255,171,159,0.22);
 }
 .calendar-density-full .period-band {
   box-sizing: border-box;
-  border-top: 1px solid rgba(232,144,158,0.6);
-  border-bottom: 1px solid rgba(232,144,158,0.6);
+  border-top: 1px solid rgba(255,171,159,0.6);
+  border-bottom: 1px solid rgba(255,171,159,0.6);
 }
 .calendar-density-compact .period-band {
-  background: rgba(232,144,158,0.6);
+  background: rgba(255,171,159,0.6);
 }
 .day-cell.period {
   border-radius: 0;
@@ -720,6 +740,7 @@ button.home-share-invite {
 
 /* Memory Mark */
 .memory-mark {
+  font-weight: var(--font-weight-title);
   font-size: var(--font-size-calendar-micro);
   line-height: 1;
   width: auto;
@@ -752,7 +773,7 @@ button.home-share-invite {
   text-align: center;
   color: var(--aurora-gold);
   background: transparent;
-  border: 1px solid rgba(212,165,116,0.55);
+  border: 1px solid rgba(244,197,124,0.55);
   /* 给强调光晕定位（issue #165）；没有偏移，不改排版 */
   position: relative;
 }
@@ -768,9 +789,9 @@ button.home-share-invite {
   bottom: -1px;
   left: -1px;
   box-sizing: border-box;
-  border: 1px solid rgba(212,165,116,0.95);
+  border: 1px solid rgba(244,197,124,0.95);
   border-radius: var(--radius-full);
-  background: rgba(212,165,116,0.16);
+  background: rgba(244,197,124,0.16);
   opacity: 0;
   pointer-events: none;
 }
@@ -861,7 +882,7 @@ button.home-share-invite {
 }
 /* 柔光层同 .btn-premium（issue #166 / #269，结构和静止/按压 0.35/0.15 在 app.wxss「柔光层」）：这里只写光的大小 */
 .quick-btn::before {
-  box-shadow: 0 10rpx 26rpx rgba(232,144,158,0.22);
+  box-shadow: 0 10rpx 26rpx rgba(255,171,159,0.22);
 }
 .quick-btn:active,
 .quick-btn.quick-btn-hover {
@@ -889,7 +910,7 @@ button.home-share-invite {
   word-break: keep-all;
   color: var(--text-on-accent);
 }
-/* 欢乐时光是次操作：画布海军底、玫瑰描边与玫瑰字都画在随按压缩放的按钮自身；
+/* 欢乐时光是次操作：墨色底、薄荷描边与薄荷字都画在随按压缩放的按钮自身；
    宿主只负责半栏布局，不再留下静止黑边。 */
 .quick-ghost-surface {
   flex: 1;
@@ -899,8 +920,8 @@ button.home-share-invite {
 }
 .quick-btn.btn-ghost {
   background: var(--aurora-bg);
-  color: var(--aurora-pink);
-  border: 1.5px solid var(--aurora-pink);
+  color: var(--color-memory);
+  border: 1.5px solid var(--color-memory);
   border-radius: var(--radius-card);
   box-shadow: none;
 }
@@ -913,11 +934,11 @@ button.home-share-invite {
   transition: transform var(--duration-press-in) var(--ease-out);
 }
 .quick-btn.btn-ghost .quick-text {
-  color: var(--aurora-pink);
+  color: var(--color-memory);
 }
 .quick-btn.button-primary .quick-icon.sample-plate {
   box-sizing: border-box;
-  background: rgba(10,14,39,0.82);
+  background: rgba(21,20,26,0.82);
   border: 1px solid rgba(255,255,255,0.08);
   box-shadow: none;
 }
@@ -1010,14 +1031,14 @@ button.home-share-invite {
   box-sizing: border-box;
   border-radius: var(--radius-lg);
   color: rgba(255,255,255,0.85);
-  background: rgba(232,144,158,0.12);
-  border: 1px solid rgba(232,144,158,0.24);
+  background: rgba(255,171,159,0.12);
+  border: 1px solid rgba(255,171,159,0.24);
   transition: background-color var(--duration-press) ease, border-color var(--duration-state) ease, transform var(--duration-press) var(--ease-out);
 }
 .jump-today:active,
 .jump-today.jump-today-hover {
   transform: scale(0.98);
-  background: rgba(232,144,158,0.18);
+  background: rgba(255,171,159,0.18);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
 .jump-today-label {
@@ -1115,7 +1136,7 @@ button.home-share-invite {
   bottom: 0;
   left: 0;
   border-radius: inherit;
-  box-shadow: 0 12rpx 28rpx rgba(232,144,158,0.18);
+  box-shadow: 0 12rpx 28rpx rgba(255,171,159,0.18);
   opacity: 0;
   transition: opacity var(--duration-state) ease;
   pointer-events: none;
@@ -1186,7 +1207,7 @@ button.home-share-invite {
 }
 .memory-tone {
   color: var(--color-memory);
-  box-shadow: inset 0 0 0 1px rgba(240,196,192,0.28);
+  box-shadow: inset 0 0 0 1px rgba(157,226,207,0.28);
 }
 .sheet-action-copy {
   flex: 1;
@@ -1256,11 +1277,10 @@ button.home-share-invite {
 }
 .day-detail-row {
   display: flex;
-  gap: 18rpx;
-  padding: 20rpx 18rpx;
-  border-radius: var(--radius-md);
-  background: rgba(255,255,255,0.07);
-  border: 1px solid rgba(255,255,255,0.1);
+  gap: 16rpx;
+  padding: 22rpx 4rpx;
+  background: transparent;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
   transition: background-color var(--duration-press) ease, transform var(--duration-press) var(--ease-out);
 }
 .day-detail-row:active,
@@ -1308,15 +1328,17 @@ button.home-share-invite {
   color: rgba(255,255,255,0.72);
   overflow-wrap: normal;
 }
-.detail-rail {
-  width: 4rpx;
-  min-height: 64rpx;
-  margin: 6rpx 0;
-  border-radius: var(--radius-full);
-  background: var(--aurora-pink);
-}
-.memory-detail .detail-rail {
-  background: var(--color-memory);
+.detail-marker {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36rpx;
+  height: 36rpx;
+  color: var(--color-memory);
+  font-size: var(--font-size-body);
+  line-height: 1;
+  pointer-events: none;
 }
 .detail-copy {
   flex: 1;
@@ -1367,6 +1389,11 @@ button.home-share-invite {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.memory-detail .detail-main,
+.recap-highlight-memory .recap-highlight {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .compact-actions {
   flex-direction: row;
@@ -1427,7 +1454,7 @@ button.home-share-invite {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: inset 0 0 0 1px rgba(232,144,158,0.3);
+  box-shadow: inset 0 0 0 1px rgba(255,171,159,0.3);
 }
 .action-sample.day-cell {
   flex: none;
@@ -1470,29 +1497,17 @@ button.home-share-invite {
   overflow-wrap: normal;
 }
 .prediction-hero {
-  position: relative;
   box-sizing: border-box;
-  padding: 20rpx 24rpx;
-  border-radius: var(--radius-md);
-  background: var(--glass-bg);
-  border: 1px solid rgba(212,165,116,0.28);
-}
-.prediction-hero-rail {
-  position: absolute;
-  top: 20rpx;
-  bottom: 20rpx;
-  left: 12rpx;
-  width: 4rpx;
-  border-radius: var(--radius-full);
-  background: var(--aurora-gold);
-  pointer-events: none;
+  padding: 0 0 24rpx;
+  background: transparent;
+  border-bottom: 1px solid rgba(244,197,124,0.28);
 }
 .prediction-summary {
   min-width: 0;
   font-size: var(--font-size-body-lg);
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-body);
-  color: rgba(255,255,255,0.92);
+  color: var(--aurora-gold);
   overflow-wrap: normal;
 }
 .explain-line {
@@ -1509,10 +1524,8 @@ button.home-share-invite {
   flex-direction: column;
   gap: 14rpx;
   box-sizing: border-box;
-  padding: 20rpx 24rpx;
-  border-radius: var(--radius-md);
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
+  padding-bottom: 24rpx;
+  border-bottom: 1px solid var(--glass-border);
 }
 .recap-summary {
   min-width: 0;
@@ -1523,14 +1536,23 @@ button.home-share-invite {
   overflow-wrap: normal;
 }
 .recap-main {
+  color: var(--aurora-pink);
   font-size: var(--font-size-body-lg);
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-body);
 }
+.recap-main + .recap-summary {
+  color: var(--color-memory);
+}
+.recap-overview .recap-summary:last-child {
+  color: rgba(255,255,255,0.72);
+  font-size: var(--font-size-caption);
+}
 .recap-highlights {
   display: flex;
   flex-direction: column;
-  gap: 14rpx;
+  gap: 20rpx;
+  padding: 10rpx 0;
 }
 .recap-highlight-row {
   display: flex;
@@ -1539,9 +1561,10 @@ button.home-share-invite {
 }
 .recap-date-badge {
   flex: 0 0 auto;
+  min-width: 128rpx;
   max-width: 46%;
   box-sizing: border-box;
-  padding: 6rpx 12rpx;
+  padding: 6rpx 8rpx;
   border-radius: var(--radius-sm);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
@@ -1549,8 +1572,7 @@ button.home-share-invite {
   text-align: center;
   font-variant-numeric: tabular-nums;
   color: var(--aurora-pink);
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
+  background: rgba(255,255,255,0.05);
   overflow-wrap: normal;
 }
 .recap-highlight-memory .recap-date-badge {
@@ -1581,7 +1603,7 @@ button.home-share-invite {
 }
 /* 柔光层同 .btn-premium（issue #166 / #269，结构和静止/按压 0.35/0.15 在 app.wxss「柔光层」）：这里只写光的大小 */
 .copy-recap::before {
-  box-shadow: 0 14rpx 34rpx rgba(232,144,158,0.18);
+  box-shadow: 0 14rpx 34rpx rgba(255,171,159,0.18);
 }
 .copy-recap:active,
 .copy-recap.copy-recap-hover {
@@ -1613,6 +1635,10 @@ button.home-share-invite {
 }
 .skeleton-week-cell {
   height: 34rpx;
+  margin: 0 10rpx;
+  padding: 6rpx 0;
+  box-sizing: border-box;
+  background-clip: content-box;
 }
 .skeleton-days {
   display: flex;
@@ -1636,7 +1662,8 @@ button.home-share-invite {
 .skeleton-status-bar,
 .skeleton-week-cell,
 .skeleton-cell {
-  background: rgba(255,255,255,0.05);
+  /* 简写 background 会把格子的 content-box 裁切重置成 border-box。 */
+  background-color: rgba(255,255,255,0.05);
 }
 /* 翻月圆钮不再叠加真实按钮的玻璃底与平涂层，和其他骨架块保持同一弱白亮度。 */
 .nav-btn.skeleton-control {

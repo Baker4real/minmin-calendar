@@ -421,6 +421,10 @@ function main() {
                 evidence: output.evidence.counts
               }
             }
+      if (!options.list) {
+        // Keep detailed excerpts and capture ledgers in the file, not the terminal.
+        receipt.sections = output.designSections.map(({ file, line, heading }) => ({ file, line, heading: heading.slice(0, 64) }))
+      }
       process.stdout.write(`${JSON.stringify(receipt)}\n`)
     } else {
       process.stdout.write(serialized)

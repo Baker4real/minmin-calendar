@@ -36,7 +36,7 @@ test('paired navbar hearts use dedicated small-size optics without changing the 
   const sourceHeart = /const HEART = '([^']+)'/.exec(generator)
   assert.ok(sourceHeart, 'the shared heart geometry comes from the brand generator')
 
-  for (const [name, color] of [['rose', '#E8909E'], ['lavender', '#C4A0D2']]) {
+  for (const [name, color] of [['rose', '#FFAB9F'], ['lavender', '#C4A0D2']]) {
     const svg = inlineSvg(`.nav-pair-mark .nav-pair-heart-${name}`)
     assert.ok(svg.includes(sourceHeart[1]), `${name} keeps the same heart outline`)
     const fill = gradient(svg, `${name}-fill`)

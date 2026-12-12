@@ -61,7 +61,7 @@ test('period status reuses the shared three-column inset track and rose-glass th
     'repeat(3, minmax(0, 1fr))'
   )
   const track = declarations(WXSS, '.status-options')
-  assert.equal(track.background, 'rgba(10,14,39,0.88)')
+  assert.equal(track.background, 'rgba(21,20,26,0.88)')
   assert.equal(track.border, '1px solid rgba(255,255,255,0.08)')
   assert.equal(track['box-shadow'], 'inset 0 2rpx 6rpx rgba(0,0,0,0.28)')
   assert.equal(
@@ -96,8 +96,8 @@ test('period flow renders three glass blocks with one, two and three silent degr
   assert.equal(chipStyle['border-radius'], 'var(--radius-md)')
   const active = declarations(WXSS, '.flow-chip.active')
   assert.equal(active.color, 'var(--aurora-pink)')
-  assert.equal(active.background, 'rgba(232,144,158,0.08)')
-  assert.equal(active['border-color'], 'rgba(232,144,158,0.45)')
+  assert.equal(active.background, 'rgba(255,171,159,0.08)')
+  assert.equal(active['border-color'], 'rgba(255,171,159,0.45)')
   assert.equal(active['box-shadow'], 'none')
   const dot = declarations(WXSS, '.flow-degree-dot')
   assert.equal(dot.width, '8rpx')
@@ -111,8 +111,8 @@ test('period symptom selection uses a quiet rose outline and both chip glows fad
   assert.equal(symptom['border-radius'], 'var(--radius-full)')
   const active = declarations(WXSS, '.symptom-chip.active')
   assert.equal(active.color, 'var(--aurora-pink)')
-  assert.equal(active.background, 'linear-gradient(rgba(232,144,158,0.16), rgba(232,144,158,0.16)), var(--glass-fallback)')
-  assert.equal(active['border-color'], 'rgba(232,144,158,0.62)')
+  assert.equal(active.background, 'linear-gradient(rgba(255,171,159,0.16), rgba(255,171,159,0.16)), var(--glass-fallback)')
+  assert.equal(active['border-color'], 'rgba(255,171,159,0.62)')
   assert.equal(active['box-shadow'], 'none')
 
   const rules = parseWxssRules(readSource(path.join(repoRoot, WXSS), 'utf8'))
@@ -121,13 +121,13 @@ test('period symptom selection uses a quiet rose outline and both chip glows fad
     assert.ok(glow, `.${chipName} owns a pseudo-element glow`)
     assert.equal(glow.decls.opacity, '0')
     assert.equal(glow.decls['pointer-events'], 'none')
-    assert.equal(glow.decls['box-shadow'], '0 0 18rpx rgba(232,144,158,0.22)')
+    assert.equal(glow.decls['box-shadow'], '0 0 18rpx rgba(255,171,159,0.22)')
     assert.equal(glow.decls.transition, 'opacity var(--duration-state) ease')
     const selected = declarations(WXSS, `.${chipName}.active::after`)
     assert.equal(selected.opacity, '1')
   }
 
-  assert.doesNotMatch(readRaw(WXSS), /rgba\(232,144,158,0\.92\)/, 'no editor chip keeps the retired solid rose block')
+  assert.doesNotMatch(readRaw(WXSS), /rgba\(255,171,159,0\.92\)/, 'no editor chip keeps the retired solid rose block')
   assert.equal(declarations('app.wxss', '.btn-premium').background, 'var(--aurora-pink)', 'save remains the solid rose primary action')
 })
 

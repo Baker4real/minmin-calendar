@@ -11,7 +11,7 @@
     <view class="settings-group">
       <text class="settings-group-title">房间</text>
       <view class="premium-card glass-surface">
-        <view class="room-code-item non-interactive">
+        <view class="room-code-item">
           <view class="room-code-heading">
             <text class="room-code-label">我的房间码</text>
             <text wx:if="{{roomMemberLabel}}" class="room-member-badge {{roomStatus === 'paired' ? 'paired' : 'waiting'}}">{{roomMemberLabel}}</text>
@@ -20,8 +20,6 @@
             <text class="room-code-value {{roomCode ? '' : 'muted'}}">{{roomCodeDisplay || roomCode || '未绑定'}}</text>
             <view wx:if="{{roomCode}}" class="copy-btn button-primary" bindtap="copyRoomCode" aria-role="button" aria-label="复制房间码" hover-start-time="20" hover-stay-time="70" hover-class="copy-btn-hover"><text class="copy-btn-surface">复制</text></view>
           </view>
-        </view>
-        <view wx:if="{{roomCode}}" class="room-card-actions">
           <button wx:if="{{roomStatus === 'waiting' && roomCode}}" class="btn-premium share-invite settings-share-invite button-primary" open-type="share" hover-start-time="20" hover-stay-time="70" hover-class="share-invite-hover" aria-role="button" aria-label="再发邀请">再发邀请</button>
         </view>
         <view wx:if="{{roomCodeLoaded && !roomCode}}" class="room-code-actions">
@@ -31,10 +29,9 @@
       </view>
     </view>
 
-    <view class="settings-group">
-      <text class="settings-group-title">日历显示</text>
-      <view class="premium-card glass-surface quiet-card">
-        <text class="density-menu-desc">清爽只看日期与标记（含节日和调休）；<text class="density-menu-desc-full">完整另外显示农历</text></text>
+    <view class="settings-preferences">
+      <view class="settings-group">
+        <text class="settings-group-title">日历显示</text>
         <view class="density-control" aria-role="radiogroup" aria-label="日历信息密度">
           <view class="segment-thumb segment-thumb-index-{{calendarDensity == 'full' ? 1 : 0}}" aria-hidden="true"></view>
           <view
@@ -56,12 +53,11 @@
             hover-start-time="20" hover-stay-time="70" hover-class="density-option-hover"
           >完整</view>
         </view>
+        <text class="density-menu-desc">清爽只看日期与标记（含节日和调休）；<text class="density-menu-desc-full">完整另外显示农历</text></text>
       </view>
-    </view>
 
-    <view class="settings-group">
-      <text class="settings-group-title">数据</text>
-      <view class="premium-card glass-surface quiet-card">
+      <view class="settings-group">
+        <text class="settings-group-title">数据</text>
         <view class="menu-item resync-room-btn" bindtap="clearData" aria-role="button" aria-label="重新同步房间" hover-start-time="20" hover-stay-time="70" hover-class="menu-item-hover">
           <text class="menu-text">重新同步房间</text>
           <view class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
@@ -71,18 +67,16 @@
           <view class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
         </view>
       </view>
-    </view>
 
-    <view class="settings-group">
-      <text class="settings-group-title">关于</text>
-      <view class="premium-card glass-surface quiet-card">
-        <view class="menu-item non-interactive">
-          <text class="menu-text">版本</text>
-          <text class="settings-version">v1.0.0</text>
-        </view>
+      <view class="settings-group">
+        <text class="settings-group-title">关于</text>
         <view class="menu-item" bindtap="openHelp" aria-role="button" aria-label="使用说明" hover-start-time="20" hover-stay-time="70" hover-class="menu-item-hover">
           <text class="menu-text">使用说明</text>
           <view class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
+        </view>
+        <view class="menu-item non-interactive">
+          <text class="menu-text">版本</text>
+          <text class="settings-version">v1.0.0</text>
         </view>
       </view>
     </view>
@@ -90,7 +84,6 @@
     <view class="settings-danger-zone">
       <view wx:if="{{roomCode}}" class="menu-item danger button-danger" hover-start-time="20" hover-stay-time="70" hover-class="danger-hover" bindtap="unbind" aria-role="button" aria-label="解除绑定">
         <text class="menu-text">解除绑定</text>
-        <view class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
       </view>
     </view>
   </view>

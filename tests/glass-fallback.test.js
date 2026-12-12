@@ -8,11 +8,11 @@ const repoRoot = path.join(__dirname, '..')
 
 const MIN_FALLBACK_ALPHA = 0.85
 const NAVY_FILLS = [
-  [10, 14, 39],
-  [26, 10, 46],
-  [18, 22, 61]
+  [21, 20, 26],
+  [35, 25, 31],
+  [33, 30, 40]
 ]
-const ROSE_FILL = [232, 144, 158]
+const ROSE_FILL = [255, 171, 159]
 
 function stripComments(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -242,7 +242,7 @@ test('resolved --glass-bg overlay alone is not a solid fallback', () => {
 
 test('low-alpha navy does not count as a solid fallback', () => {
   const decls = {
-    background: 'rgba(18,22,61,0.4)',
+    background: 'rgba(33,30,40,0.4)',
     'backdrop-filter': 'blur(20px)'
   }
   assert.equal(ruleHasSolidFallback(decls, {}), false)
@@ -258,7 +258,7 @@ test('opaque white is not an allowed navy or rose fallback', () => {
 
 test('high-alpha navy in the same rule is a solid fallback', () => {
   const decls = {
-    background: 'var(--glass-bg), rgba(18,22,61,0.92)',
+    background: 'var(--glass-bg), rgba(33,30,40,0.92)',
     'backdrop-filter': 'blur(20px)'
   }
   assert.equal(ruleHasSolidFallback(decls, { '--glass-bg': 'rgba(255,255,255,0.08)' }), true)
@@ -266,7 +266,7 @@ test('high-alpha navy in the same rule is a solid fallback', () => {
 
 test('canvas navy hex in the same rule is a solid fallback', () => {
   const decls = {
-    'background-color': '#0A0E27',
+    'background-color': '#15141A',
     'backdrop-filter': 'blur(16px)'
   }
   assert.equal(ruleHasSolidFallback(decls, {}), true)
@@ -329,9 +329,9 @@ test('a background shorthand may not put a color on a non-final layer', () => {
     ['.a { background: rgba(249,115,115,0.12), var(--glass-fallback); }', ['.a :: rgba(249,115,115,0.12)']],
     ['.a { background: linear-gradient(var(--glass-bg), var(--glass-bg)), var(--glass-fallback); }', []],
     ['.a { background: linear-gradient(rgba(255,255,255,0.09), rgba(255,255,255,0.09)), var(--glass-fallback); }', []],
-    ['.a { background: linear-gradient(135deg, rgba(232,144,158,0.18), rgba(196,160,210,0.12)), var(--glass-fallback); }', []],
-    ['.a { background: #0A0E27; }', []],
-    ['.a { background: radial-gradient(circle, rgba(232,144,158,0.2), transparent), linear-gradient(135deg, #0A0E27, #1A0A2E); }', []]
+    ['.a { background: linear-gradient(135deg, rgba(255,171,159,0.18), rgba(196,160,210,0.12)), var(--glass-fallback); }', []],
+    ['.a { background: #15141A; }', []],
+    ['.a { background: radial-gradient(circle, rgba(255,171,159,0.2), transparent), linear-gradient(135deg, #15141A, #23191F); }', []]
   ]
 
   for (const [css, expected] of samples) {

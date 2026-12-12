@@ -33,12 +33,12 @@ test('palette guardrail flags hex colors outside the DESIGN.md palette', () => {
 })
 
 test('palette guardrail accepts registered colors regardless of case or shorthand', () => {
-  const css = '.a { color: #e8909e; }\n.b { color: #fff; }\n.c { background: #0a0e27; }'
+  const css = '.a { color: #ffab9f; }\n.b { color: #fff; }\n.c { background: #15141a; }'
   assert.deepEqual(findOffPaletteHexes(css), [])
 })
 
 test('palette guardrail ignores hex-like text inside comments', () => {
-  const css = '/* removed green #9ED6AE */\n.a { color: #E8909E; }'
+  const css = '/* removed green #9ED6AE */\n.a { color: #FFAB9F; }'
   assert.deepEqual(findOffPaletteHexes(css), [])
 })
 
@@ -56,7 +56,7 @@ test('every WXSS file uses only DESIGN.md palette hex colors', () => {
 test('inline-style guardrail flags off-palette hex in WXML style attributes', () => {
   const wxml = [
     `<view style="color: #9ED6AE">x</view>`,
-    `<view style="color: {{done ? '#e8909e' : '#fff'}}">y</view>`
+    `<view style="color: {{done ? '#ffab9f' : '#fff'}}">y</view>`
   ].join('\n')
   const violations = findOffPaletteHexesInInlineStyles(wxml)
   assert.deepEqual(violations.map((v) => v.normalized), ['#9ED6AE'])
@@ -152,7 +152,7 @@ test('text opacity guardrail accepts five neutral tiers and ignores non-text pai
     page { --text-primary: rgba(255,255,255,0.85); --text-legacy: rgba(255,255,255,0.62); }
     .good { color: rgba(255,255,255,0.92); background: rgba(255,255,255,0.13); }
     .bad { color: rgba(255,255,255,0.78); border-color: rgba(255,255,255,0.66); }
-    .semantic { color: rgba(232,144,158,0.68); background: rgba(232,144,158,0.08); }
+    .semantic { color: rgba(255,171,159,0.68); background: rgba(255,171,159,0.08); }
   `
   assert.deepEqual(
     findOffScaleTextOpacities(css).map((violation) => [violation.property, violation.alpha]),
@@ -173,12 +173,12 @@ test('every WXSS neutral text color and text token uses only the five opacity ti
 
 test('literal text-color guardrail checks rose text and borders plus pure-white text only', () => {
   const css = `
-    .rose-text { color: #E8909E; }
-    .rose-border { border: 1px solid #e8909e; }
-    .rose-border-side { border-top-color: #E8909E; }
+    .rose-text { color: #FFAB9F; }
+    .rose-border { border: 1px solid #ffab9f; }
+    .rose-border-side { border-top-color: #FFAB9F; }
     .white-text { color: #fff; }
     .white-token { --text-white: #FFFFFF; }
-    .registered-graphics { background: #E8909E; border-color: #fff; }
+    .registered-graphics { background: #FFAB9F; border-color: #fff; }
     .tokenized { color: var(--aurora-pink); border: 1px solid var(--aurora-pink); }
     .emphasis { color: rgba(255,255,255,0.92); }
   `
@@ -216,8 +216,8 @@ test('DESIGN registers the five text opacity tiers and retires per-element alpha
 
 const SEMANTIC_COLOR_TOKENS = {
   '--color-danger': '#F97373',
-  '--color-memory': '#F0C4C0',
-  '--text-on-accent': '#0A0E27'
+  '--color-memory': '#9DE2CF',
+  '--text-on-accent': '#15141A'
 }
 
 test('semantic color tokens keep danger, memory and accent-label literals in the app token block', () => {
@@ -408,9 +408,9 @@ test('the settings danger zone is set apart from the regular groups by a larger 
 
 test('glass fallback fill has a single token source', () => {
   const tokens = appCustomProperties()
-  assert.equal(tokens['--glass-fallback'], 'rgba(15,19,52,0.88)')
+  assert.equal(tokens['--glass-fallback'], 'rgba(25,23,31,0.88)')
 
-  const fallbackPattern = /rgba\(\s*15\s*,\s*19\s*,\s*52\s*,\s*0\.88\s*\)/
+  const fallbackPattern = /rgba\(\s*25\s*,\s*23\s*,\s*31\s*,\s*0\.88\s*\)/
   const violations = []
   for (const file of listWxssFiles(repoRoot)) {
     const relative = path.relative(repoRoot, file).replaceAll('\\', '/')
@@ -436,7 +436,7 @@ test('premium cards own clipping and an ordered rose-white-lavender prism hairli
   const stops = [...edge.background.matchAll(/transparent|rgba\([^)]*\)/g)].map((match) => match[0])
   assert.deepEqual(stops, [
     'transparent',
-    'rgba(232,144,158,0.42)',
+    'rgba(255,171,159,0.42)',
     'rgba(255,255,255,0.30)',
     'rgba(196,160,210,0.32)',
     'transparent'
@@ -749,15 +749,14 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
 
 const SOLID_ROSE_FILL_ALLOWLIST = new Set(
   [
-    // 状态点/日历标记/卡片 rail：装饰性玫瑰实色小块，非可操作填充
+    // 同步状态点：非可操作填充
     ['app.wxss', '.sync-pill.syncing .sync-dot'],
-    ['pages/shared/nav-bar.wxss', '.sync-pill.syncing .sync-dot'],
-    ['pages/index/index.wxss', '.detail-rail']
+    ['pages/shared/nav-bar.wxss', '.sync-pill.syncing .sync-dot']
   ].map(([file, selector]) => `${file}::${selector}`)
 )
 
 const GRADIENT_FILL = /(?:linear|radial|conic)-gradient\(/i
-const SOLID_ROSE_FILL_LITERAL = /#e8909e\b|rgba?\(\s*232\s*,\s*144\s*,\s*158\s*(?:,\s*1(?:\.0*)?\s*)?\)/i
+const SOLID_ROSE_FILL_LITERAL = /#ffab9f\b|rgba?\(\s*255\s*,\s*171\s*,\s*159\s*(?:,\s*1(?:\.0*)?\s*)?\)/i
 
 // `.nav-btn.nav-btn-hover` 是 `.nav-btn:active` 的微信 hover-class 写法，不是另一条规则。
 function activeSelectorForHoverClass(selector) {
@@ -792,22 +791,22 @@ function scanCtaFillDiscipline(relative, css) {
 
 test('CTA fill guardrail flags unregistered gradient and literal rose fills', () => {
   const offenders = [
-    ['pages/index/index.wxss', '.evil-btn { background: linear-gradient(135deg, #C4A0D2, #0A0E27); }'],
-    ['pages/bind/bind.wxss', '.evil-btn { background: #E8909E; }'],
-    ['pages/bind/bind.wxss', '.evil-btn { background-color: rgb(232,144,158); }'],
-    ['pages/bind/bind.wxss', '.evil-btn { background: rgba(232, 144, 158, 1); }'],
+    ['pages/index/index.wxss', '.evil-btn { background: linear-gradient(135deg, #C4A0D2, #15141A); }'],
+    ['pages/bind/bind.wxss', '.evil-btn { background: #FFAB9F; }'],
+    ['pages/bind/bind.wxss', '.evil-btn { background-color: rgb(255,171,159); }'],
+    ['pages/bind/bind.wxss', '.evil-btn { background: rgba(255, 171, 159, 1); }'],
     // 渐变里裹玫瑰字面量会被两条通道同时拦（渐变 + 实色玫瑰）
-    ['pages/bind/bind.wxss', '.evil-btn { background: linear-gradient(135deg, #E8909E, #C4A0D2); }']
+    ['pages/bind/bind.wxss', '.evil-btn { background: linear-gradient(135deg, #FFAB9F, #C4A0D2); }']
   ]
   assert.equal(offenders.flatMap(([f, css]) => scanCtaFillDiscipline(f, css)).length, 6)
 
   // 已登记装饰例外与合规填充不误伤
   const legit = [
-    ['pages/period/period.wxss', '.cycle-card { background: linear-gradient(135deg, rgba(232,144,158,0.18), rgba(196,160,210,0.12)), var(--glass-fallback); }'],
+    ['pages/period/period.wxss', '.cycle-card { background: linear-gradient(135deg, rgba(255,171,159,0.18), rgba(196,160,210,0.12)), var(--glass-fallback); }'],
     // issue #104：绑定页选中 tab 收敛回 var(--aurora-pink) 玫瑰填充，var() 填充照旧不误伤
     ['pages/bind/bind.wxss', '.tab.active { background: var(--aurora-pink); }'],
-    ['pages/period/edit/edit.wxss', '.flow-chip.active { background: rgba(232,144,158,0.08); }'],
-    ['pages/period/edit/edit.wxss', '.symptom-chip.active { background: linear-gradient(rgba(232,144,158,0.16), rgba(232,144,158,0.16)), var(--glass-fallback); }']
+    ['pages/period/edit/edit.wxss', '.flow-chip.active { background: rgba(255,171,159,0.08); }'],
+    ['pages/period/edit/edit.wxss', '.symptom-chip.active { background: linear-gradient(rgba(255,171,159,0.16), rgba(255,171,159,0.16)), var(--glass-fallback); }']
   ]
   assert.deepEqual(legit.flatMap(([f, css]) => scanCtaFillDiscipline(f, css)), [])
 })
@@ -836,7 +835,7 @@ test('every WXSS fill stays inside the gradient and solid-rose deny-by-default a
 })
 
 test('metadata gold in pages comes from var(--aurora-gold), never a literal', () => {
-  const goldLiteral = /#D4A574/i
+  const goldLiteral = /#F4C57C/i
   const violations = []
   for (const file of listWxssFiles(repoRoot)) {
     const relative = path.relative(repoRoot, file).replaceAll('\\', '/')
@@ -845,7 +844,7 @@ test('metadata gold in pages comes from var(--aurora-gold), never a literal', ()
     lines.forEach((line, index) => {
       const code = line.replace(/\/\*[\s\S]*?\*\//g, '')
       if (goldLiteral.test(code)) {
-        violations.push(`${relative}:${index + 1} hardcodes #D4A574 instead of the gold token`)
+        violations.push(`${relative}:${index + 1} hardcodes #F4C57C instead of the gold token`)
       }
     })
   }
@@ -883,21 +882,22 @@ const INDEX_GOLD_ALLOWLIST = new Set([
   '.calendar-days.calendar-emphasis-predict-b .predict-mark::after',
   '.predict-date',
   '.prediction-hero',
-  '.prediction-hero-rail',
+  '.prediction-summary',
+  '.home-status-countdown',
   '.detail-meaning.predict',
   '.detail-meaning.holiday',
   '.detail-meaning.predict .detail-meaning-title',
   '.detail-meaning.holiday .detail-meaning-title'
 ])
 
-test('day detail record tags use rose and light pink, not gold', () => {
+test('day detail record tags use coral and mint, not gold', () => {
   const rules = parseWxssRules(readSource(path.join(repoRoot, 'pages/index/index.wxss'), 'utf8'))
   const colorOf = (selector) => {
     const rule = rules.find((item) => item.selectors.includes(selector))
     assert.ok(rule, `expected ${selector}`)
     return rule.decls.color || ''
   }
-  assert.match(colorOf('.period-detail .detail-title'), /#E8909E|var\(--aurora-pink\)/)
+  assert.match(colorOf('.period-detail .detail-title'), /#FFAB9F|var\(--aurora-pink\)/)
   assert.equal(colorOf('.memory-detail .detail-title'), 'var(--color-memory)')
   assert.equal(INDEX_GOLD_ALLOWLIST.has('.detail-title'), false)
   assert.match(colorOf('.detail-meaning.predict .detail-meaning-title'), /var\(--aurora-gold\)/)
@@ -909,7 +909,7 @@ test('home page reserves gold for prediction, range, certainty, and calendar met
   const violations = []
   for (const rule of rules) {
     const body = Object.values(rule.decls).join(';')
-    if (!/aurora-gold|212,\s*165,\s*116/.test(body)) continue
+    if (!/aurora-gold|244,\s*197,\s*124/.test(body)) continue
     for (const selector of rule.selectors) {
       if (!INDEX_GOLD_ALLOWLIST.has(selector)) {
         violations.push(`${selector} uses gold outside prediction/range/certainty/metadata`)
@@ -923,11 +923,11 @@ test('home page reserves gold for prediction, range, certainty, and calendar met
 // allow 为闭区间/精确值组合，区间内免逐值登记，区间外或表外颜色拒绝。
 const SHADOW_COLOR_FAMILIES = [
   { name: 'black elevation', rgb: [0, 0, 0], allow: (a) => (a >= 0.12 && a <= 0.15) || (a >= 0.2 && a <= 0.28) || a === 0.34 },
-  { name: 'navy near-field', rgb: [10, 14, 39], allow: (a) => a >= 0.16 && a <= 0.35 },
+  { name: 'navy near-field', rgb: [21, 20, 26], allow: (a) => a >= 0.16 && a <= 0.35 },
   { name: 'fixed action bar elevation', rgb: [5, 8, 22], allow: (a) => a === 0.55 },
-  { name: 'rose glow', rgb: [232, 144, 158], allow: (a) => a >= 0.1 && a <= 0.45 },
-  { name: 'soft pink glow', rgb: [240, 196, 192], allow: (a) => a >= 0.28 && a <= 0.32 },
-  { name: 'gold glow', rgb: [212, 165, 116], allow: (a) => a >= 0.3 && a <= 0.5 },
+  { name: 'rose glow', rgb: [255, 171, 159], allow: (a) => a >= 0.1 && a <= 0.45 },
+  { name: 'mint glow', rgb: [157, 226, 207], allow: (a) => a >= 0.28 && a <= 0.32 },
+  { name: 'gold glow', rgb: [244, 197, 124], allow: (a) => a >= 0.3 && a <= 0.5 },
   { name: 'warning glow', rgb: [249, 115, 115], allow: (a) => a === 0.38 },
   { name: 'inset highlight', rgb: [255, 255, 255], allow: (a) => a >= 0.08 && a <= 0.32 }
   // issue #162：今天的薰衣草描边改成胶囊与色带的 border，不再是阴影，阴影登记里没有薰衣草
@@ -1026,7 +1026,7 @@ test('sheet body copy and date ranges keep word integrity with normal wrapping',
 // 绑定页爱心只留一层字阴影。提醒和详情的彩色 rail 继续承载状态色。
 // issue #166：主按钮和复制键的玫瑰光画在 ::before 柔光层上，按钮本身不带阴影（按压契约见 motion-performance）。
 test('glow stays on primary buttons while credential copy stays haze-free', () => {
-  const roseGlow = '0 8rpx 30rpx rgba(232,144,158,0.28)'
+  const roseGlow = '0 8rpx 30rpx rgba(255,171,159,0.28)'
   assert.equal(declsFor('app.wxss', '.btn-premium::before')['box-shadow'], roseGlow, 'primary glow layer')
   assert.equal(declsFor('app.wxss', '.btn-premium')['box-shadow'], 'inset 0 1px 0 rgba(255,255,255,0.30)')
   for (const relative of ['pages/settings/settings.wxss', 'pages/bind/bind.wxss', 'pages/shared/room-code.wxss']) {
@@ -1036,21 +1036,21 @@ test('glow stays on primary buttons while credential copy stays haze-free', () =
   }
 
   const monthNav = declsFor('pages/index/index.wxss', '.month-nav')['box-shadow'] || ''
-  assert.doesNotMatch(monthNav, /232,\s*144,\s*158/)
+  assert.doesNotMatch(monthNav, /255,\s*171,\s*159/)
   assert.equal(declsFor('pages/shared/nav-bar.wxss', '.sync-dot')['box-shadow'], undefined)
 
   const brandFrame = declsFor('pages/shared/brand-hearts.wxss', '.brand-heart-frame')['box-shadow']
-  assert.equal(brandFrame, '0 0 24rpx rgba(232,144,158,0.14)')
+  assert.equal(brandFrame, '0 0 24rpx rgba(255,171,159,0.14)')
 
   assert.equal(
-    declsFor('pages/index/index.wxss', '.detail-rail')['box-shadow'],
+    declsFor('pages/index/index.wxss', '.detail-marker')['box-shadow'],
     undefined,
-    'day-detail semantic rails stay quiet and inset rather than glowing'
+    'day-detail semantic markers do not glow'
   )
 
   const design = readSource(path.join(repoRoot, 'DESIGN.md'), 'utf8')
   assert.match(design, /不可点元素不再发光/)
-  assert.match(design, /0 0 24rpx rgba\(232,144,158,0\.14\)/)
+  assert.match(design, /0 0 24rpx rgba\(255,171,159,0\.14\)/)
 })
 
 // issue #168：辉光（不是 inset 的有色阴影：box-shadow、text-shadow 或 filter 的 drop-shadow）只在 DESIGN.md
@@ -1079,7 +1079,7 @@ const REGISTERED_GLOWS = [
   'pages/period/period.wxss .memory-heart',
   'pages/period/period.wxss .cycle-card'
 ]
-const ELEVATION_RGB = new Set(['0,0,0', '5,8,22', '10,14,39', '255,255,255'])
+const ELEVATION_RGB = new Set(['0,0,0', '5,8,22', '21,20,26', '255,255,255'])
 
 // 一个阴影值的各层：box-shadow / text-shadow 按顶层逗号分，filter 只取其中的 drop-shadow(...)
 function shadowLayers(prop, value) {
@@ -1121,8 +1121,8 @@ test('glows sit only on the places DESIGN.md registers', () => {
 
   const design = readSource(path.join(repoRoot, 'DESIGN.md'), 'utf8')
   for (const registered of [
-    'text-shadow: 0 0 10px rgba(240,196,192,0.3)',
-    '0 16rpx 64rpx rgba(232,144,158,0.15)',
+    'text-shadow: 0 0 10px rgba(157,226,207,0.3)',
+    '0 16rpx 64rpx rgba(255,171,159,0.15)',
     '`.jump-option::after`',
     '经期编辑页选中的状态、经量和症状芯片'
   ]) {

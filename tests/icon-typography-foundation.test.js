@@ -147,7 +147,7 @@ test('typography tokens, tracked centering, capsule geometry and home rose token
     assert.equal(capsule['line-height'], '1', `${selector} unit line box`)
   }
   assert.equal(decls('pages/index/index.wxss', '.calendar-density-compact .day-tag')['line-height'], '1')
-  assert.doesNotMatch(readRaw('pages/index/index.wxss'), /#E8909E/i, 'home rose fills use var(--aurora-pink), not hex literals')
+  assert.doesNotMatch(readRaw('pages/index/index.wxss'), /#FFAB9F/i, 'home rose fills use var(--aurora-pink), not hex literals')
 })
 
 test('Chinese display copy keeps date and quantity units intact and flowing WXSS uses word boundaries', () => {
@@ -196,7 +196,9 @@ test('Chinese display copy keeps date and quantity units intact and flowing WXSS
     const name = relative(file)
     if (name !== 'app.wxss' && !name.startsWith('pages/')) continue
     for (const rule of parseWxssRules(readRaw(name))) {
-      const noteFallback = rule.selectors.every(selector => /(?:^|[.\s])(?:item-note|memory-note|detail-note)(?:$|[.\s])/.test(selector))
+      const noteFallback = rule.selectors.every(selector =>
+        /(?:^|[.\s])(?:item-note|memory-note|detail-note)(?:$|[.\s])/.test(selector) ||
+        selector === '.memory-detail .detail-main' || selector === '.recap-highlight-memory .recap-highlight')
       if (rule.decls['overflow-wrap'] === 'anywhere' && !noteFallback) {
         violations.push(`${name} ${rule.selectors.join(', ')}: overflow-wrap anywhere`)
       }
