@@ -9,8 +9,8 @@ const tags = wxmlOpeningTags(wxml)
 const tag = name => tags.find(item => item.classes.includes(name))
 
 // Record the actual Page's Canvas 2D commands for Chromium. Only the platform node is simulated.
-async function vinylSurface({ records = jadeCalendar(), width = 390, reducedMotion = false, failure, deferred = false, calendarDensity = 'full' } = {}) {
-  const app = createMiniProgram({ now: records.today + 'T12:00:00', storage: { roomCode: 'ROOM01', calendarDensity }, reducedMotion,
+async function vinylSurface({ records = jadeCalendar(), width = 390, reducedMotion = false, failure, deferred = false, calendarDensity = 'full', selectors } = {}) {
+  const app = createMiniProgram({ now: records.today + 'T12:00:00', storage: { roomCode: 'ROOM01', calendarDensity }, reducedMotion, selectors,
     windowInfo: { windowWidth: width, pixelRatio: 3 } })
   for (const collection of ['periods', 'memories']) {
     const list = app.cloud.when({ name: 'dataOp', data: { action: 'list', collection } })

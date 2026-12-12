@@ -349,7 +349,12 @@ test('monthly recap keeps projected summaries and date badges with distinct sema
   assert.match(recap, /<view class="recap-overview">\s*<text class="text-pair-title recap-summary recap-main">\{\{monthlyRecap\.periodSummary\}\}/)
   assert.match(recap, /class="text-pair-desc recap-summary">\{\{monthlyRecap\.memorySummary\}\}/)
   assert.match(recap, /class="text-pair-desc recap-summary">\{\{monthlyRecap\.predictionSummary\}\}/)
-  assert.match(recap, /<view\s+wx:for="\{\{monthlyRecap\.highlightItems\}\}"\s+wx:key="key"\s+class="recap-highlight-row recap-highlight-\{\{item\.kind\}\}"\s+aria-label="\{\{item\.text\}\}"\s*>\s*<text class="recap-date-badge" aria-hidden="true">\{\{item\.dateBadge\}\}<\/text>\s*<text class="text-pair-desc recap-highlight" aria-hidden="true">\{\{item\.summary\}\}<\/text>/)
+  const row = /<view\s+wx:for="\{\{monthlyRecap\.highlightItems\}\}"[^>]+>[^]*?<\/view>/.exec(recap)?.[0]
+  assert.ok(row)
+  assert.match(row, /wx:key="key"/)
+  assert.match(row, /id="\{\{monthlyRecap\.cursor\.index == index \? monthlyRecap\.cursor\.anchor : ''\}\}"/)
+  assert.match(row, /class="recap-highlight-row recap-highlight-\{\{item\.kind\}\} \{\{monthlyRecap\.cursor\.index == index \? 'vinyl-current' : ''\}\}"/)
+  assert.match(row, /aria-label="\{\{item\.text\}\}"\s*>\s*<text class="recap-date-badge" aria-hidden="true">\{\{item\.dateBadge\}\}<\/text>\s*<text class="text-pair-desc recap-highlight" aria-hidden="true">\{\{item\.summary\}\}<\/text>/)
 
   const wxss = readIndexWxss()
   assert.match(ruleBody(wxss, '.recap-main'), /color:\s*var\(--aurora-pink\)/)
