@@ -5,6 +5,35 @@ const {
   dismissSheetOnSystemBack
 } = require('../../utils/sheetLifecycle')
 
+const { drawMonthlyVinyl } = require('./monthlyVinyl')
+
+function renderVinyl(page) {
+  if (!page.data.monthlyRecap?.vinyl) return
+  const { revision } = page.data.monthlyRecap
+  // 关闭、替换和卸载在同一拍撤下小结。换房还可能早于下一次 onShow。
+  const current = () => page.data.monthlyRecap?.revision === revision &&
+    page.data.infoSheetPhase === 'open' && page.isCurrentRecapRoom()
+  wx.nextTick(() => {
+    if (!current()) return
+    const fallback = () => page.setData({ 'monthlyRecap.vinyl': null })
+    try {
+      wx.createSelectorQuery().in(page).select('.vinyl-canvas').fields({ node: true, size: true }).exec(result => {
+        if (!current()) return
+        const surface = result?.[0]
+        if (!surface?.node || !(surface.width > 0)) return fallback()
+        try {
+          drawMonthlyVinyl(surface, page._pageViewport.pixelRatio || 1, page.data.monthlyRecap.vinyl)
+        } catch (error) {
+          return fallback()
+        }
+        page.setData({ 'monthlyRecap.vinylReady': true })
+      })
+    } catch (error) {
+      fallback()
+    }
+  })
+}
+
 function leaveSheet(page, lifecycle, extra) {
   lifecycle.leave(page, undefined, extra)
 }
@@ -95,6 +124,10 @@ function homepageSheets(page) {
       open(name, extra) {
         if (page.data.pageHidden) return
         find(name).lifecycle.open(page, extra)
+        if (name === 'infoSheet') renderVinyl(page)
+      },
+      refreshVinyl() {
+        renderVinyl(page)
       },
       close(name) {
         close(find(name))

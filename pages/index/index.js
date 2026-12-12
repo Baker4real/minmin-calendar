@@ -507,6 +507,7 @@ const homePage = withPageVisibility({
       update.monthlyRecap = this.panelContent(state.monthlyRecap)
     }
     this.commitCalendar(this.withCalendarGeometry(update))
+    if (update.monthlyRecap) homepageSheets(this).refreshVinyl()
   },
 
   prevMonth() {

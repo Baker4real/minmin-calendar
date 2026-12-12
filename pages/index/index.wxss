@@ -1,6 +1,7 @@
 @import '../shared/confirmation-sheet.wxss';
 @import '../shared/retry-row.wxss';
 @import '../shared/empty-state.wxss';
+@import './monthlyVinyl.wxss';
 
 /* 整页使用原生滚动，横向溢出只在日历内部裁切，避免截断状态行的吸顶范围。 */
 /* 导航标题使用共享顶栏的中性白；月份标题 .month-title 保持玫瑰，因为它打开选月。 */
