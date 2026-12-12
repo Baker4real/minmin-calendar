@@ -270,6 +270,33 @@ test('R2 date panel: period start opens three bounded columns and confirms the d
   assert.equal(page.data.datePickerMounted, false)
 })
 
+test('date wheel carries each date row name through the shared sheet to its listbox', async (t) => {
+  for (const [spec, handler, label] of [
+    [period, 'openStartDatePicker', '开始日期'],
+    [period, 'openEndDatePicker', '结束日期'],
+    [records[1], 'openMemoryDatePicker', '日期']
+  ]) {
+    await t.test(label, async (t) => {
+      const app = setup(t)
+      const { page } = await openEditor(app, spec, { [spec.dateField]: '2024-02-29' })
+      const field = sharedTemplateData(spec, 'sharedDateField', 'tapHandler', handler, page.data)
+      assert.ok(datePickerName(spec, handler, page.data).startsWith(label + '，'))
+      await app.dispatch(page, field.tapHandler)
+      await app.settle()
+      const sheet = sharedTemplateData(spec, 'sharedBottomSheet', 'bodyTemplate', 'datePickerSheetBody', app.rendered(page))
+      const picker = wxmlOpeningTags(readSource(path.join(__dirname, '..', page.route + '.wxml'), 'utf8'))
+        .find(tag => tag.tag === 'picker-view')
+      assert.equal(sheet.sheetName, label)
+      assert.equal(renderWxmlAttribute(picker.attrs['aria-label'], { datePickerName: sheet.datePickerName }), label)
+      await app.dispatch(page, sheet.maskHandler)
+      await app.advance(200)
+      assert.equal(page.data[spec.dateField], '2024-02-29')
+      if (spec === period) assert.equal(page.data.endDate, '')
+      assert.deepEqual(writes(app), [])
+    })
+  }
+})
+
 test('R2 date panel: all three date fields synchronize rounded pixel geometry across viewport widths', async (t) => {
   const viewports = [
     { name: '320px', width: 320, row: 38, height: 190, mask: 76, top: 76 },
@@ -390,7 +417,7 @@ test('R2 date panel: pick settlement follows public value semantics across event
   await t.test('pickend before the final change stays locked until clamp renders', async (t) => {
     const app = setup(t)
     const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 50 })
     await app.settle()
     const expanded = readSource(path.join(__dirname, '../pages/period/edit/edit.wxml'), 'utf8')
     const picker = wxmlOpeningTags(expanded).find(tag => tag.tag === 'picker-view')
@@ -418,7 +445,7 @@ test('R2 date panel: pick settlement follows public value semantics across event
   await t.test('a pick without a final change unlocks without a timer delay', async (t) => {
     const app = setup(t)
     const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 50 })
     await app.settle()
     await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 100 })
     await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 110 })
@@ -435,7 +462,7 @@ test('R2 date panel: pick settlement follows public value semantics across event
   await t.test('stale end work and timestamped end events cannot unlock a newer pick', async (t) => {
     const app = setup(t)
     const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 50 })
     await app.settle()
     await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 100 })
     await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 110 })
@@ -460,14 +487,14 @@ test('R2 date panel: pick settlement follows public value semantics across event
   await t.test('cancel and reopen invalidate pending end work', async (t) => {
     const app = setup(t)
     const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 50 })
     await app.settle()
     await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 100 })
     await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 110 })
     await app.dispatch(page, 'onDatePickerClose')
     assert.equal(page.data.datePickerPicking, false)
 
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 150 })
     await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 200 })
     await app.settle()
     assert.equal(page.data.datePickerPhase, 'open')
@@ -603,6 +630,177 @@ test('R2 date panel: retained picks and the confirm render barrier reject stale 
     assert.equal(page.data.datePickerPhase, 'leaving')
     await app.advance(200)
   })
+})
+
+test('date wheel dismisses the keyboard without losing a multiline note or writing a date', async (t) => {
+  for (const spec of records) {
+    await t.test(spec.kind, async (t) => {
+      const app = setup(t)
+      const { page } = await openEditor(app, spec, { [spec.dateField]: '2024-02-29' })
+      const open = spec === period ? 'openEndDatePicker' : 'openMemoryDatePicker'
+      const note = '第一行\n  第二行未写完'
+      let dismissals = 0
+      app.wx.hideKeyboard = () => { dismissals += 1 }
+      await app.dispatch(page, 'onNoteFocus')
+      await app.dispatch(page, 'onNoteInput', value(note))
+      await app.dispatch(page, open)
+      assert.equal(dismissals, 1)
+      assert.equal(page.data.noteFocused, false)
+      assert.equal(page.data.pageObscured, true)
+      await app.dispatch(page, 'onNoteBlur', value(note))
+      await app.dispatch(page, 'onDatePickerChange', value([0, 0, 0]))
+      await app.dispatch(page, 'onDatePickerClose')
+      await app.advance(200)
+      assert.equal(app.rendered(page).note, note)
+      assert.equal(page.data[spec.dateField], '2024-02-29')
+      if (spec === period) assert.equal(page.data.endDate, '')
+      await app.dispatch(page, open)
+      assert.equal(dismissals, 1, 'reopening without focus does not dismiss another keyboard')
+      await app.dispatch(page, 'onDatePickerMask')
+      await app.advance(200)
+      app.hide()
+      assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, note)
+      assert.deepEqual(writes(app), [])
+    })
+  }
+})
+
+test('date wheel shields save through exit and restores one explicit save after unmount', async (t) => {
+  for (const spec of records) {
+    await t.test(spec.kind, async (t) => {
+      const app = setup(t)
+      const { page } = await openEditor(app, spec)
+      const note = '未提交的正文'
+      const saved = { _id: 'record', ...spec.payload, [spec.dateField]: '2026-09-19', note }
+      cloudRoute(app, spec, 'add').reply({ code: 0, record: saved })
+      await app.dispatch(page, 'onNoteFocus')
+      await app.dispatch(page, 'onNoteInput', value(note))
+      await app.dispatch(page, spec === period ? 'openStartDatePicker' : 'openMemoryDatePicker')
+      await app.dispatch(page, 'save')
+      await app.settle()
+      assert.deepEqual(writes(app), [])
+      await app.dispatch(page, 'onDatePickerChange', value([126, 8, 18]))
+      await app.dispatch(page, 'onDatePickerConfirm')
+      await app.settle()
+      assert.equal(page.data[spec.dateField], '2026-09-19')
+      assert.equal(page.data.datePickerPhase, 'leaving')
+      await app.dispatch(page, 'save')
+      assert.deepEqual(writes(app), [])
+      await app.advance(200)
+      await app.dispatch(page, 'save')
+      assert.deepEqual(writes(app).map(call => call.data), [{ ...spec.payload, [spec.dateField]: '2026-09-19', note }])
+    })
+  }
+})
+
+test('date wheel waits for the last rendered change before applying a pending confirmation', async (t) => {
+  const app = setup(t, { autoCommit: false })
+  const { page } = await openEditor(app, records[1], { date: '2024-01-31' })
+  await app.dispatch(page, 'openMemoryDatePicker')
+  await app.settle()
+  app.commit(page)
+
+  await app.dispatch(page, 'onDatePickerChange', value([124, 1, 30]))
+  assert.equal(page.data.datePickerDraft, '2024-02-29')
+  await app.dispatch(page, 'onDatePickerConfirm')
+  await app.dispatch(page, 'onDatePickerChange', value([125, 1, 28]))
+  app.commit(page)
+  assert.equal(app.rendered(page).datePickerDraft, '2025-02-28')
+  assert.equal(page.data.date, '2024-01-31', 'the first change cannot release a newer render queued after confirm')
+  assert.equal(page.data.datePickerPhase, 'open')
+  app.commit(page)
+  assert.equal(page.data.date, '2025-02-28')
+  assert.equal(page.data.datePickerPhase, 'leaving')
+  assert.deepEqual(writes(app), [])
+})
+
+test('date wheel keeps its active field on body drag and only the header drags it away', async (t) => {
+  const app = setup(t)
+  const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
+  const drag = async handler => {
+    const currentTarget = { dataset: { sheet: 'datePicker' } }
+    const touch = { identifier: 1, pageX: 100, pageY: 100 }
+    const moved = { ...touch, pageY: 260 }
+    app.dispatch(page, handler, { currentTarget, touches: [touch] })
+    await app.advance(50)
+    app.dispatch(page, 'sheetDrag.touchMove', { currentTarget, touches: [moved] })
+    app.dispatch(page, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [moved] })
+  }
+  await app.dispatch(page, 'openEndDatePicker')
+  await app.settle()
+  await app.dispatch(page, 'onDatePickerPickStart')
+  await drag('sheetDrag.bodyStart')
+  assert.equal(page.data.datePickerPhase, 'open')
+  await app.dispatch(page, 'onDatePickerChange', value([0, 0, 1]))
+  await app.dispatch(page, 'openStartDatePicker')
+  assert.equal(page.data.datePickerName, '结束日期')
+  assert.equal(page.data.datePickerPicking, true)
+  assert.equal(page.data.datePickerDraft, '2025-12-31')
+  await drag('sheetDrag.touchStart')
+  assert.equal(page.data.datePickerPhase, 'leaving')
+  await app.dispatch(page, 'onDatePickerPickEnd')
+  await app.advance(200)
+  await app.dispatch(page, 'openEndDatePicker')
+  await app.settle()
+  assert.equal(page.data.datePickerDraft, '2025-12-30')
+  assert.equal(page.data.endDate, '')
+  assert.deepEqual(writes(app), [])
+})
+
+test('date wheel rejects old gestures after system back reopens an empty end date', async (t) => {
+  const app = setup(t)
+  const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
+  await app.dispatch(page, 'openStartDatePicker', { timeStamp: 10 })
+  await app.settle()
+  await app.dispatch(page, 'onDatePickerChange', { timeStamp: 20, ...value([0, 0, 0]) })
+  assert.equal(page.data.datePickerDraft, '1900-01-01')
+  await app.dispatch(page, 'onSheetSystemBack')
+  await app.dispatch(page, 'openEndDatePicker', { timeStamp: 100 })
+  await app.settle()
+  assert.equal(page.data.datePickerDraft, '2025-12-30')
+  assert.equal(page.data.sheetExitGuard, true)
+
+  await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 30 })
+  await app.dispatch(page, 'onDatePickerChange', { timeStamp: 40, ...value([0, 0, 1]) })
+  await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 50 })
+  await app.settle()
+  assert.equal(page.data.datePickerDraft, '2025-12-30')
+  assert.equal(page.data.datePickerPicking, false)
+  await app.dispatch(page, 'onSheetSystemBack')
+  await app.advance(200)
+  assert.equal(page.data.endDate, '')
+  assert.equal(page.data.startDate, '2025-12-30')
+  assert.equal(page.data.datePickerDraft, '')
+  assert.equal(page.data.pageObscured, false)
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(writes(app), [])
+})
+
+test('date wheel ignores a delayed confirm from a closed panel or a moving wheel', async (t) => {
+  const app = setup(t)
+  const { page } = await openEditor(app, period, { startDate: '2025-12-31' })
+  await app.dispatch(page, 'openStartDatePicker', { timeStamp: 10 })
+  await app.settle()
+  await app.dispatch(page, 'onDatePickerClose')
+  await app.dispatch(page, 'openEndDatePicker', { timeStamp: 100 })
+  await app.dispatch(page, 'onDatePickerConfirm', { timeStamp: 20 })
+  await app.settle()
+  assert.equal(page.data.endDate, '')
+  assert.equal(page.data.datePickerPhase, 'open')
+
+  await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 120 })
+  await app.dispatch(page, 'onDatePickerChange', { timeStamp: 130, ...value([1, 0, 0]) })
+  await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 150 })
+  await app.settle()
+  assert.equal(page.data.datePickerDraft, '2026-09-20')
+  await app.dispatch(page, 'onDatePickerConfirm', { timeStamp: 140 })
+  await app.settle()
+  assert.equal(page.data.endDate, '')
+  assert.equal(page.data.datePickerPhase, 'open')
+  await app.dispatch(page, 'onDatePickerConfirm', { timeStamp: 160 })
+  await app.settle()
+  assert.equal(page.data.endDate, '2026-09-20')
+  assert.deepEqual(writes(app), [])
 })
 
 test('R2 date panel: period end and memory date reuse one shared panel with existing lower bounds', async (t) => {
@@ -761,6 +959,8 @@ test('memory journal letter opens the bounded date panel and saves the edited da
   await app.settle()
   assert.equal(page.data.date, '2026-09-19')
   assert.equal(page.data.dateJournalLabel, '9月19⁠日 星期六')
+  await app.advance(200)
+  assert.equal(page.data.datePickerMounted, false)
 
   await app.dispatch(page, 'onNoteInput', { detail: { value: '一起留住的小事' } })
   const saved = { _id: 'journal-saved', date: '2026-09-19', note: '一起留住的小事' }

@@ -1,5 +1,4 @@
 <template name="sharedDateField">
-  <text wx:if="{{!journal}}" class="form-label">{{label}}</text>
   <view class="form-picker form-control{{focused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}{{journal ? ' memory-date-letter' : ''}}" hover-start-time="20" hover-stay-time="70" hover-class="{{journal ? 'memory-date-letter-hover' : 'form-picker-hover'}}" bindtap="{{tapHandler}}" aria-role="button" aria-disabled="{{saving}}" aria-label="{{ariaLabel}}{{error ? '，' + error : ''}}">
     <block wx:if="{{journal}}">
       <text class="memory-heart" aria-hidden="true">♥</text>
@@ -9,7 +8,8 @@
       <text class="memory-date-action">改日期</text>
     </block>
     <block wx:else>
-      <text class="{{value ? '' : 'input-placeholder'}}">{{value ? displayValue : placeholder}}</text>
+      <text class="form-label">{{label}}</text>
+      <text class="date-field-value{{value ? '' : ' input-placeholder'}}">{{value ? displayValue : placeholder}}</text>
       <view class="ui-icon ui-icon-right ui-icon-24 form-picker-arrow" aria-hidden="true"></view>
     </block>
   </view>
