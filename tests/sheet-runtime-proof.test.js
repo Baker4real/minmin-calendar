@@ -44,7 +44,7 @@ function validResult() {
     modulePath: 'utils/__captureProbe.js', sourceFingerprint: 'source-a', projectPath: 'fixture'
   }
   return {
-    viewport: { width: 390, height: 844 },
+    viewport: { width: 390, height: 844, pixelRatio: 3 },
     runtime,
     runtimeAfter: { ...runtime },
     originalScroll: {
@@ -130,6 +130,74 @@ test('original help reaches the last topic at its native limit or fits without s
   }
   fits.originalScroll.after.lastTopicBottom += 0.5
   assert.throws(() => assertSheetRuntimeProof(fits), undefined, 'no overflow cannot excuse a clipped ending')
+})
+
+function quantizedResult() {
+  const result = validResult()
+  result.viewport.height = 762
+  const scroll = result.originalScroll
+  scroll.viewportHeight = 565.072937
+  for (const sample of [scroll.before, scroll.after]) {
+    sample.bodyHeight = 565.072937
+    sample.bodyBottom = 788.3333588
+  }
+  Object.assign(scroll.before, {
+    lastTopicTop: 683.59375, lastTopicBottom: 821.26042175,
+    lastCopyTop: 780, lastCopyBottom: 821.2604
+  })
+  Object.assign(scroll.after, {
+    scrollTop: 32.66666794, lastTopicTop: 650.92712402, lastTopicBottom: 788.59379578,
+    lastCopyTop: 747.33333, lastCopyBottom: 788.59375
+  })
+  return result
+}
+
+test('original help permits subpixel rounding only at the measured physical scroll limit', async () => {
+  const { assertSheetRuntimeProof } = await loadModule()
+  assert.doesNotThrow(() => assertSheetRuntimeProof(quantizedResult()))
+  for (const ratio of [undefined, 0, -1, NaN, Infinity, '3', 4]) {
+    const result = quantizedResult()
+    result.viewport.pixelRatio = ratio
+    assert.throws(() => assertSheetRuntimeProof(result), undefined, 'missing, invalid or incompatible pixel ratio')
+  }
+  for (const [label, mutate] of [
+    ['no movement', s => { s.after.scrollTop = 0 }],
+    ['not the last physical step', s => { s.scrollHeight += 0.5 }],
+    ['fractional physical step', s => { s.after.scrollTop += 0.02 }],
+    ['body start drift', s => { s.after.bodyHeight += 0.002 }],
+    ['body end drift', s => { s.after.bodyBottom += 0.002 }],
+    ['topic start drift', s => { s.before.lastTopicTop += 0.02 }],
+    ['topic end drift', s => { s.after.lastTopicBottom -= 0.02 }],
+    ['paragraph start drift', s => { s.after.lastCopyTop += 0.02 }],
+    ['paragraph end drift', s => { s.after.lastCopyBottom -= 0.02 }],
+    ['missing last paragraph', s => { delete s.before.lastCopyBottom }],
+    ['whole physical pixel clipped', s => {
+      s.after.lastTopicBottom = s.after.bodyBottom + 1 / 3
+      s.before.lastTopicBottom = s.after.lastTopicBottom + s.after.scrollTop
+    }],
+    ['paragraph clipped', s => { s.after.lastCopyBottom += 0.1; s.before.lastCopyBottom += 0.1 }]
+  ]) {
+    const result = quantizedResult()
+    mutate(result.originalScroll)
+    assert.throws(() => assertSheetRuntimeProof(result), undefined, label)
+  }
+})
+
+test('sheet check failures include numeric scroll geometry without runtime identity or help content', async () => {
+  const { assertSheetRuntimeProof } = await loadModule()
+  const result = quantizedResult()
+  result.originalScroll.after.lastCopyBottom += 0.5
+  result.originalScroll.after.text = 'private-copy'
+  result.runtime.projectPath = result.runtimeAfter.projectPath = 'private/path'
+  assert.throws(() => assertSheetRuntimeProof(result), error => {
+    const summary = JSON.parse(error.message.split('\nscroll geometry: ')[1])
+    assert.equal(summary.pixelRatio, 3)
+    assert.equal(summary.original.after.scrollTop, 32.66666794)
+    assert.equal(summary.original.after.lastCopyBottom, 789.09375)
+    assert.equal(summary.original.after.bodyBottom, 788.3333588)
+    assert.doesNotMatch(error.message, /private|proof-a|source-a|nonce/)
+    return true
+  })
 })
 
 test('the appended help topic must render separately and scroll a full 60px even if the original fits', async () => {
