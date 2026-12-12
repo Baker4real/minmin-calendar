@@ -85,12 +85,6 @@ function calendarRenderState(state) {
   return render
 }
 
-const LOCAL_RECORDS_RETRY = {
-  refreshRetryVisible: true,
-  refreshRetryText: '刷新失败，点按重试',
-  refreshRetryLabel: '日历刷新失败，点按重试'
-}
-
 function canShowLocalRecords(state, roomCode, retrying = false) {
   const retryable = state.blockedOutcome ? state.blockedOutcome.kind === 'retryable-failure' : retrying
   return !state.hasLoadedRecords && Boolean(roomCode) && retryable
@@ -405,7 +399,7 @@ const homePage = withPageVisibility({
       hasLoadedHomeData: hasHomeData,
       roomStatus: state.roomStatus,
       partnerInvite: this.updateInvitation(blocked ? '' : state.roomStatus),
-      ...(showLocal ? LOCAL_RECORDS_RETRY : state.retry)
+      ...(showLocal ? roomRecordsSync.refreshRetryFields('all') : state.retry)
     }
     if (blocked) {
       this.applyRoomStatusOutcome(state.blockedOutcome, { ...fields, roomPaired: false })

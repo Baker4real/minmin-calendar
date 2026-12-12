@@ -19,6 +19,15 @@ const SYNC_FAILURE_COPY = {
   }
 }
 
+function refreshRetryFields(scope) {
+  const copy = SYNC_FAILURE_COPY[scope]
+  return copy ? {
+    refreshRetryVisible: true,
+    refreshRetryText: copy.refreshRetryText,
+    refreshRetryLabel: copy.refreshRetryLabel
+  } : { refreshRetryVisible: false }
+}
+
 const UNKNOWN_LISTED_ROOM = { roomCode: '', roomStatus: '' }
 
 // A collection holding nothing yet: the start, and what a Room change resets it to.
@@ -56,7 +65,6 @@ function createRoomRecordsSync() {
 
   function getState() {
     const scope = failedCollections.length === 2 ? 'all' : failedCollections[0]
-    const copy = hasLoadedRecords && SYNC_FAILURE_COPY[scope]
     return {
       collections: Object.fromEntries(COLLECTIONS.map(collection => [collection, {
         records: collections[collection].records,
@@ -72,11 +80,7 @@ function createRoomRecordsSync() {
       failedCollections: [...failedCollections],
       blockedOutcome,
       pill,
-      retry: copy ? {
-        refreshRetryVisible: true,
-        refreshRetryText: copy.refreshRetryText,
-        refreshRetryLabel: copy.refreshRetryLabel
-      } : { refreshRetryVisible: false }
+      retry: refreshRetryFields(hasLoadedRecords ? scope : undefined)
     }
   }
 
@@ -456,5 +460,6 @@ module.exports = {
   getState: shared.getState,
   readCurrentRoom: shared.readCurrentRoom,
   claimPrompt: shared.claimPrompt,
-  consumeNewRecordIds: shared.consumeNewRecordIds
+  consumeNewRecordIds: shared.consumeNewRecordIds,
+  refreshRetryFields
 }
