@@ -68,6 +68,7 @@ function settingsInitialData() {
     ...safeArea.getNavTitlePadding('placeholder'),
     ...cachedRoomFirstFrame(),
     roomLoading: false,
+    roomRevision: 0,
     roomCodeLoaded: false,
     roomStatus: '',
     roomMemberLabel: '',
@@ -108,9 +109,8 @@ Page(withPageVisibility({
   // 房间码解析：同步失败或未绑定都停在这张卡上，由重试/去绑定操作接续（issue #79）
   async resolveRoom(firstFrame) {
     suspendInvitation(this, { ...firstFrame, roomLoading: true, roomCodeLoaded: false })
-    const room = await settingsFlow.readSettingsRoom()
-    syncActiveRoom(this, room)
-    if (roomPresence.rememberRoomStatus(this.data.roomStatus)) {
+    const commit = beginSettingsLookup(this)
+    if (commit(await settingsFlow.readSettingsRoom())) {
       wx.showToast({ title: 'TA 已加入', icon: 'none' })
     }
   },
@@ -179,9 +179,11 @@ Page(withPageVisibility({
     })
   },
 
-  async exportData() {
-    if (this.data.roomLoading) return
-    const roomCode = roomSession.getRoomCode()
+  async exportData(e) {
+    if (this.data.roomLoading || this.data.confirmationMounted || !matchesCachedRoom(this)) return
+    // setData 先改逻辑层，旧画面的排队点击不能替下一间房确认导出。
+    if (Number(e?.currentTarget?.dataset?.revision) !== this.data.roomRevision) return
+    const roomCode = this.data.roomCode
     const request = {}
     this._activeExport = request
     const result = await settingsFlow.exportRecordsAsJson({
@@ -189,7 +191,11 @@ Page(withPageVisibility({
       roomSession,
       isCurrent: () => this._activeExport === request && !this.data.roomLoading,
       confirmBeforeExport: true,
-      confirm: panel => confirmationSheet(this).open(panel)
+      confirm: panel => {
+        // 导出自身修复换房后，点「重试」才会再开确认；此时先让房间卡与新确认一致。
+        if (this.data.roomCode !== roomSession.getRoomCode()) showCachedRoom(this)
+        return confirmationSheet(this).open(panel)
+      }
     })
     if (this._activeExport !== request) return
     this._activeExport = null
@@ -207,8 +213,9 @@ Page(withPageVisibility({
     })
     if (confirmation.kind !== 'confirmed') return confirmation
     suspendInvitation(this, { roomLoading: true, roomCodeLoaded: false, roomCode: '', roomCodeDisplay: '正在重新同步…' })
+    const commit = beginSettingsLookup(this)
     const result = await settingsFlow.clearLocalCache({ roomSession })
-    syncActiveRoom(this, result.room)
+    commit(result.room)
     return result
   },
 
@@ -278,6 +285,18 @@ function suspendInvitation(page, fields) {
   page.setData({ ...fields, roomStatus: '', roomMemberLabel: '' })
 }
 
+function beginSettingsLookup(page) {
+  const acceptPairing = roomRecordsSync.beginRoomLookup()
+  return room => {
+    if (room?.status && !acceptPairing(room.roomCode, room.status)) {
+      showCachedRoom(page)
+      return false
+    }
+    syncActiveRoom(page, room)
+    return roomPresence.rememberRoomStatus(page.data.roomStatus)
+  }
+}
+
 function syncActiveRoom(page, room) {
   // 换房或解绑时先核对共享记录的归属，跳转失败也不会留下旧内容和在途读取。
   roomRecordsSync.readCurrentRoom()
@@ -288,6 +307,7 @@ function syncActiveRoom(page, room) {
   page.setData({
     roomLoading: false,
     roomCodeLoaded: true,
+    roomRevision: page.data.roomRevision + 1,
     roomStatus,
     roomMemberLabel: membershipLabel(roomStatus),
     ...display

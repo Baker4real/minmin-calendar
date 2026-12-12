@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const { createMiniProgram } = require('./helpers/miniProgram')
+const { tapExport } = require('./helpers/settingsExport')
 
 const records = [
   { kind: 'period', collection: 'periods', fields: { id: 'edited', startDate: '2026-06-20', status: 'ongoing' } },
@@ -120,7 +121,14 @@ async function prepare(t, { operation, record }, failure, { missingModal = false
   }
   // Export and delete use the shared sheet before their unchanged native failure prompt.
   if (failedModal) app.respondNext('showModal', new Error('showModal:fail unavailable'))
-  const pending = app.dispatch(page, operation === 'export' ? 'exportData' : operation === 'delete' ? 'delete' : 'save')
+  if (operation === 'export' && failure === 'no-room') {
+    await tapExport(app, page)
+    await app.settle()
+    assert.equal(app.rendered(page).roomCodeDisplay, '未绑定')
+    assert.equal(app.rendered(page).confirmationMounted, false)
+    assert.equal(dataCalls(app).length, 0)
+  }
+  const pending = operation === 'export' ? tapExport(app, page) : app.dispatch(page, operation === 'delete' ? 'delete' : 'save')
   if (missingModal) delete app.wx.showModal
   await app.settle()
   if (operation === 'export' || operation === 'delete') {

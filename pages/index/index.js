@@ -227,10 +227,11 @@ const homePage = withPageVisibility({
   },
 
   onShareAppMessage() {
+    const { roomStatus } = roomRecordsSync.readCurrentRoom()
     const roomCode = roomSession.getRoomCode()
     return buildRoomShareCard({
-      roomCode: this._inviteRoomCode === roomCode ? roomCode : '',
-      roomStatus: this.data.roomStatus
+      roomCode: this._inviteRoomCode === roomCode && !roomPresence.isPartnerWelcomePending() ? roomCode : '',
+      roomStatus
     })
   },
 
@@ -280,7 +281,7 @@ const homePage = withPageVisibility({
   // 渲染回调确认欢迎条已提交到视图层后才记为看过。骨架屏、失败或未绑定画面时保持待显示。
   revealPendingPartnerWelcome() {
     if (this.data.pageHidden || this.data.partnerWelcome || this.data.roomStatus === 'waiting' || !this.data.hasLoadedHomeData || this.data.noRoom) return
-    if (!roomPresence.isPartnerWelcomePending()) return
+    if (roomRecordsSync.getState().awaitingListedStatus || !roomPresence.isPartnerWelcomePending()) return
     this.commitCalendar(
       this.withCalendarGeometry({ partnerWelcome: true, partnerInvite: false }),
       () => {
@@ -650,6 +651,7 @@ const homePage = withPageVisibility({
   },
 
   openPredictionSheet() {
+    if (!this.isCurrentHomeRoom()) return
     homepageSheets(this).open('infoSheet', infoSheetContent('prediction'))
   },
 
@@ -838,7 +840,7 @@ const homePage = withPageVisibility({
   },
 
   openProjectedEntry(entry) {
-    if (!entry) return
+    if (!this.isCurrentHomeRoom() || !entry) return
     wx.navigateTo({ url: entry.url })
   },
   quickPeriod() {
