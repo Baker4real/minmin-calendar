@@ -244,12 +244,12 @@
           <text wx:if="{{item == 1 || item % 5 == 0}}" class="vinyl-number" style="transform:rotate({{-360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">{{item}}</text>
         </view>
       </view>
-      <view class="vinyl-pointer" style="transform:rotate({{360 * (monthlyRecap.cursor.day - 1) / monthlyRecap.vinyl.dayCount}}deg)">
-        <view class="vinyl-arm">
-          <view class="vinyl-shaft"></view>
-          <view class="vinyl-tip"></view>
-        </view>
-      </view>
+      <cover-view class="vinyl-pointer" aria-hidden="true" style="transform:rotate({{360 * (monthlyRecap.cursor.day - 1) / monthlyRecap.vinyl.dayCount}}deg)">
+        <cover-view class="vinyl-arm">
+          <cover-view class="vinyl-shaft"></cover-view>
+          <cover-view class="vinyl-tip"></cover-view>
+        </cover-view>
+      </cover-view>
     </view>
     <view class="recap-overview">
       <text class="text-pair-title recap-summary recap-main">{{monthlyRecap.periodSummary}}</text>
