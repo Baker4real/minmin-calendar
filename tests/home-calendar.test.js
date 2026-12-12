@@ -189,6 +189,59 @@ test('Jade date marker, weekday and accessible count summary follow the last tap
   assert.equal(app.cloud.calls.length, 2)
 })
 
+test('Jade native dial announces the actual date and opens the latest selection without canvas', async t => {
+  const app = jadeApp(t)
+  const home = await launch(app)
+  assert.equal(tagWith('date-dial').tag, 'button')
+  for (const [digits, weekday, length, angle] of [
+    ['22', '周一', 30, 264], ['03', '周三', 30, 36], ['12', '周五', 30, 144],
+    ['20', '周六', 30, 240], ['20', '周一', 31, 232.25806451612902]
+  ]) {
+    if (length === 31) await tap(app, home, 'nextMonth')
+    else if (digits !== '22') await tap(app, home, 'onDayTap', { date: '2026-06-' + digits })
+    const data = app.rendered(home)
+    assert.equal(visible('dial-number', data), true)
+    assert.equal(text('dial-number', data), digits)
+    assert.equal(text('dial-weekday', data), weekday)
+    const label = '2026年' + (length === 30 ? '6' : '7') + '月' + Number(digits) + '日 ' + weekday
+    assert.equal(attr('date-dial', 'aria-label', data), label + '，查看详情')
+    assert.equal(attr('date-dial', 'aria-role', data), 'button')
+    assert.ok(Math.abs(parseFloat(attr('dial-light', 'style', data).split('rotate(')[1]) - angle) < 0.001)
+    assert.equal(data.dayActionsMounted, false)
+  }
+  await tap(app, home, 'prevMonth')
+  for (const date of ['2026-06-03', '2026-06-20', '2026-06-12']) app.dispatch(home, 'onDayTap', event({ date }))
+  await tap(app, home, tagWith('date-dial').attrs.bindtap)
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(item => item.recordId), ['example-3', 'example-4'])
+  await closeSheet(app, home, 'dayActions')
+  assert.equal(text('dial-number', app.rendered(home)), '12')
+  assert.equal(app.cloud.calls.length, 2)
+})
+
+test('Jade reduced motion keeps all native month divisions and an operable leap day', async t => {
+  const app = homeApp(t, { now: '2024-02-29T12:00:00+08:00', reducedMotion: true })
+  const home = await launch(app)
+  for (const [length, weekday] of [[29, '周四'], [28, '周五']]) {
+    if (length === 28) {
+      await tap(app, home, 'openMonthPicker')
+      await tap(app, home, 'shiftJumpYear', { delta: 1 })
+      await tap(app, home, 'selectJumpMonth', { month: 1 })
+      await app.advance(200)
+    }
+    const data = app.rendered(home)
+    const marks = evaluateWxmlExpression(tagWith('dial-tick').attrs['wx:for'].slice(2, -2), data)
+    const shown = marks.filter(item => visible('dial-tick', { ...data, item }))
+    assert.equal(shown.length, length)
+    assert.ok(shown.every(item => classes('dial-tick', { ...data, item }).includes('lit')))
+    assert.equal(text('dial-number', data), String(length))
+    assert.equal(text('dial-weekday', data), weekday)
+    assert.equal(attr('dial-light', 'style', data), 'transform:rotate(360deg)')
+    await tap(app, home, tagWith('date-dial').attrs.bindtap)
+    assert.equal(app.rendered(home).dayActionsMounted, true)
+    await closeSheet(app, home, 'dayActions')
+  }
+})
+
 test('Jade keeps private text out of home and hidden panels until explicitly opened, then unmounts it', async t => {
   const example = jadeCalendar()
   Object.assign(example.periods[1], { note: '核验甲经期', flow: 'heavy', symptoms: ['headache'], createdByMe: true })
@@ -258,6 +311,7 @@ test('cold display submits only skeleton geometry until one whole-month frame re
   assert.equal(app.rendered(home).hasLoadedHomeData, false)
   assert.equal(calendarFrames(home), 0, 'the skeleton must not submit a whole month')
   const skeletonRowHeight = app.rendered(home).calendarRowHeightPx
+  const placeholderSize = attr('skeleton-dial', 'style', app.rendered(home))
 
   pendingPeriods.resolve(listed([], 'paired'))
   pendingMemories.resolve(listed([], 'paired'))
@@ -272,6 +326,7 @@ test('cold display submits only skeleton geometry until one whole-month frame re
   assert.equal(reveal.hasLoadedHomeData, true)
   assert.ok(reveal.days.length > 0)
   assert.equal(reveal.calendarRowHeightPx, skeletonRowHeight, 'the skeleton used the revealed month geometry')
+  assert.equal(attr('date-dial', 'style', app.rendered(home)), placeholderSize)
 })
 
 test('whole-month commits include only fields referenced by the day-cell template', async t => {
@@ -310,7 +365,8 @@ test('first show measures the viewport once and later commits reuse it while she
   assert.equal(calendarFrames(home), 1, 'an existing snapshot also reveals one whole month')
   assert.equal(viewportReads, 1, 'first show measures the calendar viewport once')
   const firstRowHeight = app.rendered(home).calendarRowHeightPx
-  assert.equal(firstRowHeight, 74)
+  assert.equal(app.rendered(home).dialSizePx, 128)
+  assert.equal(firstRowHeight, 70.2) // (812 - 84 - 249 - 128) / 5
 
   app.wx.getWindowInfo = () => {
     viewportReads++

@@ -4,6 +4,7 @@ const path = require('node:path')
 const { readSource } = require('../sourceFiles')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlElementTree } = require('../wxmlTemplate')
 const { buildHomeCalendarState } = require('../../utils/homeCalendarState')
+const { dateDialSurface, dialMarkup } = require('./dateDialSurface.cjs')
 
 function grids() {
   const wxml = readSource(path.resolve(__dirname, '../../pages/index/index.wxml'))
@@ -68,6 +69,29 @@ async function checkCalendarLayout(page, width) {
   const css = ['app.wxss', 'pages/index/index.wxss'].map(file => readSource(path.resolve(__dirname, '../..', file)))
     .join('\n').replace(/^page\s*\{/gm, 'body {').replace(/(\d+(?:\.\d+)?)rpx/g, (_, n) => `${n * width / 750}px`)
   await page.setContent(`<style>body{margin:0}${css}</style><div class="content">${grids()}</div>`)
+  const surface = await dateDialSurface({ width })
+  let dial
+  try {
+    await surface.tap('day-cell', { date: '2026-06-20' })
+    const data = surface.data()
+    assert.equal(data.dialPainted, true)
+    dial = dialMarkup(data)
+  } finally { surface.app.teardown() }
+  await page.locator('.content').evaluate((node, html) => node.insertAdjacentHTML('afterbegin', html), dial)
+  const button = page.locator('.date-dial')
+  const box = await button.boundingBox()
+  assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 0.1 && box.width >= 128 && box.height === box.width)
+  assert.ok(box.x >= width / 4, 'reserve both sides of the dial')
+  const summaryBox = await page.locator('.day-summary').boundingBox()
+  assert.equal(summaryBox.y, box.y + box.height, 'summary follows the dial without overlap')
+  await button.evaluate(node => node.addEventListener('click', event => { node.dataset.hit = event.target.tagName }))
+  const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await click()
+  assert.equal(await button.getAttribute('data-hit'), 'BUTTON')
+  const intercept = await page.addStyleTag({ content: '.dial-canvas { pointer-events:auto }' })
+  await click()
+  assert.equal(await button.getAttribute('data-hit'), 'CANVAS', 'detect a canvas stealing the hit')
+  await intercept.evaluate(node => node.remove())
   const result = await page.evaluate(measureCalendar)
   const summary = page.locator('.day-summary')
   const measured = await summary.evaluate(row => {

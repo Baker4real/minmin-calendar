@@ -42,10 +42,19 @@ const registry = [
   phaseKey: `${entry.name}Phase`
 }))
 
-const decorate = sheetPageDecorator({
+const decoratePage = sheetPageDecorator({
   phaseKeys: registry.map(entry => entry.phaseKey),
   mountedKeys: registry.map(entry => entry.mountedKey)
 })
+
+function decorate(page, patch) {
+  const next = decoratePage(page, patch)
+  if (next.pageObscured !== page.data.pageObscured) {
+    if (next.pageObscured) Object.assign(next, page.releaseDateDial())
+    else wx.nextTick(() => page.syncDateDial())
+  }
+  return next
+}
 
 function homepageSheetData() {
   const data = { pageObscured: false, sheetExitGuard: false, sheetDragClear: {} }
