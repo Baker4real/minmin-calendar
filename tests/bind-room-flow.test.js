@@ -21,15 +21,16 @@ const repoRoot = path.join(__dirname, '..')
 const readPageFile = (relativePath) => readSource(path.join(repoRoot, relativePath), 'utf8')
 const readRawPageFile = (relativePath) => fs.readFileSync(path.join(repoRoot, relativePath), 'utf8')
 
-test('bind and home unbound render the same inline rose-and-lavender glass-heart badge with hidden decorative semantics', () => {
+test('bind and unbound Home share silent interlaced coral and mint hearts inside a tick dial', () => {
   for (const file of ['pages/bind/bind.wxml', 'pages/index/index.wxml']) {
     assert.match(readRawPageFile(file), /<import src="\/pages\/shared\/brand-hearts\.wxml" \/>/)
     const wxml = readPageFile(file)
     const badge = wxmlOpeningTags(wxml).find(tag => tag.classes.includes('brand-glass-hearts'))
     assert.ok(badge, `${file} expands the shared brand badge`)
     assert.equal(badge.attrs['aria-hidden'], 'true')
-    assert.ok(wxmlOpeningTags(wxml).some(tag => tag.classes.includes('brand-heart-rose')))
-    assert.ok(wxmlOpeningTags(wxml).some(tag => tag.classes.includes('brand-heart-lavender')))
+    for (const layer of ['brand-heart-rose', 'brand-heart-mint', 'brand-heart-frame']) {
+      assert.ok(wxmlOpeningTags(wxml).some(tag => tag.classes.includes(layer)))
+    }
     assert.doesNotMatch(wxml, /class="(?:hero-icon|no-room-icon)"[^>]*>♥</)
   }
   assert.match(readRawPageFile('app.wxss'), /@import '\.\/pages\/shared\/brand-hearts\.wxss';/)
@@ -38,14 +39,20 @@ test('bind and home unbound render the same inline rose-and-lavender glass-heart
   const sourceHeart = /const HEART = '([^']+)'/.exec(generator)
   assert.ok(sourceHeart, 'the #265 invitation artwork remains the brand source')
   const css = readPageFile('pages/shared/brand-hearts.wxss')
-  for (const [selector, color] of [['.brand-heart-rose', '#FFAB9F'], ['.brand-heart-lavender', '#C4A0D2']]) {
+  const frame = decodeURIComponent(findRule(css, '.brand-heart-frame')['background-image'])
+  assert.match(frame, /data:image\/svg\+xml,.*<circle/)
+  assert.equal((frame.match(/stroke-dasharray=/g) || []).length, 2, 'major and minor dial ticks')
+  assert.equal(findRule(css, '.brand-glass-hearts')['pointer-events'], 'none')
+  for (const [selector, color] of [['.brand-heart-rose', '#FFAB9F'], ['.brand-heart-mint', '#9DE2CF']]) {
     const rule = findRule(css, selector)
     const asset = /url\("(data:image\/svg\+xml,[^"]+)"\)/.exec(rule['background-image'] || '')
     assert.ok(asset, `${selector} uses an inline vector without an image request`)
     const svg = decodeURIComponent(asset[1])
     assert.ok(svg.includes(sourceHeart[1]), `${selector} reuses the invitation heart geometry`)
-    assert.ok(svg.includes(`stop-color="${color}" stop-opacity=".36"`), `${selector} keeps its translucent glass fill`)
-    assert.ok(svg.includes('<clipPath'), `${selector} clips its glass sheen to the heart`)
+    assert.ok(svg.includes('stroke="' + color + '"'))
+    assert.match(svg, /fill="none"/)
+    assert.ok(new Set([...svg.matchAll(/<path [^>]*d="([^"]+)"/g)].map(match => match[1])).size >= 3, 'distinct silk strands')
+    assert.doesNotMatch(svg, /(?:Gradient|filter|href=|src=|#C4A0D2)/i)
   }
 })
 
@@ -366,6 +373,27 @@ test('join room-code input switches between 2rpx placeholder and 12rpx uppercase
   assert.equal(classes().includes('code-input-filled'), false)
 })
 
+test('join progress announces every digit and the native keyboard reserves the submit row', async t => {
+  const app = bindPlatform(t)
+  const page = app.launch('/pages/bind/bind')
+  await app.settle()
+  await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+  const wxml = readPageFile('pages/bind/bind.wxml')
+  const input = wxmlOpeningTags(wxml).find(tag => tag.classes.includes('code-input'))
+  const counter = wxmlOpeningTags(wxml).find(tag => tag.classes.includes('code-count'))
+  const countText = wxml.match(/<text class="code-count [^<]*?">([^<]+)<\/text>/)[1]
+  assert.equal(renderWxmlAttribute(input.attrs['adjust-position'] || '', page.data), 'true')
+  assert.ok(Number(renderWxmlAttribute(input.attrs['cursor-spacing'], page.data)) >= 44)
+  assert.equal(counter.attrs['aria-role'], 'status')
+  for (let n = 0; n <= 7; n++) {
+    await app.dispatch(page, 'onCodeInput', { detail: { value: 'ABC1234'.slice(0, n) } })
+    assert.equal(renderWxmlAttribute(countText, page.data), n + ' / 6')
+    assert.equal(renderWxmlAttribute(counter.attrs['aria-label'], page.data), '已输入 ' + n + ' 位，共需 6 位')
+    if (n !== 6) await app.dispatch(page, input.attrs.bindconfirm)
+  }
+  assert.equal(app.cloud.calls.filter(call => call.name === 'joinRoom').length, 0)
+})
+
 test('join room-code action is inert at zero and five characters and submits the rose action at six', async (t) => {
   const app = bindPlatform(t)
   const page = app.launch('/pages/bind/bind')
@@ -402,6 +430,41 @@ test('join room-code action is inert at zero and five characters and submits the
   await app.dispatch(page, action.attrs.bindtap)
   const join = app.cloud.calls.find(call => call.name === 'joinRoom')
   assert.equal(join.data.roomCode, 'ABC123')
+})
+
+test('pending room entry submits once and keeps the conflicting code editable for a corrected retry', async t => {
+  for (const [tab, action] of [['join', 'joinRoom'], ['create', 'createRoom']]) {
+    await t.test(tab, async t => {
+      const app = bindPlatform(t)
+      const page = app.launch('/pages/bind/bind')
+      await app.settle()
+      const select = tab => app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab } } })
+      await select(tab)
+      if (tab === 'join') await app.dispatch(page, 'onCodeInput', { detail: { value: 'room01' } })
+      const pending = app.cloud.when(action).defer()
+      const entering = app.dispatch(page, action)
+      await app.dispatch(page, action)
+      await select(tab === 'join' ? 'create' : 'join')
+      const input = wxmlOpeningTags(readPageFile('pages/bind/bind.wxml')).find(tag => tag.tag === 'input')
+      assert.equal(renderWxmlAttribute(input.attrs.disabled, page.data), 'true')
+      assert.equal(page.data.tab, tab)
+      assert.equal(app.cloud.calls.filter(call => call.name === action).length, 1)
+      pending.resolve({ code: -5, msg: '你已加入其他房间，请先解除绑定' })
+      await entering
+      assert.equal(page.data.needUnbind, true)
+      assert.equal(page.data.loading, false)
+      if (tab === 'join') {
+        assert.equal(page.data.joinCode, 'ROOM01')
+        assert.equal(renderWxmlAttribute(input.attrs.disabled, page.data), 'false')
+        await app.dispatch(page, 'onCodeInput', { detail: { value: 'room02' } })
+        assert.equal(page.data.needUnbind, false, 'a new code has not been refused')
+        app.cloud.when('joinRoom').reply({ code: 0, roomCode: 'ROOM02' })
+        await app.dispatch(page, 'joinRoom')
+        assert.deepEqual(app.cloud.calls.filter(call => call.name === action).map(call => call.data.roomCode), ['ROOM01', 'ROOM02'])
+        assert.equal(homeJumps(app).length, 1)
+      }
+    })
+  }
 })
 
 test('join loading keeps its original loading branch without the incomplete-code inert class', async (t) => {
@@ -605,6 +668,19 @@ test('confirming same-screen unbind uses unknown no-code copy and leaves only th
   assert.deepEqual(app.wx.toasts, [], 'the existing same-screen unbind remains silent')
 })
 
+test('create resolving an already paired Room goes straight Home without inventing a waiting invitation', async t => {
+  const app = bindPlatform(t, { failHome: true, createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'paired' } } })
+  const page = app.launch('/pages/bind/bind')
+  await app.settle()
+  await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'create' } } })
+  await app.dispatch(page, 'createRoom')
+  assert.equal(homeJumps(app).length, 1)
+  assert.deepEqual(boundCardActions(page.data), [{ tier: 'primary', label: '进入应用', action: 'goHome' }])
+  assert.equal(app.share(page).path, '/pages/bind/bind')
+  assert.equal(app.platformCalls.vibrateShort, undefined)
+  assert.equal(app.cloud.calls.filter(call => call.name === 'dataOp').length, 0)
+})
+
 test('created room shows the room-ready title and its next-step explanation before the code', async (t) => {
   const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05' } } })
   const page = app.launch('/pages/bind/bind')
@@ -791,6 +867,32 @@ test('bind create and join panels breathe with two-layer grid and keep collapsed
   assert.equal(renderWxmlAttribute(input.attrs.disabled, page.data), 'true')
   assert.deepEqual(renderedEntryClasses(entries[0]), ['tab', 'active'])
   assert.deepEqual(renderedEntryClasses(entries[1]), ['tab'])
+})
+
+test('sharing then revalidating a paired or different Room retires the invitation and stale recovery count', async t => {
+  for (const room of [{ roomCode: 'ROOM05', status: 'paired' }, { roomCode: 'ROOM02', status: 'waiting' }]) {
+    await t.test(room.status, async t => {
+      const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } })
+      const page = app.launch('/pages/bind/bind')
+      await app.settle()
+      const memories = app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).defer()
+      const creating = app.dispatch(page, 'createRoom')
+      await app.settle()
+      assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM05')
+      app.hide()
+      app.cloud.when('getMyRoom').reply({ code: 0, room })
+      app.show()
+      await app.settle()
+      memories.resolve({ code: 0, data: [{ _id: 'old' }] })
+      await creating
+      assert.equal(page.data.roomCode, room.roomCode)
+      assert.equal(page.data.restoredNotice, '')
+      assert.equal(homeJumps(app).length, 0)
+      assert.deepEqual(boundCardActions(page.data), [{ tier: 'primary', label: '进入应用', action: 'goHome' }])
+      await app.dispatch(page, 'goHome')
+      assert.equal(homeJumps(app).length, 1)
+    })
+  }
 })
 
 test('cancelling invite share skips home navigation on that return show only', async (t) => {
@@ -1018,6 +1120,28 @@ test('verification failure stays on the bind page with filtered copy and a worki
   const wxml = readPageFile('pages/bind/bind.wxml')
   assert.match(wxml, /wx:if="\{\{checkFailed\}\}"[^>]*bindtap="retryCheck"/)
   assert.match(wxml, /bindtap="retryCheck"[^>]*aria-role="button"[^>]*aria-label="重试"/)
+})
+
+test('retrying validation twice keeps one check, preserves the corrected invite and enters Home once', async t => {
+  const app = bindPlatform(t)
+  app.cloud.when('getMyRoom').reject(new Error('network down'))
+  const page = app.launch('/pages/bind/bind?roomCode=ROOM05')
+  await app.settle()
+  await app.dispatch(page, 'onCodeInput', { detail: { value: ' fix 123 ' } })
+  const check = app.cloud.when('getMyRoom').defer()
+  app.dispatch(page, 'retryCheck')
+  app.dispatch(page, 'retryCheck')
+  await app.settle()
+  assert.equal(app.cloud.calls.filter(call => call.name === 'getMyRoom').length, 2, 'initial failure and one retry')
+  assert.equal(page.data.joinCode, 'FIX123')
+  const retry = wxmlOpeningTags(readPageFile('pages/bind/bind.wxml')).find(tag => tag.attrs.bindtap === 'retryCheck')
+  assert.equal(renderWxmlAttribute(retry.attrs['aria-disabled'], page.data), 'true')
+  await app.dispatch(page, 'joinRoom')
+  assert.ok(!app.cloud.calls.some(call => call.name === 'joinRoom'))
+  check.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+  await app.settle()
+  assert.equal(homeJumps(app).length, 1)
+  assert.equal(app.currentPage.route, 'pages/index/index')
 })
 
 test('first room check shows the opening hint only after 800ms and clears it when validation completes', async (t) => {
