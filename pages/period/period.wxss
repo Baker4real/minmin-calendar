@@ -466,12 +466,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 心形与第一行文字对齐，多行正文不会把心形推到题注旁。 */
+/* 最长完整日期为八个等宽数字加年月日，单、双位日号共享同一正文起点。 */
 .memory-left {
   flex: 1;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-sm);
+  gap: var(--space-md);
   min-width: 0;
 }
 .memory-info {
@@ -486,40 +486,44 @@
   text-shadow: 0 0 10px rgba(157,226,207,0.3);
 }
 .memory-date {
-  margin-top: var(--space-xs);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: calc(8ch + 3em);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.memory-date:first-child {
-  margin-top: 0;
-  font-size: var(--font-size-body);
-  color: var(--text-primary);
-  line-height: var(--line-height-body);
+.memory-weekday {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
 }
-.memory-author {
+.memory-author,
+.memory-no-note {
+  display: block;
   font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
   color: var(--text-secondary);
 }
+.memory-author {
+  margin-bottom: var(--space-xs);
+}
 .memory-note {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-body);
   color: rgba(255,255,255,0.92);
-  white-space: normal;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .memory-arrow {
+  align-self: flex-start;
+  margin-top: var(--space-xs);
   flex-shrink: 0;
   color: var(--text-secondary);
 }
