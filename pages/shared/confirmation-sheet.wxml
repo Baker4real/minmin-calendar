@@ -245,7 +245,10 @@
         </view>
       </view>
       <view class="vinyl-pointer" style="transform:rotate({{360 * (monthlyRecap.cursor.day - 1) / monthlyRecap.vinyl.dayCount}}deg)">
-        <view class="vinyl-arm"></view>
+        <view class="vinyl-arm">
+          <view class="vinyl-shaft"></view>
+          <view class="vinyl-tip"></view>
+        </view>
       </view>
     </view>
     <view class="recap-overview">
