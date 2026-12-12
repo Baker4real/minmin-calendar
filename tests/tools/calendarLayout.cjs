@@ -5,6 +5,7 @@ const { readSource } = require('../sourceFiles')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlElementTree } = require('../wxmlTemplate')
 const { buildHomeCalendarState } = require('../../utils/homeCalendarState')
 const { dateDialSurface, dialMarkup } = require('./dateDialSurface.cjs')
+const { checkReview } = require('./reviewDialProof.cjs')
 
 function grids() {
   const wxml = readSource(path.resolve(__dirname, '../../pages/index/index.wxml'))
@@ -122,7 +123,7 @@ async function checkCalendarLayout(page, width) {
     await fault.evaluate(element => element.remove())
     assert.deepEqual(await page.evaluate(measureCalendar), result)
   }
-  return { ...result, summary: measured }
+  return { ...result, summary: measured, review: await checkReview(page, width, css) }
 }
 
 module.exports = { checkCalendarLayout }

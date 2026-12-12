@@ -78,6 +78,34 @@ test('Jade keeps native date, weekday and details on canvas failure, missing fra
   }
 })
 
+test('Jade review reverses mid-morph without a stale month, frame stream or extra list read', async t => {
+  const surface = await dateDialSurface()
+  t.after(() => surface.app.teardown())
+  const { app, home, data, frames, commands } = surface
+  await surface.tap('day-cell', { date: '2026-06-01' })
+  await surface.frame(280)
+  const start = home.setDataCalls.length
+  await surface.tap('review-entry', { side: 'previous', date: '2026-05-28' })
+  assert.equal(surface.canvas.width, Math.round(data().dialSizePx * 3))
+  await surface.frame(24)
+  assert.equal(frames.size, 1)
+  const late = [...frames.values()][0]
+  await surface.tap('review-entry', { side: 'next', date: '2026-06-01' })
+  assert.equal(surface.canvas.width, Math.round(data().dialSizePx * 3))
+  const drawn = commands.length
+  late(Date.now())
+  assert.equal(commands.length, drawn)
+  await surface.frame(280)
+  const commits = home.setDataCalls.slice(start)
+  assert.deepEqual(commits.map(p => [p.year, p.month, p.selectedDate, p.dateDial.digits, p.days.find(d => d.date).date]), [
+    [2026, 4, '2026-05-28', '28', '2026-05-01'], [2026, 5, '2026-06-01', '01', '2026-06-01']
+  ])
+  assert.equal(frames.size, 0)
+  assert.equal(data().dayActionsMounted, false)
+  assert.equal(app.cloud.calls.length, 2)
+  assert.doesNotMatch(JSON.stringify([commits, commands]), /合成私密标记|example-|ROOM01/)
+})
+
 test('Jade freezes on sheet cover and background, rejects late frames and resumes on the selected day', async t => {
   const surface = await dateDialSurface()
   t.after(() => surface.app.teardown())

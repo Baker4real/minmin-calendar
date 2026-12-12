@@ -123,6 +123,145 @@ test('Jade day panels preserve every record id, prediction and dated action with
   assert.deepEqual(navigation(app), [])
 })
 
+test('Jade review selects May 28 and returns to June 1 atomically without private content or another read', async t => {
+  const example = jadeCalendar()
+  Object.assign(example.periods[1], { note: '私密经期', flow: 'heavy', symptoms: ['headache'], createdByMe: true })
+  Object.assign(example.memories[1], { note: '私密回忆', createdByMe: false })
+  const app = jadeApp(t, example)
+  app.storage['recordDraft:memories:new'] = JSON.stringify({ date: '2026-05-31', note: '私密草稿' })
+  const home = await launch(app)
+  const initial = app.rendered(home)
+  await tap(app, home, 'onDayTap', { date: '2026-06-01' })
+  for (const [side, date, other, summary] of [
+    ['previous', '2026-05-28', '2026-06-01', '欢乐时光 1 条'],
+    ['next', '2026-06-01', '2026-05-28', '经期 1 条']
+  ]) {
+    const before = app.rendered(home)
+    assert.equal(before.adjacentRecords[side].date, date)
+    const start = home.setDataCalls.length
+    await tap(app, home, 'onReviewTap', { side, date })
+    const frames = home.setDataCalls.slice(start)
+    assert.equal(frames.length, 1)
+    assertCalendarFrames(before, frames)
+    const data = app.rendered(home)
+    assert.deepEqual(marked(app, home, 'selected'), [date])
+    assert.equal(data.dateDial.digits, date.slice(-2))
+    assert.equal(data.selectedDaySummary, summary)
+    assert.equal(data.adjacentRecords[side === 'previous' ? 'next' : 'previous'].date, other)
+    assert.equal(data.dayActionsMounted, false)
+    assert.equal(data.selectedDayDetail, null)
+    assert.deepEqual(data.homeStatus, initial.homeStatus)
+  }
+  assert.doesNotMatch(JSON.stringify(home.setDataCalls), /私密|heavy|headache|createdByMe|TA 记的|我记的|example-/)
+  assert.deepEqual(app.clipboard, [])
+  assert.deepEqual(navigation(app), [])
+  assert.equal(app.cloud.calls.length, 2)
+  await tap(app, home, 'onDayTap', { date: '2026-06-01' })
+  assert.equal(app.rendered(home).selectedDayDetail.periods[0].note, '私密经期')
+})
+
+test('Jade review rejects deleted, invalid, obscured and previous-room targets before following the current neighbour', async t => {
+  const example = jadeCalendar()
+  const app = homeApp(t, { ...example, autoCommit: false, now: '2026-06-22T12:00:00', roomStatus: 'paired' })
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-06-01' })
+  const stale = { side: 'previous', date: '2026-05-28' }
+  const current = { side: 'previous', date: '2026-05-16' }
+  const pending = listRoute(app, 'memories').defer()
+  const refresh = home.onPullDownRefresh()
+  pending.resolve(listed(example.memories.filter(row => row.date !== stale.date), 'paired'))
+  await refresh
+  assert.equal(app.rendered(home).adjacentRecords.previous.date, stale.date, 'the old button is still on screen')
+  await tap(app, home, 'onReviewTap', stale)
+  assert.equal(app.rendered(home).adjacentRecords.previous.date, current.date)
+  for (const dataset of [stale, { ...current, side: 'next' }, { ...current, date: '2026-02-30' }, {}, { side: 'constructor' }]) {
+    await tap(app, home, 'onReviewTap', dataset)
+    assert.equal(app.rendered(home).selectedDate, '2026-06-01')
+  }
+  await tap(app, home, 'openSelectedDay')
+  await tap(app, home, 'onReviewTap', current)
+  assert.equal(app.rendered(home).selectedDate, '2026-06-01')
+  await closeSheet(app, home, 'dayActions')
+  await tap(app, home, 'onReviewTap', current)
+  assert.equal(app.rendered(home).selectedDate, current.date)
+  app.storage.roomCode = 'ROOM02'
+  await tap(app, home, 'onReviewTap', { side: 'next', date: '2026-06-01' })
+  const cleared = app.rendered(home)
+  assert.equal(cleared.hasLoadedHomeData, false)
+  assert.equal(cleared.adjacentRecords.previous, null)
+  assert.equal(cleared.adjacentRecords.next, null)
+  assert.equal(cleared.selectedDayDetail, null)
+  assert.deepEqual(navigation(app), [])
+  assert.equal(app.cloud.calls.length, 4)
+})
+
+test('Jade review keeps native directions, dates, categories and distances without canvas and omits empty ends', async t => {
+  const example = jadeCalendar()
+  example.periods.push(period('same', '2026-06-12'))
+  const app = jadeApp(t, example)
+  const home = await launch(app)
+  const button = tagWith('review-entry')
+  assert.equal(button.tag, 'button')
+  async function visit(side, label) {
+    const data = { ...app.rendered(home), side }
+    assert.equal(data.dialPainted, false)
+    assert.equal(visible('review-entry', data), Boolean(label))
+    if (!label) return
+    assert.equal(attr('review-entry', 'aria-label', data), label)
+    const date = attr('review-entry', 'data-date', data)
+    const start = calendarFrames(home)
+    await tap(app, home, button.attrs.bindtap, { side: attr('review-entry', 'data-side', data), date })
+    assert.equal(app.rendered(home).selectedDate, date)
+    assert.equal(app.rendered(home).selectedDayDetail, null)
+    if (data.selectedDate.slice(0, 7) === date.slice(0, 7)) assert.equal(calendarFrames(home), start)
+  }
+  await visit('previous', '上一条，20⁠日，欢乐时光，相隔2 天')
+  await visit('next', null)
+  await visit('previous', '上一条，12⁠日，经期、欢乐时光，相隔8 天')
+  assert.equal(app.rendered(home).selectedDaySummary, '经期 1 条 · 欢乐时光 2 条')
+  await visit('previous', '上一条，3⁠日，欢乐时光，相隔9 天')
+  await visit('previous', '上一条，1⁠日，经期，相隔2 天')
+  await visit('previous', '上一条，5月28⁠日，欢乐时光，相隔4 天')
+  await visit('next', '下一条，6月1⁠日，经期，相隔4 天')
+  await tap(app, home, 'prevMonth')
+  await tap(app, home, 'onDayTap', { date: '2026-05-04' })
+  await visit('previous', null)
+  assert.equal(app.cloud.calls.length, 2)
+})
+
+test('Jade review draws one thread per day and bounds the 12782-day weave by visible pixels', async t => {
+  const count = (data, side) => {
+    const loop = tagWith('review-thread').attrs
+    const items = evaluateWxmlExpression(loop['wx:for'].slice(2, -2), { ...data, side })
+    return items.filter((item, index) => visible('review-thread', { ...data, side, item, index })).length
+  }
+  const sizes = []
+  for (const width of [320, 375, 390, 430]) {
+    const app = homeApp(t, { now: '2035-12-31T12:00:00',
+      windowInfo: { windowWidth: width, windowHeight: 640 },
+      memories: [memory('first', '2001-01-01'), memory('last', '2035-12-31')], periods: [] })
+    const home = await launch(app)
+    const data = app.rendered(home)
+    assert.equal(data.adjacentRecords.previous.distance, '12782 天')
+    const strands = count(data, 'previous')
+    sizes.push(strands)
+    assert.ok(strands >= 9 && strands <= Math.floor(44 * width / 750 / 2), 'leave a clear pixel between strands')
+    assert.ok(JSON.stringify(data.adjacentRecords).length < 1000)
+    await tap(app, home, 'onReviewTap', { side: 'previous', date: '2001-01-01' })
+    assert.equal(app.rendered(home).selectedDate, '2001-01-01')
+    assert.equal(app.rendered(home).prevMonthDisabled, true)
+    assert.equal(app.rendered(home).adjacentRecords.next.distance, '12782 天')
+    assert.equal(count(app.rendered(home), 'next'), strands)
+    app.teardown()
+  }
+  assert.ok(sizes[0] < sizes.at(-1), 'more pixels can separate more threads')
+  const app = jadeApp(t)
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-06-12' })
+  assert.equal(count(app.rendered(home), 'previous'), 9)
+  assert.equal(count(app.rendered(home), 'next'), 8)
+})
+
 test('Jade starts on today, selects on first tap and opens only on an untimed repeat or explicit details', async t => {
   const app = jadeApp(t)
   const home = await launch(app)
