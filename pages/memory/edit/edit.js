@@ -5,7 +5,10 @@ const { probeReducedMotion } = require('../../../utils/sheetLifecycle')
 const safeArea = require('../../../utils/safeArea')
 const { withPageVisibility } = require('../../../utils/pageVisibility')
 const { getWindowWidth, getWindowHeight } = require('../../../utils/wxWindow')
-const { memoryNoteMinHeightPx } = require('../../../utils/memoryEditorLayout')
+const { memoryNoteCursorSpacingPx, memoryNoteMinHeightPx } = require('../../../utils/memoryEditorLayout')
+
+const windowWidth = getWindowWidth() || 375
+const NOTE_LIMIT = 500
 
 Page(withPageVisibility({
   data: {
@@ -15,8 +18,10 @@ Page(withPageVisibility({
     capsuleRight: safeArea.getCapsuleRightInset(),
     ...safeArea.getNavTitlePadding('back'),
     noteFocused: false,
+    keyboardHeight: 0,
+    noteCursorSpacing: memoryNoteCursorSpacingPx(windowWidth),
     noteMinHeightPx: memoryNoteMinHeightPx({
-      windowWidth: getWindowWidth() || 375,
+      windowWidth,
       windowHeight: getWindowHeight() || 844,
       navBarHeight: safeArea.getNavBarHeight(),
       safeBottom: safeArea.getSafeBottom()
@@ -35,6 +40,7 @@ Page(withPageVisibility({
   },
 
   onHide() {
+    if (this.data.noteFocused) this.onNoteBlur()
     this._editSession.onHide()
   },
 
@@ -80,15 +86,22 @@ Page(withPageVisibility({
   },
 
   onNoteInput(e) {
-    this._editSession.changeField('note', e.detail.value)
+    const note = e.detail.value
+    // Match the counter's UTF-16 limit without splitting a pasted character.
+    const end = note.codePointAt(NOTE_LIMIT - 1) > 0xffff ? NOTE_LIMIT - 1 : NOTE_LIMIT
+    this._editSession.changeField('note', note.slice(0, end))
   },
 
-  onNoteFocus() {
-    this.setData({ noteFocused: true })
+  onNoteFocus(e) {
+    this.setData({ noteFocused: true, keyboardHeight: e.detail.height || 0 })
+  },
+
+  onNoteKeyboardHeightChange(e) {
+    if (this.data.noteFocused) this.setData({ keyboardHeight: e.detail.height })
   },
 
   onNoteBlur() {
-    this.setData({ noteFocused: false })
+    this.setData({ noteFocused: false, keyboardHeight: 0 })
   },
 
   discardDraft() {

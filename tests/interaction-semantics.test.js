@@ -138,6 +138,39 @@ test('date rows keep the label, displayed value and change affordance inside a s
   }
 })
 
+test('memory letter heads its single date button with the silent optical pair', () => {
+  const nodes = elementsOf('pages/memory/edit/edit.wxml')
+  const date = nodes.find(node => node.classes.includes('form-picker'))
+  const header = []
+  walk(date.children, node => header.push(node))
+  const mark = header.find(node => node.classes.includes('nav-pair-mark'))
+  assert.ok(mark, 'the date row contains the small brand mark')
+  assert.equal(mark.attrs['aria-hidden'], 'true')
+  for (const tone of ['mint', 'rose']) {
+    assert.equal(mark.children.filter(node => node.classes.includes('nav-pair-heart-' + tone)).length, 1)
+  }
+  assert.ok(header.indexOf(mark) < header.findIndex(node => node.classes.includes('memory-date-value')))
+})
+
+test('memory letter ends with silent threads after the growing note and its optional count', () => {
+  const nodes = elementsOf('pages/memory/edit/edit.wxml')
+  const input = nodes.find(node => node.tag === 'textarea')
+  const counter = nodes.find(node => node.classes.includes('memory-note-meta'))
+  const threads = nodes.filter(node => node.classes.includes('memory-letter-threads'))
+  assert.equal(threads.length, 1)
+  assert.equal(threads[0].attrs['aria-hidden'], 'true')
+  assert.equal(threads[0].parent, input.parent)
+  assert.ok(nodes.indexOf(input) < nodes.indexOf(counter) && nodes.indexOf(counter) < nodes.indexOf(threads[0]))
+  assert.equal(input.attrs.maxlength, '500')
+  for (const noteCountText of ['', '350 / 500', '500 / 500']) {
+    assert.equal(Boolean(renderWxmlAttribute(counter.attrs['wx:if'], { noteCountText })), Boolean(noteCountText))
+  }
+  const rules = parseWxssRules(readPage('pages/memory/edit/edit.wxss'))
+  const footer = rules.find(rule => rule.selectors.includes('.memory-letter-threads'))
+  assert.equal(footer.decls['pointer-events'], 'none')
+  assert.ok(!['absolute', 'fixed', 'sticky'].includes(footer.decls.position))
+})
+
 test('pickers and text inputs expose accessible names', () => {
   const failures = []
   for (const file of PAGE_WXML) {
