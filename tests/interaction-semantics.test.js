@@ -196,7 +196,9 @@ test('calendar day cells keep composed domain aria labels, a button role, and hi
   const dayCell = elementsOf('pages/index/index.wxml').find((element) => element.classes.includes('day-cell'))
   assert.ok(dayCell, 'expected the calendar day cell in index.wxml')
   assert.equal(dayCell.attrs['aria-role'], 'button')
-  assert.equal(dayCell.attrs['aria-label'], '{{item.ariaLabel}}')
+  const item = { date: '2026-06-03', ariaLabel: '6月3日 周三 经期第 3 天 欢乐时光' }
+  assert.equal(renderWxmlAttribute(dayCell.attrs['aria-label'], { item, selectedDate: '2026-06-22' }), item.ariaLabel)
+  assert.equal(renderWxmlAttribute(dayCell.attrs['aria-label'], { item, selectedDate: item.date }), '已选中，' + item.ariaLabel)
   assert.equal(dayCell.attrs['aria-hidden'], '{{item.isEmpty}}')
   // 记录成功反馈只是格子上的一个类（issue #167）：读屏名、角色、隐藏和点按都不看它
   for (const [name, value] of Object.entries(dayCell.attrs)) {
@@ -539,6 +541,7 @@ const SHEET_TRIGGERS = {
   'pages/index/index.wxml': [
     ['openMonthPicker', 'month-title-trigger'],
     ['onDayTap', 'day-cell'],
+    ['openSelectedDay', 'day-summary'],
     ['openLegendSheet', 'nav-tool'],
     ['openLegendSheet', 'partner-welcome'],
     ['openPredictionSheet', 'home-status'],

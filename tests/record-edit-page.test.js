@@ -102,6 +102,7 @@ test('paired entries show the routed author and delete confirmation sentence; un
         const home = app.launch(homeRoute)
         await app.flush()
         await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-20' }))
+        await app.dispatch(home, 'openSelectedDay')
         await app.settle()
         await app.dispatch(home, 'onDayRecordTap', dataset({ kind: spec.kind, id: 'authored' }))
         await app.settle()
@@ -1219,6 +1220,7 @@ test('period: merged save replaces the form, updates home once and moves drafts 
   await app.dispatch(page, 'goBack')
   await app.settle()
   await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-01' }))
+  await app.dispatch(home, 'openSelectedDay')
   await app.settle()
   assert.equal(home.data.selectedDayDetail.periods.length, 1, 'the optimistic update cannot duplicate the existing record before refresh')
   refresh.resolve({ code: 0, data: [existing] })
@@ -2058,6 +2060,7 @@ for (const spec of records) {
     assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
     assert.equal(app.storage[draftKey(spec)], undefined, 'unload must not resurrect the saved draft')
     await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-19' }))
+    await app.dispatch(home, 'openSelectedDay')
     await app.settle()
     const row = home.data.selectedDayDetail[spec.collection][0]
     await app.dispatch(home, 'onDayRecordTap', dataset({ kind: spec.kind, id: row.recordId }))

@@ -16,7 +16,7 @@ const registry = [
     name: 'infoSheet',
     close(page, lifecycle, extra) {
       lifecycle.leave(page, () => {
-        page.setData({ infoSheetMode: '', infoSheetName: '' })
+        page.setData({ infoSheetMode: '', infoSheetName: '', monthlyRecap: null })
       }, { ...page._predictionEmphasisPatch(), ...extra })
     }
   },
@@ -28,8 +28,6 @@ const registry = [
         page.setData({
           daySheetMode: 'actions',
           dayDetailFade: false,
-          selectedDate: '',
-          selectedDateLabel: '',
           selectedDateSubtitle: '',
           selectedDateIsFuture: false,
           selectedDayDetail: null

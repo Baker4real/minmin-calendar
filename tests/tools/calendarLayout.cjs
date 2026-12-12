@@ -11,13 +11,20 @@ function grids() {
   const walk = node => [node, ...node.children.flatMap(walk)]
   const loops = tree.flatMap(walk).filter(node => node.attrs['wx:for'] === '{{days}}')
   assert.equal(loops.length, 2, 'expected the skeleton and real calendar')
-  const { days } = buildHomeCalendarState({
+  const { days, dayDetailsByDate } = buildHomeCalendarState({
     year: 2026, month: 5, today: '2026-06-22',
     periods: [{ startDate: '2026-06-18', status: 'ongoing' }],
     memories: [{ date: '2026-06-20' }]
   })
-  const attrs = { recordFeedback: {}, calendarEmphasis: '', calendarFlip: '', calendarDensity: 'compact', calendarInfoMerged: false }
-  // Only the two grid subtrees are rendered. The fixed fixture has no adjusted workdays.
+  const attrs = { recordFeedback: {}, calendarEmphasis: '', calendarFlip: '', calendarDensity: 'compact', calendarInfoMerged: false, selectedDate: '2026-06-20' }
+  const selected = dayDetailsByDate[attrs.selectedDate]
+  const start = wxml.indexOf('<view class="day-summary"')
+  const end = wxml.indexOf('<view wx:if="{{partnerInvite}}"', start)
+  assert.ok(start >= 0 && end > start, 'expected the day summary before the optional invitation')
+  const summary = wxml.slice(start, end)
+  const header = renderWxmlAttribute(summary, { selectedDateLabel: selected.title, selectedDaySummary: selected.summary })
+    .replaceAll('<view', '<div').replaceAll('</view>', '</div>').replaceAll('<text', '<span').replaceAll('</text>', '</span>')
+  // The fixed fixture has no adjusted workdays.
   function render(node, item) {
     const data = { ...attrs, item }
     const condition = node.attrs['wx:if'] || node.attrs['wx:elif']
@@ -27,7 +34,7 @@ function grids() {
       node.classes.includes('memory-mark') ? '♥' : node.children.map(child => render(child, item)).join('')
     return `<div class="${classes}">${content ?? ''}</div>`
   }
-  return loops.map(cell => {
+  return header + loops.map(cell => {
     const row = cell.parent
     const grid = renderWxmlAttribute(row.parent.attrs.class, attrs)
     const body = days.map(day => render(cell, day)).join('')
@@ -62,16 +69,36 @@ async function checkCalendarLayout(page, width) {
     .join('\n').replace(/^page\s*\{/gm, 'body {').replace(/(\d+(?:\.\d+)?)rpx/g, (_, n) => `${n * width / 750}px`)
   await page.setContent(`<style>body{margin:0}${css}</style><div class="content">${grids()}</div>`)
   const result = await page.evaluate(measureCalendar)
+  const summary = page.locator('.day-summary')
+  const measured = await summary.evaluate(row => {
+    const link = row.querySelector('.day-summary-link').getBoundingClientRect()
+    const count = row.querySelector('.day-summary-count')
+    const marker = document.querySelector('.calendar-days .selected .day-num')
+    row.addEventListener('click', () => { row.dataset.hit = 'yes' })
+    return {
+      x: link.left + link.width / 2, y: link.top + link.height / 2,
+      height: row.getBoundingClientRect().height,
+      fits: count.scrollWidth <= count.clientWidth && count.getBoundingClientRect().right <= link.left,
+      selected: marker.textContent, fill: getComputedStyle(marker, '::before').backgroundColor
+    }
+  })
+  assert.equal(measured.selected, '20')
+  assert.notEqual(measured.fill, 'rgba(0, 0, 0, 0)', 'selection needs a visible fill')
+  assert.ok(measured.fits && Math.abs(measured.height - 88 * width / 750) < 1, width + 'px: both categories fit the summary slot')
+  await page.mouse.click(measured.x, measured.y)
+  assert.equal(await summary.getAttribute('data-hit'), 'yes', width + 'px: detail link reaches the summary button')
   assert.deepEqual(result, { weeks: 5, dates: 30, bands: 5, tagged: 3, dateDrift: 0, bandDrift: 0, clip: 'content-box' }, `${width}px calendar: ${JSON.stringify(result)}`)
   if (width === 390) {
-    const fault = await page.addStyleTag({ content: '.calendar-density-compact .day-info { height:auto } .skeleton-cell { background: gray }' })
+    const fault = await page.addStyleTag({ content: '.calendar-density-compact .day-info { height:auto } .skeleton-cell { background: gray } .day-cell.selected .day-num::before { background:transparent }' })
+    const fill = await page.locator('.calendar-days .selected .day-num').evaluate(marker => getComputedStyle(marker, '::before').backgroundColor)
+    assert.equal(fill, 'rgba(0, 0, 0, 0)', 'must detect a lost selection mark')
     const broken = await page.evaluate(measureCalendar)
     assert.ok(broken.dateDrift > 0 && broken.bandDrift > 0, 'must detect a missing holiday track')
     assert.equal(broken.clip, 'border-box', 'must detect shorthand resetting the inset')
     await fault.evaluate(element => element.remove())
     assert.deepEqual(await page.evaluate(measureCalendar), result)
   }
-  return result
+  return { ...result, summary: measured }
 }
 
 module.exports = { checkCalendarLayout }

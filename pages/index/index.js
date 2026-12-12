@@ -74,6 +74,7 @@ function calendarRenderState(state) {
     days: state.days.map(day => Object.fromEntries(Object.entries(day).filter(([key]) => DAY_CELL_TEMPLATE_FIELDS.has(key))))
   }
   delete render.dayDetailsByDate
+  delete render.monthlyRecap
   delete render.periodQuickAction
   delete render.memoryQuickAction
   delete render.legendItems
@@ -82,24 +83,12 @@ function calendarRenderState(state) {
 }
 
 function infoSheetContent(mode, extra = {}) {
-  return { ...extra, infoSheetMode: mode, infoSheetName: INFO_SHEET_NAMES[mode] }
-}
-
-function emptyDayDetail() {
-  return {
-    title: '',
-    subtitle: '',
-    isFuture: false,
-    periodAction: null,
-    memoryAction: null,
-    meanings: [],
-    periods: [],
-    memories: [],
-    actions: []
-  }
+  return { monthlyRecap: null, ...extra, infoSheetMode: mode, infoSheetName: INFO_SHEET_NAMES[mode] }
 }
 
 Page(withPageVisibility({
+  // 自动落点不算一次点按；只有明确选过的日期可以再点打开。
+  _explicitDate: '',
   _dayDetailsByDate: INITIAL_HOME_STATE.dayDetailsByDate,
   _periodQuickAction: INITIAL_HOME_STATE.periodQuickAction,
   _memoryQuickAction: INITIAL_HOME_STATE.memoryQuickAction,
@@ -142,10 +131,12 @@ Page(withPageVisibility({
     }),
     infoSheetMode: '',
     infoSheetName: '',
+    monthlyRecap: null,
     daySheetMode: 'actions',
     dayDetailFade: false,
     selectedDate: '',
     selectedDateLabel: '',
+    selectedDaySummary: '',
     selectedDateSubtitle: '',
     selectedDateIsFuture: false,
     selectedDayDetail: null,
@@ -345,11 +336,6 @@ Page(withPageVisibility({
     this.revealPendingPartnerWelcome()
   },
 
-  _dayDetail(date) {
-    const details = this._dayDetailsByDate || {}
-    return details[date] || emptyDayDetail()
-  },
-
   // overrides 决定投影：年月、今天，以及这次的记录变化（recordChange：投影据此给出记录成功反馈，
   // 随渲染数据一起提交，issue #167）。第二个参数是跟日历同一次提交的其他东西：flip / emphasis 是这次带的
   // 一次性记号（见 _calendarMarks），fields 是其他字段（选月面板），不覆盖投影和记号
@@ -374,14 +360,18 @@ Page(withPageVisibility({
     })
     this._calendarToday = today
     this._dayDetailsByDate = state.dayDetailsByDate
+    this._monthlyRecap = state.monthlyRecap
     this._periodQuickAction = state.periodQuickAction
     this._memoryQuickAction = state.memoryQuickAction
     this._hasPrediction = state.days.some(day => day.isPredict)
+    if (flip || !this.data.hasLoadedHomeData || fields.hasLoadedHomeData === false) this._explicitDate = ''
+    const selectedDate = this._explicitDate || (state.dayDetailsByDate[today] ? today : state.days.find(day => day.date).date)
 
     const update = {
       ...fields,
       roomPaired,
       ...calendarRenderState(state),
+      ...this.daySelection(selectedDate),
       ...monthNavState(year, month),
       year,
       month,
@@ -391,8 +381,11 @@ Page(withPageVisibility({
     if (preserveRecordFeedback) {
       update.recordFeedback = { ...state.recordFeedback, ...this.data.recordFeedback }
     }
-    if (this.data.selectedDate && this.data.dayActionsMounted) {
-      Object.assign(update, this.selectedDayState(this.data.selectedDate))
+    if (this.data.dayActionsMounted) {
+      Object.assign(update, this.selectedDayState(selectedDate))
+    }
+    if (this.data.infoSheetMounted && this.data.infoSheetMode === 'recap') {
+      update.monthlyRecap = state.monthlyRecap
     }
     this.setData(this.withCalendarGeometry(update))
   },
@@ -543,7 +536,7 @@ Page(withPageVisibility({
 
   openMonthlyRecap() {
     homepageSheets(this).open('infoSheet', infoSheetContent('recap', {
-      monthlyRecap: this.data.monthlyRecap
+      monthlyRecap: this._monthlyRecap
     }))
   },
 
@@ -572,8 +565,21 @@ Page(withPageVisibility({
 
   onDayTap(e) {
     const date = e.currentTarget.dataset.date
-    if (!date) return
-    const detail = this._dayDetail(date)
+    if (!Object.prototype.hasOwnProperty.call(this._dayDetailsByDate, date) || this.data.pageObscured) return
+    if (date === this._explicitDate) return this.openSelectedDay()
+    this._explicitDate = date
+    this.setData(this.daySelection(date))
+  },
+
+  daySelection(date) {
+    const detail = this._dayDetailsByDate[date]
+    return { selectedDate: date, selectedDateLabel: detail.title, selectedDaySummary: detail.summary }
+  },
+
+  openSelectedDay() {
+    const date = this.data.selectedDate
+    const detail = this._dayDetailsByDate[date]
+    if (!detail || this.data.noRoom || !this.data.hasLoadedHomeData || this.data.dayActionsPhase === 'open') return
     if (detail.periods.length || detail.memories.length) {
       this.showDayDetail(date)
       return
@@ -587,11 +593,8 @@ Page(withPageVisibility({
 
   onDayActionTap(e) {
     const action = e.currentTarget.dataset.action
-    const date = this.data.selectedDate
-    if (!date) return
-
-    const detail = this._dayDetail(date)
-    if (!detail.actions.some(item => item.key === action)) return
+    const detail = this.data.selectedDayDetail
+    if (!detail || !detail.actions.some(item => item.key === action)) return
     const entry = action === 'period' ? detail.periodAction : action === 'memory' ? detail.memoryAction : null
     if (!entry) return
     this.closeDayActions()
@@ -599,7 +602,7 @@ Page(withPageVisibility({
   },
 
   onDayRecordTap(e) {
-    if (this._dayDetail(this.data.selectedDate).isFuture) return
+    if (!this.data.selectedDayDetail || this.data.selectedDayDetail.isFuture) return
     const kind = e.currentTarget.dataset.kind
     const recordId = e.currentTarget.dataset.id
     if (!recordId) return
@@ -641,10 +644,8 @@ Page(withPageVisibility({
   },
 
   selectedDayState(date) {
-    const detail = this._dayDetail(date)
+    const detail = this._dayDetailsByDate[date]
     return {
-      selectedDate: date,
-      selectedDateLabel: detail.title,
       selectedDateSubtitle: detail.subtitle,
       selectedDateIsFuture: detail.isFuture,
       selectedDayDetail: detail
