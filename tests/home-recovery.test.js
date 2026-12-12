@@ -1,0 +1,234 @@
+const assert = require('node:assert/strict')
+const test = require('node:test')
+const { createMiniProgram } = require('./helpers/miniProgram')
+const { listed, listCalls } = require('./helpers/recordPages')
+const jadeCalendar = require('./fixtures/jade-calendar.cjs')
+const { readSource } = require('./sourceFiles')
+const { dateDialSurface } = require('./tools/dateDialSurface.cjs')
+const { renderWxmlAttribute, wxmlOpeningTags } = require('./wxmlTemplate')
+
+const ROOM_A = 'ROOM01'
+const ROOM_B = 'ROOM02'
+const HOME = '/pages/index/index'
+const list = (app, roomCode, collection) => app.cloud.when({ name: 'dataOp', data: { action: 'list', roomCode, collection } })
+
+const wxml = readSource('pages/index/index.wxml')
+const retryTag = wxmlOpeningTags(wxml).find(tag => tag.attrs.bindtap === 'retryRefresh')
+const retryText = wxml.match(/<text class="refresh-retry-text">([^<]+)<\/text>/)[1]
+const explanation = '同步后可回顾'
+
+test('an unsynced collection explains paused review; retry restores both neighbours without moving the chosen day', async () => {
+  const choices = []
+  const date = '2026-06-03'
+  for (const [failed, category] of [['periods', '经期'], ['memories', '欢乐时光']]) {
+    const records = jadeCalendar()
+    const app = createMiniProgram({ storage: { roomCode: ROOM_A }, now: '2026-06-22T12:00:00' })
+    try {
+      const known = failed === 'periods' ? 'memories' : 'periods'
+      list(app, ROOM_A, known).reply(listed(records[known], 'paired'))
+      const retry = list(app, ROOM_A, failed).reject(new Error('synthetic offline'))
+      const home = app.launch(HOME)
+      await app.settle()
+      await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date } } })
+      await app.settle()
+      const paused = app.rendered(home)
+      assert.equal(paused.selectedDate, date)
+      assert.match(paused.selectedDaySummary, new RegExp(category + '未同步'))
+      assert.deepEqual(paused.adjacentRecords, { previous: null, next: null })
+      assert.equal(paused.refreshRetryVisible, true)
+      const label = renderWxmlAttribute(retryTag.attrs['aria-label'], paused)
+      const text = renderWxmlAttribute(retryText, paused)
+      assert.ok(label.includes(category) && text.includes(category))
+      choices.push([category, text, label])
+
+      const response = retry.defer()
+      const retrying = app.dispatch(home, 'retryRefresh')
+      await app.settle()
+      assert.equal(app.rendered(home).selectedDate, date, 'the selected day stays put while retry is in flight')
+      response.resolve(listed(records[failed], 'paired'))
+      await retrying
+      await app.settle()
+      const recovered = app.rendered(home)
+      assert.equal(recovered.selectedDate, date)
+      assert.equal(recovered.dateDial.digits, '03')
+      assert.deepEqual([recovered.adjacentRecords.previous.date, recovered.adjacentRecords.next.date], ['2026-06-01', '2026-06-12'])
+      assert.equal(recovered.refreshRetryVisible, false)
+      if (failed === 'memories') {
+        const reads = listCalls(app).length
+        await app.dispatch(home, 'nextMonth')
+        await app.settle()
+        const emptyMonth = app.rendered(home)
+        assert.equal(emptyMonth.selectedDate, '2026-07-03')
+        assert.equal(emptyMonth.days.some(day => day.isPeriod || day.isMemory), false)
+        assert.equal(emptyMonth.hasRecords, true, 'an empty month is not a first-record room')
+        const previous = emptyMonth.adjacentRecords.previous.date
+        await app.dispatch(home, 'onReviewTap', { currentTarget: { dataset: { side: 'previous', date: previous } } })
+        await app.settle()
+        assert.equal(app.rendered(home).selectedDate, '2026-06-20')
+        assert.equal(listCalls(app).length, reads)
+      }
+    } finally {
+      app.teardown()
+    }
+  }
+  assert.deepEqual(choices.filter(([, text, label]) => !text.includes(explanation) || !label.includes(explanation)), [],
+    'both cases need a visible and spoken reason for paused review')
+})
+
+test('returning to a different Room never shows the old sync status, dial or open detail', async t => {
+  const surface = await dateDialSurface()
+  const { app, home, data, frames, commands } = surface
+  t.after(() => app.teardown())
+  const oldPeriods = list(app, ROOM_A, 'periods').defer()
+  const oldMemories = list(app, ROOM_A, 'memories').defer()
+  const oldRefresh = home.onPullDownRefresh()
+  await app.settle()
+  assert.equal(data().syncStatusMounted && data().syncStatusText, '正在刷新')
+
+  await surface.tap('day-cell', { date: '2026-06-03' })
+  await surface.frame(32)
+  const [lateFrame] = frames.values()
+  assert.ok(lateFrame && data().dialPainted, 'Room A actually painted the historical dial')
+  await surface.tap('date-dial')
+  assert.equal(data().selectedDayDetail.memories[0].note, '合成私密标记')
+
+  const newPeriods = list(app, ROOM_B, 'periods').defer()
+  const newMemories = list(app, ROOM_B, 'memories').defer()
+  app.hide()
+  await app.settle()
+  const hidden = data()
+  // The same live tab returns after another Room was stored while it was hidden.
+  app.wx.setStorageSync('roomCode', ROOM_B)
+  const firstNewPatch = home.setDataCalls.length
+  commands.length = 0
+  app.show()
+  await app.settle()
+  assert.deepEqual(listCalls(app).slice(-2).map(call => call.data.roomCode), [ROOM_B, ROOM_B])
+
+  const pending = data()
+  assert.equal(pending.loading, true)
+  assert.equal(pending.hasLoadedHomeData, false)
+  assert.equal(pending.selectedDate, '2026-06-22')
+  assert.equal(pending.dialPainted, false)
+  assert.equal(pending.dayActionsMounted, false)
+  assert.equal(pending.selectedDayDetail, null)
+  const shownSyncStatus = view => view.syncStatusMounted ? view.syncStatusText : null
+  const oldStatus = [shownSyncStatus(pending)]
+  const visibleBeforeLoad = []
+  for (const patch of home.setDataCalls.slice(firstNewPatch)) {
+    Object.assign(hidden, patch)
+    if (!hidden.pageHidden) visibleBeforeLoad.push([hidden.loading, hidden.hasLoadedHomeData, hidden.selectedDate, shownSyncStatus(hidden)])
+  }
+  assert.ok(visibleBeforeLoad.length > 0)
+  for (const frame of visibleBeforeLoad) assert.deepEqual(frame, [true, false, '2026-06-22', null])
+
+  lateFrame(Date.now())
+  oldPeriods.resolve(listed([], 'paired'))
+  oldMemories.resolve(listed([{ _id: 'late-a', date: '2026-06-22', note: '合成旧房迟到正文' }], 'paired'))
+  await oldRefresh
+  await app.settle()
+  assert.equal(data().hasLoadedHomeData, false, 'a late Room A refresh must not end the Room B skeleton')
+  assert.equal(commands.length, 0, 'neither late Room A frames nor late list responses can repaint the dial')
+  oldStatus.push(shownSyncStatus(data()))
+
+  newPeriods.reject(new Error('synthetic offline'))
+  newMemories.resolve(listed([{ _id: 'new-b', date: '2026-06-22', note: '合成新房正文' }], 'waiting'))
+  await app.settle()
+  assert.equal(data().selectedDate, '2026-06-22')
+  assert.equal(data().dateDial.digits, '22')
+  assert.equal(data().roomPaired, false)
+  assert.match(data().selectedDaySummary, /经期未同步/)
+  assert.ok(data().dialPainted && commands.length > 0, 'Room B can paint its own dial')
+  await surface.tap('date-dial')
+  assert.deepEqual(data().selectedDayDetail.memories.map(row => row.note), ['合成新房正文'])
+  assert.doesNotMatch(JSON.stringify(home.setDataCalls.slice(firstNewPatch)), /合成私密标记|合成旧房迟到正文/)
+  assert.deepEqual(oldStatus, [null, null], 'no previous-room sync pill while the new Room is still loading')
+})
+
+test('two failed first reads keep confirmed local records with inline retry, but never survive loss of access', async t => {
+  const app = createMiniProgram({ storage: { roomCode: ROOM_A }, now: '2026-06-22T12:00:00' })
+  t.after(() => app.teardown())
+  const offline = new Error('synthetic offline')
+  const periods = list(app, ROOM_A, 'periods').reject(offline)
+  const memories = list(app, ROOM_A, 'memories').reject(offline)
+  const home = app.launch(HOME)
+  const data = () => app.rendered(home)
+  await app.settle()
+  assert.equal(data().noRoom, true, 'without a record, show full-page retry')
+  assert.equal(data().roomStatusAction, 'retry')
+  assert.equal(data().refreshRetryVisible, false)
+
+  const recordsTab = '/pages/period/period'
+  app.wx.switchTab({ url: recordsTab })
+  await app.settle()
+  const records = app.currentPage
+  const recordNotes = () => app.rendered(records).memoryGroups.flatMap(group => group.records.map(record => record.note))
+  await app.dispatch(records, 'selectSegment', { currentTarget: { dataset: { segment: 'memory' } } })
+  await app.dispatch(records, 'addMemory')
+  const saved = { _id: 'saved-a', date: '2026-06-22', note: '合成仅本机已确认记录' }
+  app.cloud.when({ name: 'dataOp', data: { action: 'add', roomCode: ROOM_A, collection: 'memories' } })
+    .reply({ code: 0, id: saved._id, record: saved })
+  const editor = app.currentPage
+  await app.dispatch(editor, 'onNoteInput', { detail: { value: saved.note } })
+  await app.dispatch(editor, 'save')
+  await app.advance(1000)
+  assert.deepEqual(recordNotes(), [saved.note], 'the write was confirmed and is readable before access loss')
+  app.wx.switchTab({ url: HOME })
+  await app.settle()
+  assert.equal(app.currentPage, home)
+
+  function showsSaved() { return data().days.some(day => day.date === saved.date && day.isMemory) }
+  const local = [data().noRoom, data().refreshRetryVisible, showsSaved(), data().selectedDaySummary]
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  const notes = data().selectedDayDetail?.memories.map(row => row.note)
+  await app.dispatch(home, 'closeDayActions')
+  await app.advance(200)
+
+  const denied = { code: -1, errorCode: 'ROOM_ACCESS_DENIED' }
+  periods.reply(denied)
+  memories.reply(denied)
+  // The server re-check still points to A; its records must stay hidden until a fresh list succeeds.
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: ROOM_A, status: 'waiting' } })
+  app.hide()
+  app.show()
+  await app.settle()
+  assert.equal(data().noRoom, true, 'a repair result is not an ordinary network failure')
+  assert.equal(showsSaved(), false)
+  assert.equal(data().selectedDayDetail, null)
+
+  periods.reject(offline)
+  memories.reject(offline)
+  await app.dispatch(home, 'handleRoomStatusAction')
+  await app.settle()
+  assert.equal(data().noRoom, true, 'offline retry after denial must not revive old records')
+  assert.equal(showsSaved(), false)
+  app.wx.switchTab({ url: recordsTab })
+  await app.settle()
+  assert.deepEqual(recordNotes(), [], 'offline retry must not revive the old record on the record tab either')
+
+  periods.reply(listed([{ _id: 'fresh-p', startDate: saved.date, endDate: saved.date, status: 'known-end' }], 'waiting'))
+  await app.dispatch(records, 'loadMemoryData')
+  await app.settle()
+  assert.deepEqual(recordNotes(), [], 'one successful list cannot revive the failed collection on the record tab')
+  app.wx.switchTab({ url: HOME })
+  await app.settle()
+  assert.equal(data().noRoom, false)
+  assert.equal(data().days.find(day => day.date === saved.date).isPeriod, true)
+  assert.equal(showsSaved(), false, 'one successful list cannot revive the failed collection on Home')
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  assert.deepEqual(data().selectedDayDetail.memories, [])
+
+  app.hide()
+  app.wx.setStorageSync('roomCode', ROOM_B)
+  list(app, ROOM_B, 'periods').reject(offline)
+  list(app, ROOM_B, 'memories').reject(offline)
+  app.show()
+  await app.settle()
+  assert.equal(data().noRoom, true, 'the next Room has no confirmed local record')
+  assert.equal(showsSaved(), false)
+
+  assert.deepEqual(local, [false, true, true, '经期未同步 · 欢乐时光未同步'])
+  assert.deepEqual(notes, [saved.note])
+})

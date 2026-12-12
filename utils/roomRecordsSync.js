@@ -206,7 +206,15 @@ function createRoomRecordsSync() {
   // to another Room or to none, and what was held for the previous code goes with that.
   function block(outcome) {
     const cleared = claimRoom(room.getRoomCode())
-    COLLECTIONS.forEach(collection => { collections[collection].synced = false })
+    const accessUnconfirmed = outcome.kind !== 'retryable-failure'
+    if (accessUnconfirmed) {
+      // A repair can still name the same Room. Its prior lists did not authorize this read,
+      // and a later network failure or partial success must not bring them back.
+      COLLECTIONS.forEach(collection => { collections[collection] = emptyCollection() })
+      listedRoom = UNKNOWN_LISTED_ROOM
+    } else {
+      COLLECTIONS.forEach(collection => { collections[collection].synced = false })
+    }
     hasLoadedRecords = false
     loading = false
     refreshing = false
@@ -214,7 +222,7 @@ function createRoomRecordsSync() {
     blockedOutcome = outcome
     pill = null
     newRecordIds = []
-    publish(cleared)
+    publish(cleared || accessUnconfirmed)
   }
 
   function fail(outcome, background) {

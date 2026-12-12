@@ -274,8 +274,8 @@ module.exports = {
     </view>
 
     <!-- 刷新失败重试句：正常文档流放在月份导航与日历之间，不遮月份标题；留驻到重试成功（issue #79） -->
-    <view wx:if="{{refreshRetryVisible}}" class="refresh-retry" bindtap="retryRefresh" aria-role="button" aria-label="{{refreshRetryLabel}}" hover-start-time="20" hover-stay-time="70" hover-class="refresh-retry-hover">
-      <text class="refresh-retry-text">{{refreshRetryText}}</text>
+    <view wx:if="{{refreshRetryVisible}}" class="refresh-retry" bindtap="retryRefresh" aria-role="button" aria-label="{{refreshRetryLabel + (reviewSyncHint ? '，' + reviewSyncHint : '')}}" hover-start-time="20" hover-stay-time="70" hover-class="refresh-retry-hover">
+      <text class="refresh-retry-text">{{refreshRetryText}}{{reviewSyncHint ? ' · ' + reviewSyncHint : ''}}</text>
     </view>
 
     <view
