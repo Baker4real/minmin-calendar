@@ -19,6 +19,15 @@ const SYNC_FAILURE_COPY = {
   }
 }
 
+function refreshRetryFields(scope) {
+  const copy = SYNC_FAILURE_COPY[scope]
+  return copy ? {
+    refreshRetryVisible: true,
+    refreshRetryText: copy.refreshRetryText,
+    refreshRetryLabel: copy.refreshRetryLabel
+  } : { refreshRetryVisible: false }
+}
+
 const UNKNOWN_LISTED_ROOM = { roomCode: '', roomStatus: '' }
 
 // A collection holding nothing yet: the start, and what a Room change resets it to.
@@ -56,7 +65,6 @@ function createRoomRecordsSync() {
 
   function getState() {
     const scope = failedCollections.length === 2 ? 'all' : failedCollections[0]
-    const copy = hasLoadedRecords && SYNC_FAILURE_COPY[scope]
     return {
       collections: Object.fromEntries(COLLECTIONS.map(collection => [collection, {
         records: collections[collection].records,
@@ -72,11 +80,7 @@ function createRoomRecordsSync() {
       failedCollections: [...failedCollections],
       blockedOutcome,
       pill,
-      retry: copy ? {
-        refreshRetryVisible: true,
-        refreshRetryText: copy.refreshRetryText,
-        refreshRetryLabel: copy.refreshRetryLabel
-      } : { refreshRetryVisible: false }
+      retry: refreshRetryFields(hasLoadedRecords ? scope : undefined)
     }
   }
 
@@ -100,6 +104,14 @@ function createRoomRecordsSync() {
   function readCurrentRoom() {
     if (claimRoom(room.getRoomCode())) publish(true)
     return getState()
+  }
+
+  // 新增核对只拿本房间已同步的身份，不触发加载或提前发布换房清空。
+  // null 表示没有可信快照，空 Set 才表示同步过且没有记录。
+  function getSyncedRecordIds(collection) {
+    const current = collections[collection]
+    if (!current.synced || failedCollections.includes(collection) || !roomCode || roomCode !== room.getRoomCode()) return null
+    return new Set(current.records.map(record => String(record._id)))
   }
 
   function hasPending() {
@@ -382,7 +394,7 @@ function createRoomRecordsSync() {
     return consumed
   }
 
-  return { subscribe, load, discard, applyRecordChange, getState, readCurrentRoom, claimPrompt, consumeNewRecordIds }
+  return { subscribe, load, discard, applyRecordChange, getState, readCurrentRoom, getSyncedRecordIds, claimPrompt, consumeNewRecordIds }
 }
 
 function refreshingPill() {
@@ -455,6 +467,8 @@ module.exports = {
   applyRecordChange: shared.applyRecordChange,
   getState: shared.getState,
   readCurrentRoom: shared.readCurrentRoom,
+  getSyncedRecordIds: shared.getSyncedRecordIds,
   claimPrompt: shared.claimPrompt,
-  consumeNewRecordIds: shared.consumeNewRecordIds
+  consumeNewRecordIds: shared.consumeNewRecordIds,
+  refreshRetryFields
 }

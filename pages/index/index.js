@@ -86,12 +86,6 @@ function calendarRenderState(state) {
   return render
 }
 
-const LOCAL_RECORDS_RETRY = {
-  refreshRetryVisible: true,
-  refreshRetryText: '刷新失败，点按重试',
-  refreshRetryLabel: '日历刷新失败，点按重试'
-}
-
 function canShowLocalRecords(state, roomCode, retrying = false) {
   const retryable = state.blockedOutcome ? state.blockedOutcome.kind === 'retryable-failure' : retrying
   return !state.hasLoadedRecords && Boolean(roomCode) && retryable
@@ -406,7 +400,7 @@ const homePage = withPageVisibility({
       hasLoadedHomeData: hasHomeData,
       roomStatus: state.roomStatus,
       partnerInvite: this.updateInvitation(blocked ? '' : state.roomStatus),
-      ...(showLocal ? LOCAL_RECORDS_RETRY : state.retry)
+      ...(showLocal ? roomRecordsSync.refreshRetryFields('all') : state.retry)
     }
     if (blocked) {
       this.applyRoomStatusOutcome(state.blockedOutcome, { ...fields, roomPaired: false })
@@ -660,6 +654,10 @@ const homePage = withPageVisibility({
   },
 
   isCurrentRecapRoom() {
+    return this.isCurrentHomeRoom()
+  },
+
+  isCurrentHomeRoom() {
     if (this.data.pageHidden || !this.data.hasLoadedHomeData || this.data.noRoom) return false
     // 校验当前 Room，但不发列表请求，也不要求两类集合已经同步（可能只有本机已确认记录）。
     const projectedRoom = this._calendarRoomCode
@@ -750,6 +748,7 @@ const homePage = withPageVisibility({
     const date = e.currentTarget.dataset.date
     if (!Object.prototype.hasOwnProperty.call(this._dayDetailsByDate, date) || this.data.pageObscured) return
     if (date === this._explicitDate) return this.openSelectedDay()
+    if (!this.isCurrentHomeRoom()) return
     this._targetDay = util.parseDate(date).getDate()
     this._explicitDate = date
     this.commitCalendar(buildDaySelection(date, this._dayDetailsByDate, this._calendarToday, this._reviewDates))
@@ -771,13 +770,14 @@ const homePage = withPageVisibility({
   },
 
   openSelectedDay() {
+    if (!this.isCurrentHomeRoom()) return
     const date = this.data.selectedDate
-    const detail = this._dayDetailsByDate[date]
-    if (!detail || this.data.noRoom || !this.data.hasLoadedHomeData || this.data.dayActionsVisible) return
+    if (!this._dayDetailsByDate[date] || this.data.dayActionsVisible) return
     homepageSheets(this).open('dayActions', this.selectedDayState(date))
   },
 
   dayDetailForTap(e) {
+    if (!this.isCurrentHomeRoom()) return null
     const { monthPickerMounted, infoSheetMounted, selectedDayDetail, dayActionsPhase } = this.data
     if (monthPickerMounted || infoSheetMounted || !acceptsPanelTap(dayActionsPhase, selectedDayDetail, e)) return null
     return selectedDayDetail.isFuture ? null : selectedDayDetail
