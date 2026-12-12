@@ -19,6 +19,19 @@ test('Jade calendar example keeps the full prediction window and counts notes se
   assert.equal(june.monthlyRecap.memoryCount, 4)
 })
 
+test('Jade projects the target day within 28 to 31 day months without moving today', () => {
+  for (const [year, month, targetDay, expected] of [
+    [2026, 1, 31, '2026-02-28'], [2024, 1, 31, '2024-02-29'],
+    [2026, 3, 31, '2026-04-30'], [2026, 2, 31, '2026-03-31'],
+    [2026, 2, 20, '2026-03-20'], [2026, 2, undefined, '2026-03-22']
+  ]) {
+    const state = buildHomeCalendarState({ year, month, today: '2026-03-22', targetDay })
+    assert.equal(state.selectedDate, expected)
+    assert.equal(state.showBackToToday, expected !== '2026-03-22')
+    assert.equal(state.memoryQuickAction.url, '/pages/memory/edit/edit?date=2026-03-22')
+  }
+})
+
 test('Jade day summaries count covering records, omit zero categories and never count an unsynced collection', () => {
   const example = require('./fixtures/jade-calendar.cjs')()
   const summaries = overrides => buildHomeCalendarState({ ...example, year: 2026, month: 5, ...overrides }).dayDetailsByDate

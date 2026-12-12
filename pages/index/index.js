@@ -4,7 +4,7 @@ const roomRecordsSync = require('../../utils/roomRecordsSync')
 const roomAccessOutcome = require('../../utils/roomAccessOutcome')
 const wxPrompts = require('../../utils/wxPrompts')
 const recordEditRoute = require('../../utils/recordEditRoute')
-const { buildHomeCalendarState } = require('../../utils/homeCalendarState')
+const { buildHomeCalendarState, buildDaySelection } = require('../../utils/homeCalendarState')
 const { computeCalendarRowHeight } = require('../../utils/calendarRowHeight')
 const safeArea = require('../../utils/safeArea')
 const roomPresence = require('../../utils/roomPresence')
@@ -87,6 +87,8 @@ function infoSheetContent(mode, extra = {}) {
 }
 
 Page(withPageVisibility({
+  // null 表示跟随今天；短月只截短实际落点，不改目标日号。
+  _targetDay: null,
   // 自动落点不算一次点按；只有明确选过的日期可以再点打开。
   _explicitDate: '',
   _dayDetailsByDate: INITIAL_HOME_STATE.dayDetailsByDate,
@@ -108,7 +110,7 @@ Page(withPageVisibility({
     month: INITIAL_VIEW_DATE.getMonth(),
     weekDays: ['日','一','二','三','四','五','六'],
     jumpMonth: 0,
-    ...buildJumpYearState(INITIAL_VIEW_DATE.getFullYear()),
+    ...buildJumpYearState(INITIAL_VIEW_DATE.getFullYear(), INITIAL_VIEW_DATE),
     ...monthNavState(INITIAL_VIEW_DATE.getFullYear(), INITIAL_VIEW_DATE.getMonth()),
     ...homepageSheetData(),
     calendarDensity: 'compact',
@@ -174,7 +176,6 @@ Page(withPageVisibility({
     this.syncRoomSharing(this.data.roomStatus)
     // 密度偏好在设置页切换；返回首页（tab onShow）时重读即刻生效，行高按新密度同一次重算。
     // 记录加载在这次调用里同步开始；配对状态随两份列表一起带回，不另查房间（#191）。
-    const today = util.formatDate(new Date())
     const calendarDensity = this.getSavedCalendarDensity()
     // 隔日回来时所有日期内容一起更新；同日静默刷新保留当前投影的反馈与动画。
     // 隐藏期间的新到记录只在这次可见投影里消费一次（#222）。先跑 Room 归属检查，
@@ -182,6 +183,8 @@ Page(withPageVisibility({
     const recordsState = roomRecordsSync.readCurrentRoom()
     const revealSnapshot = !this.data.hasLoadedHomeData && recordsState.hasLoadedRecords
     const newRecordIds = revealSnapshot ? [] : roomRecordsSync.consumeNewRecordIds()
+    // 首帧由投影采样；已有日历才需要在这里判断是否跨日。
+    const today = this.data.hasLoadedHomeData ? util.formatDate(new Date()) : null
     const sameDay = today === this._calendarToday
     if (revealSnapshot) {
       // Launch 已预载好时，首个整月提交同时带上可见状态，不再先提交一帧隐藏日历（#239）。
@@ -319,14 +322,7 @@ Page(withPageVisibility({
     const newRecordIds = this.data.pageHidden ? [] : roomRecordsSync.consumeNewRecordIds()
     // 编辑页交给共享记录的记录变化（#195）：只有读到过记录的日历才播记录成功反馈，首次加载中的不播
     if (shouldProjectCalendarChange) {
-      // onLoad 不再先投整月；首次可见时仍从本次显示的当前年月开始，跨月重开也不沿用注册时的旧月。
-      const firstReveal = !hadLoadedHomeData
-      const now = firstReveal ? new Date() : null
-      this.applyHomeCalendarState({
-        ...(firstReveal ? { year: now.getFullYear(), month: now.getMonth(), today: util.formatDate(now) } : {}),
-        recordChange,
-        newRecordIds
-      }, { fields })
+      this.applyHomeCalendarState({ recordChange, newRecordIds }, { fields })
     } else {
       // 首次加载中的本地变化只更新骨架状态；可见快照到达后再一次投影整月（#239）。
       this.setData(this.withCalendarGeometry(fields))
@@ -342,13 +338,24 @@ Page(withPageVisibility({
   applyHomeCalendarState(overrides = {}, { flip, emphasis, fields = {}, preserveRecordFeedback = false } = {}) {
     const hasOwn = (key) => Object.prototype.hasOwnProperty.call(overrides, key)
     const { collections, roomPaired } = roomRecordsSync.getState()
-    const year = hasOwn('year') ? overrides.year : this.data.year
-    const month = hasOwn('month') ? overrides.month : this.data.month
     const today = hasOwn('today') ? overrides.today : util.formatDate(new Date())
+    const dateChanged = this._calendarToday !== today
+    const reset = !this.data.hasLoadedHomeData || fields.hasLoadedHomeData === false || overrides.followToday
+    if (reset) this._targetDay = null
+    else if (hasOwn('month') && this._targetDay === null) this._targetDay = util.parseDate(this.data.selectedDate).getDate()
+    if (reset || hasOwn('month')) this._explicitDate = ''
+
+    let { year = this.data.year, month = this.data.month } = overrides
+    if (this._targetDay === null) {
+      const current = util.parseDate(today)
+      year = current.getFullYear()
+      month = current.getMonth()
+    }
 
     const state = buildHomeCalendarState({
       year,
       month,
+      targetDay: this._targetDay,
       periods: collections.periods.records,
       memories: collections.memories.records,
       today,
@@ -364,14 +371,11 @@ Page(withPageVisibility({
     this._periodQuickAction = state.periodQuickAction
     this._memoryQuickAction = state.memoryQuickAction
     this._hasPrediction = state.days.some(day => day.isPredict)
-    if (flip || !this.data.hasLoadedHomeData || fields.hasLoadedHomeData === false) this._explicitDate = ''
-    const selectedDate = this._explicitDate || (state.dayDetailsByDate[today] ? today : state.days.find(day => day.date).date)
 
     const update = {
       ...fields,
       roomPaired,
       ...calendarRenderState(state),
-      ...this.daySelection(selectedDate),
       ...monthNavState(year, month),
       year,
       month,
@@ -381,8 +385,11 @@ Page(withPageVisibility({
     if (preserveRecordFeedback) {
       update.recordFeedback = { ...state.recordFeedback, ...this.data.recordFeedback }
     }
+    if (dateChanged && this.data.monthPickerMounted && !overrides.followToday) {
+      Object.assign(update, buildJumpYearState(this.data.jumpYear, util.parseDate(today)))
+    }
     if (this.data.dayActionsMounted) {
-      Object.assign(update, this.selectedDayState(selectedDate))
+      Object.assign(update, this.selectedDayState(state.selectedDate))
     }
     if (this.data.infoSheetMounted && this.data.infoSheetMode === 'recap') {
       update.monthlyRecap = state.monthlyRecap
@@ -477,6 +484,7 @@ Page(withPageVisibility({
 
   // 选月与回到今天：月标题和那个月的格子同一次提交（issue #165），不在渲染回调里补排格子
   selectJumpMonth(e) {
+    if (!this.data.monthPickerVisible) return
     const month = Number(e.currentTarget.dataset.month)
     if (!Number.isInteger(month) || month < 0 || month > 11) return
     this.applyHomeCalendarState({ year: this.data.jumpYear, month }, {
@@ -491,10 +499,10 @@ Page(withPageVisibility({
     const today = new Date()
     const year = today.getFullYear()
     const month = today.getMonth()
-    this.applyHomeCalendarState({ year, month, today: util.formatDate(today) }, {
+    this.applyHomeCalendarState({ today: util.formatDate(today), followToday: true }, {
       flip: 'none',
       emphasis: 'today',
-      fields: { jumpMonth: month, ...buildJumpYearState(year) }
+      fields: { jumpMonth: month, ...buildJumpYearState(year, today) }
     })
     homepageSheets(this).close('monthPicker')
   },
@@ -567,13 +575,9 @@ Page(withPageVisibility({
     const date = e.currentTarget.dataset.date
     if (!Object.prototype.hasOwnProperty.call(this._dayDetailsByDate, date) || this.data.pageObscured) return
     if (date === this._explicitDate) return this.openSelectedDay()
+    this._targetDay = util.parseDate(date).getDate()
     this._explicitDate = date
-    this.setData(this.daySelection(date))
-  },
-
-  daySelection(date) {
-    const detail = this._dayDetailsByDate[date]
-    return { selectedDate: date, selectedDateLabel: detail.title, selectedDaySummary: detail.summary }
+    this.setData(buildDaySelection(date, this._dayDetailsByDate, this._calendarToday))
   },
 
   openSelectedDay() {
@@ -712,9 +716,8 @@ function nextCalendarToken(current, kind) {
   return `${kind}-${typeof current === 'string' && current.endsWith('-a') ? 'b' : 'a'}`
 }
 
-function buildJumpYearState(year) {
+function buildJumpYearState(year, today = new Date()) {
   const jumpYear = Math.min(JUMP_YEAR_MAX, Math.max(JUMP_YEAR_MIN, year))
-  const today = new Date()
   return {
     jumpYear,
     jumpYearAtMin: jumpYear <= JUMP_YEAR_MIN,
