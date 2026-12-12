@@ -676,6 +676,32 @@ test('empty rooms show the first-record guide and records supply status, recap a
   assert.equal(visible('back-today-inline', app.rendered(home)), false)
 })
 
+test('Jade returns from another day this month, resets the target and keeps quick entries on today', async t => {
+  const app = jadeApp(t)
+  const home = await launch(app)
+  const initialStatus = app.rendered(home).homeStatus
+  await tap(app, home, 'onDayTap', { date: '2026-06-03' })
+  const browsing = app.rendered(home)
+  assert.equal(visible('back-today-inline', browsing), true)
+  assert.deepEqual(browsing.homeStatus, initialStatus)
+  await tap(app, home, 'quickMemory')
+  assert.equal(navigation(app).at(-1), '/pages/memory/edit/edit?date=2026-06-22')
+  await back(app)
+  await tap(app, home, 'quickPeriod')
+  assert.equal(app.rendered(app.currentPage).startDate, '2026-06-22')
+  await back(app)
+  assert.equal(app.rendered(home).selectedDate, '2026-06-03')
+  await tap(app, home, attr('back-today-inline', 'bindtap', browsing))
+  assert.equal(app.rendered(home).selectedDate, '2026-06-22')
+  assert.equal(visible('back-today-inline', app.rendered(home)), false)
+  await tap(app, home, 'nextMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-07-22')
+  await tap(app, home, 'prevMonth')
+  await tap(app, home, 'onDayTap', { date: '2026-06-21' })
+  await tap(app, home, 'onDayTap', { date: '2026-06-22' })
+  assert.equal(visible('back-today-inline', app.rendered(home)), false)
+})
+
 test('inline back-to-today preserves sticky geometry and triggers the today halo without shifting the month title', async t => {
   // July and June both have five rows: only the inline today control changes.
   const app = homeApp(t, { now: '2026-07-26T12:00:00+08:00' })
@@ -837,6 +863,60 @@ test('future dates keep holiday and workday meanings with a persistent no-record
   assert.equal(app.rendered(home).selectedDateSubtitle, '闰四月初一')
 })
 
+test('Jade keeps the chosen day after a month change and midnight while forecasts and actions advance', async t => {
+  const app = homeApp(t, {
+    now: '2026-07-31T23:59:59',
+    periods: [period('may', '2026-05-18', '2026-05-22'), period('june', '2026-06-15', '2026-06-19'), period('july', '2026-07-13', '2026-07-17')]
+  })
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-07-20' })
+  await tap(app, home, 'nextMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-08-20')
+  assert.equal(app.rendered(home).homeStatus.countdownText, '还有 10 天')
+  await tap(app, home, 'openMonthPicker')
+  app.hide()
+  await app.advance(2000)
+  app.show()
+  await app.settle()
+  const data = app.rendered(home)
+  assert.deepEqual(data.jumpMonths.filter(item => item.isRealTodayMonth).map(item => item.value), [7])
+  assert.equal(data.homeStatus.countdownText, '还有 9 天')
+  assert.deepEqual(marked(app, home, 'today'), ['2026-08-01'])
+  assert.deepEqual(marked(app, home, 'selected'), ['2026-08-20'])
+  await closeSheet(app, home, 'monthPicker')
+  await tap(app, home, 'onDayTap', { date: '2026-08-20' })
+  assert.equal(sheet(app, home, 'dayActions').mounted, false)
+  await tap(app, home, 'onDayTap', { date: '2026-08-20' })
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions, [])
+  await closeSheet(app, home, 'dayActions')
+  await day(app, home, '2026-08-01')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '记欢乐时光'])
+})
+
+test('Jade holds a month-only landing across midnight until today resumes following', async t => {
+  const app = homeApp(t, { now: '2026-01-31T23:59:59' })
+  const home = await launch(app)
+  await swipe(app, home, -80)
+  assert.equal(app.rendered(home).selectedDate, '2026-02-28')
+  app.hide()
+  await app.advance(2000)
+  app.show()
+  await app.settle()
+  assert.deepEqual(marked(app, home, 'today'), ['2026-02-01'])
+  assert.deepEqual(marked(app, home, 'selected'), ['2026-02-28'])
+  assert.equal(visible('back-today-inline', app.rendered(home)), true)
+  await tap(app, home, 'nextMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-03-31')
+  await tap(app, home, 'jumpToToday')
+  assert.equal(app.rendered(home).selectedDate, '2026-02-01')
+  app.hide()
+  await app.advance(24 * 60 * 60 * 1000)
+  app.show()
+  await app.settle()
+  assert.equal(app.rendered(home).selectedDate, '2026-02-02')
+  assert.equal(visible('back-today-inline', app.rendered(home)), false)
+})
+
 test('returning on a later day updates status and editor dates even when cloud records are unchanged', async t => {
   const app = homeApp(t, { now: '2026-06-24T12:00:00+08:00', periods: [period('live', '2026-06-20', '', 'ongoing')] })
   const home = await launch(app)
@@ -881,8 +961,14 @@ test('day titles and quick entries keep the rendered today across midnight until
   await tap(app, home, 'quickPeriod')
   assert.equal(navigation(app).at(-1), '/pages/period/edit/edit?id=live&startDate=2026-12-25&endDate=2026-12-31&status=known-end&intent=complete')
   await back(app)
+  assert.deepEqual(marked(app, home, 'selected'), ['2027-01-01'])
+  assert.deepEqual(marked(app, home, 'today'), ['2027-01-01'])
+  assert.equal(app.rendered(home).showBackToToday, false)
+  await tap(app, home, 'prevMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-12-01')
   await tap(app, home, 'nextMonth')
   const january = app.rendered(home)
+  assert.equal(january.selectedDate, '2027-01-01')
   assert.equal(january.showBackToToday, false)
   assert.equal(january.homeStatus.text, '经期第 8 天 · 比预期多 3 天')
   assert.deepEqual(january.days.filter(item => item.isToday).map(item => item.date), ['2027-01-01'])
@@ -891,9 +977,7 @@ test('day titles and quick entries keep the rendered today across midnight until
   assert.equal(navigation(app).at(-1), '/pages/memory/edit/edit?date=2027-01-01')
 })
 
-test('a calendar render samples today once even when the system clock crosses midnight during projection', async t => {
-  const app = homeApp(t, { now: '2026-12-31T23:59:59', periods: [period('live', '2026-12-25', '', 'ongoing')] })
-  const home = await launch(app)
+function acrossMidnight(action) {
   const Clock = global.Date
   let todayReads = 0
   function MidnightDate(...args) {
@@ -904,13 +988,45 @@ test('a calendar render samples today once even when the system clock crosses mi
   Object.setPrototypeOf(MidnightDate, Clock)
   try {
     global.Date = MidnightDate
-    app.dispatch(home, 'nextMonth')
+    action()
   } finally {
     global.Date = Clock
   }
+  assert.equal(todayReads, 1)
+}
+
+test('Jade reveals a preloaded calendar with one sample even across New Year', async t => {
+  const app = homeApp(t, { now: '2026-12-31T23:59:59' })
+  await launch(app)
+  acrossMidnight(() => app.launch('/pages/index/index'))
+  await app.settle()
+  const home = app.currentPage
+  assert.equal(calendarFrames(home), 1)
+  assert.deepEqual(marked(app, home, 'today'), ['2026-12-31'])
+  assert.equal(app.rendered(home).selectedDate, '2026-12-31')
+})
+
+test('Jade uses one date for the today button, month picker and future restrictions', async t => {
+  const app = homeApp(t, { now: '2026-12-31T23:59:59' })
+  const home = await launch(app)
+  await tap(app, home, 'prevMonth')
+  await tap(app, home, 'openMonthPicker')
+  acrossMidnight(() => app.dispatch(home, 'jumpToToday'))
   await app.settle()
   const data = app.rendered(home)
-  assert.equal(todayReads, 1)
+  assert.equal(data.selectedDate, '2026-12-31')
+  assert.deepEqual(data.jumpMonths.filter(item => item.isRealTodayMonth).map(item => item.value), [11])
+  await app.advance(200)
+  await tap(app, home, 'openSelectedDay')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '记欢乐时光'])
+})
+
+test('a calendar render samples today once even when the system clock crosses midnight during projection', async t => {
+  const app = homeApp(t, { now: '2026-12-31T23:59:59', periods: [period('live', '2026-12-25', '', 'ongoing')] })
+  const home = await launch(app)
+  acrossMidnight(() => app.dispatch(home, 'nextMonth'))
+  await app.settle()
+  const data = app.rendered(home)
   assert.equal(data.showBackToToday, true)
   assert.equal(data.homeStatus.text, '经期第 7 天 · 比预期多 2 天')
   assert.equal(data.periodQuickLabel, '经期第 7 天 · 记结束')
@@ -1450,6 +1566,57 @@ function assertCalendarFrames(before, patches) {
   }
 }
 
+test('Jade restores January 31 after either February until a tap replaces the target day', async t => {
+  const app = homeApp(t, { now: '2026-01-15T12:00:00' })
+  const home = await launch(app)
+  for (const [year, last] of [[2026, '2026-02-28'], [2024, '2024-02-29']]) {
+    await selectMonth(app, home, year, 0)
+    await tap(app, home, 'onDayTap', { date: year + '-01-31' })
+    await tap(app, home, 'nextMonth')
+    assert.deepEqual(marked(app, home, 'selected'), [last])
+    await swipe(app, home, -80)
+    assert.deepEqual(marked(app, home, 'selected'), [year + '-03-31'])
+    await selectMonth(app, home, year, 1)
+    assert.deepEqual(marked(app, home, 'selected'), [last])
+    await tap(app, home, 'onDayTap', { date: year + '-02-20' })
+    await tap(app, home, 'nextMonth')
+    const date = year + '-03-20'
+    assert.deepEqual(marked(app, home, 'selected'), [date])
+    await tap(app, home, 'onDayTap', { date })
+    assert.equal(sheet(app, home, 'dayActions').mounted, false)
+    await tap(app, home, 'onDayTap', { date })
+    assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+    await closeSheet(app, home, 'dayActions')
+  }
+  assert.deepEqual(app.cloud.calls.map(call => call.data.action), ['list', 'list'])
+})
+
+test('Jade crosses years by arrow, swipe and picker without reading lists or accepting a cancelled jump', async t => {
+  const app = homeApp(t, { now: '2026-12-26T12:00:00' })
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-12-31' })
+  await tap(app, home, 'openMonthPicker')
+  await tap(app, home, 'shiftJumpYear', { delta: 1 })
+  await tap(app, home, 'closeMonthPicker')
+  assert.equal(sheet(app, home, 'monthPicker').pose, 'sheet-leaving')
+  await tap(app, home, 'selectJumpMonth', { month: 1 })
+  await app.advance(200)
+  assert.deepEqual(marked(app, home, 'selected'), ['2026-12-31'])
+  await tap(app, home, 'onDayTap', { date: '2026-12-31' })
+  assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+  await closeSheet(app, home, 'dayActions')
+  await tap(app, home, 'nextMonth')
+  assert.equal(app.rendered(home).selectedDate, '2027-01-31')
+  await swipe(app, home, 80)
+  assert.equal(app.rendered(home).selectedDate, '2026-12-31')
+  await selectMonth(app, home, 2027, 1)
+  assert.equal(app.rendered(home).selectedDate, '2027-02-28')
+  await selectMonth(app, home, 2026, 11)
+  assert.equal(app.rendered(home).selectedDate, '2026-12-31')
+  assert.equal(sheet(app, home, 'dayActions').mounted, false)
+  assert.deepEqual(app.cloud.calls.map(call => call.data.action), ['list', 'list'])
+})
+
 test('month picker year browsing preserves the active month and one month selection commits once', async t => {
   const app = homeApp(t, { now: '2026-11-08T12:00:00+08:00' })
   const home = await launch(app)
@@ -1546,13 +1713,20 @@ for (const [year, month, blockedArrow, dx] of [[2001, 0, 'prevMonth', 80], [2035
   test(`month arrows, WXS swipe and year stepper stop quietly at ${year}-${month + 1}`, async t => {
     const app = homeApp(t)
     const home = await launch(app)
+    await tap(app, home, 'onDayTap', { date: '2026-06-20' })
     await selectMonth(app, home, year, month)
+    const selected = year === 2001 ? '2001-01-20' : '2035-12-20'
+    assert.deepEqual(marked(app, home, 'selected'), [selected])
     const arrow = tags.find(tag => tag.attrs.bindtap === blockedArrow)
     assert.equal(renderWxmlAttribute(arrow.attrs['aria-disabled'], app.rendered(home)), 'true')
     assert.ok(renderWxmlClasses(arrow.attrs.class, app.rendered(home)).includes('disabled'))
     const before = app.rendered(home).days
+    const frames = calendarFrames(home)
     await tap(app, home, blockedArrow)
     await swipe(app, home, dx)
+    assert.equal(calendarFrames(home), frames)
+    assert.deepEqual(marked(app, home, 'selected'), [selected])
+    assert.equal(sheet(app, home, 'dayActions').mounted, false)
     assert.deepEqual([app.rendered(home).year, app.rendered(home).month], [year, month])
     assert.deepEqual(app.rendered(home).days, before)
     assert.deepEqual(app.wx.toasts, [])
@@ -1565,6 +1739,8 @@ for (const [year, month, blockedArrow, dx] of [[2001, 0, 'prevMonth', 80], [2035
     await tap(app, home, 'shiftJumpYear', { delta: -delta })
     assert.equal(app.rendered(home).jumpYear, year - delta)
     await tap(app, home, 'jumpToToday')
+    assert.equal(app.rendered(home).selectedDate, '2026-06-26')
+    assert.deepEqual(app.cloud.calls.map(call => call.data.action), ['list', 'list'])
     assert.equal(renderWxmlAttribute(arrow.attrs['aria-disabled'], app.rendered(home)), 'false')
   })
 }
@@ -1580,6 +1756,8 @@ test('real calendar WXS touchcancel resets without flipping and allows a later s
   app.dispatch(home, 'monthSwipe.touchCancel', { changedTouches: [end] })
   await app.settle()
   app.commit(home)
+  assert.equal(app.rendered(home).selectedDate, before.selectedDate)
+  assert.equal(sheet(app, home, 'dayActions').mounted, false)
   assert.deepEqual([app.rendered(home).year, app.rendered(home).month], [before.year, before.month])
   assert.deepEqual(app.rendered(home).days, before.days)
   await swipe(app, home, -80)
