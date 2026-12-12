@@ -4,7 +4,7 @@ const test = require('node:test')
 const { readSource } = require('./sourceFiles')
 const { createMiniProgram } = require('./helpers/miniProgram')
 const { changeEditorDate, confirmDelete, listCalls, listed, markedDates: marked, roomLookups } = require('./helpers/recordPages')
-const { evaluateWxmlExpression, wxmlElementTree } = require('./wxmlTemplate')
+const { evaluateWxmlExpression, renderWxmlAttribute, wxmlElementTree } = require('./wxmlTemplate')
 const { buildHomeCalendarState } = require('../utils/homeCalendarState')
 
 const route = '/pages/period/period'
@@ -455,14 +455,16 @@ for (const spec of segments) {
       if (spec.segment === 'memory' && records.length) {
         await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-06' }))
       }
-      const before = structuredClone(page.data[spec.segment === 'period' ? 'periods' : 'memoryGroups'])
+      const groupsKey = spec.segment === 'period' ? 'periodGroups' : 'memoryGroups'
+      const before = structuredClone(page.data[groupsKey])
+      assert.equal(rowsFor(page, spec.segment).length, records.length)
       const stats = [page.data.avgCycle, page.data.avgDuration]
       if (spec.segment === 'period' && records.length) assert.deepEqual(stats, [32, 5])
       const pending = list(app, spec.collection).defer()
       const refresh = page.onPullDownRefresh()
       await app.settle()
       assert.equal(page.data[spec.loading], false, 'a refresh of synced records is silent')
-      assert.deepEqual(page.data[spec.segment === 'period' ? 'periods' : 'memoryGroups'], before)
+      assert.deepEqual(page.data[groupsKey], before)
       assert.equal(app.platformCalls.stopPullDownRefresh, undefined)
       pending.resolve({ code: 0, data: records })
       await refresh
@@ -478,7 +480,7 @@ for (const spec of segments) {
       assert.equal(page.data[spec.failed], true)
       assert.equal(page.data[spec.loaded], true)
       assert.equal(page.data[spec.loading], false)
-      assert.deepEqual(page.data[spec.segment === 'period' ? 'periods' : 'memoryGroups'], before)
+      assert.deepEqual(page.data[groupsKey], before)
       assert.deepEqual([page.data.avgCycle, page.data.avgDuration], stats)
       if (spec.segment === 'period') {
         if (records.length) {
@@ -781,6 +783,107 @@ test('memory month cards sort across years, preserve same-day records and match 
   assert.equal(groups[0].count, 3)
 })
 
+test('period rulers locate May 4-8 and June 1-5 on their own month scales without changing the overview', async (t) => {
+  const app = setup(t, { now: '2026-06-22T12:00:00+08:00' })
+  list(app, 'periods').reply({ code: 0, data: [
+    { _id: 'may', startDate: '2026-05-04', endDate: '2026-05-08' },
+    { _id: 'june', startDate: '2026-06-01', endDate: '2026-06-05' }
+  ] })
+  const page = app.launch(route)
+  await app.flush()
+  const { periodGroups, periodCount, avgCycle, avgDuration } = app.rendered(page)
+  assert.deepEqual(periodGroups[0].months.map(month => [month.key, month.days, month.records[0].ruler]), [
+    ['2026-06', 30, { first: 1, last: 5 }],
+    ['2026-05', 31, { first: 4, last: 8 }]
+  ])
+  assert.deepEqual([periodCount, avgCycle, avgDuration], [2, 28, 5])
+})
+
+test('period rulers clip only the drawing at month end and never invent dates or duration', async (t) => {
+  const app = setup(t, { now: '2026-03-02T12:00:00+08:00' })
+  list(app, 'periods').reply({ code: 0, data: [
+    { _id: 'ongoing', startDate: '2026-02-27', status: 'ongoing' },
+    { _id: 'unknown', startDate: '2026-02-22', status: 'unknown-end', duration: 9 },
+    { _id: 'invalid', startDate: '2026-02-19', endDate: '2026-02-29' },
+    { _id: 'december', startDate: '2024-12-30', endDate: '2025-01-03' },
+    { _id: 'single', startDate: '2024-02-29', endDate: '2024-02-29' },
+    { _id: 'leap', startDate: '2024-02-28', endDate: '2024-03-02' }
+  ] })
+  const page = app.launch(route)
+  await app.flush()
+  const months = page.data.periodGroups.flatMap(year => year.months)
+  assert.deepEqual(months.map(month => [month.key, month.days]), [['2026-02', 28], ['2024-12', 31], ['2024-02', 29]])
+  assert.deepEqual(periodRows(page).map(row => [row._id, row.ruler, row.durationText]), [
+    ['ongoing', { first: 27, last: 28 }, '进行中'],
+    ['unknown', { first: 22, last: 22 }, '结束日期不详'],
+    ['invalid', null, '结束日期不详'],
+    ['december', { first: 30, last: 31 }, '5 天'],
+    ['single', { first: 29, last: 29 }, '1 天'],
+    ['leap', { first: 28, last: 29 }, '4 天']
+  ])
+  assert.match(months[0].records[0].dateLabel, /^2月27⁠日.3月2⁠日$/)
+  assert.match(months[1].records[0].dateLabel, /^2024年12月30⁠日.2025年1月3⁠日$/)
+})
+
+test('one silent ruler per valid period row follows Today when the tab reopens', async (t) => {
+  const app = setup(t)
+  list(app, 'periods').reply({ code: 0, data: [
+    { _id: 'live', startDate: '2026-10-18', status: 'ongoing' },
+    { _id: 'broken', startDate: '2026-10-02', endDate: '2026-10-32' }
+  ] })
+  const page = app.launch(route)
+  await app.flush()
+  const row = allElements(tabTemplate).find(node => node.attrs.bindtap === 'editPeriod')
+  const rulers = allElements(row.children).filter(node => node.classes.includes('period-ruler'))
+  assert.equal(rulers.length, 1)
+  const [ruler] = rulers
+  assert.equal(ruler.attrs['aria-hidden'], 'true')
+  assert.equal(ruler.children.length, 0, 'calendar days are not a list of nodes')
+  for (let node = ruler; node !== row; node = node.parent) {
+    assert.equal(node.attrs['wx:for'], undefined)
+    assert.equal(node.attrs.bindtap, undefined)
+  }
+  const scale = index => {
+    const data = app.rendered(page)
+    const yearGroup = data.periodGroups[0]
+    const group = yearGroup.months[0]
+    const scope = { ...data, yearGroup, group, item: group.records[index] }
+    return draws(scope, node => node === ruler) ? renderWxmlAttribute(ruler.attrs.style, scope) : null
+  }
+  assert.equal(scale(0), '--month-days: 31; --first-day: 18; --last-day: 20')
+  assert.equal(scale(1), null)
+  app.hide()
+  await app.advance(24 * 60 * 60 * 1000)
+  app.show()
+  await app.flush()
+  assert.equal(scale(0), '--month-days: 31; --first-day: 18; --last-day: 21')
+})
+
+test('same-range period rows speak their duration, paired author and note and open the chosen identity', async (t) => {
+  const app = setup(t)
+  const records = [
+    { _id: 'mine', startDate: '2026-06-01', endDate: '2026-06-05', createdByMe: true, note: '清晨' },
+    { _id: 'theirs', startDate: '2026-06-01', endDate: '2026-06-05', createdByMe: false, note: '傍晚' }
+  ]
+  list(app, 'periods').reply(listed(records, 'paired'))
+  const page = app.launch(route)
+  await app.flush()
+  const { attrs } = allElements(tabTemplate).find(node => node.attrs.bindtap === 'editPeriod')
+  const labels = () => periodRows(page).map(item => renderWxmlAttribute(attrs['aria-label'], { item }))
+  assert.match(labels()[0], /6月1⁠日.6月5⁠日，5 天，我记的，清晨$/)
+  assert.match(labels()[1], /6月1⁠日.6月5⁠日，5 天，TA 记的，傍晚$/)
+  for (const item of periodRows(page)) {
+    await app.dispatch(page, 'editPeriod', dataset({ id: renderWxmlAttribute(attrs['data-id'], { item }) }))
+    assert.deepEqual([app.currentPage.data.id, app.currentPage.data.note], [item._id, item.note])
+    await app.dispatch(app.currentPage, 'goBack')
+    await app.flush()
+  }
+  list(app, 'periods').reply(listed(records, 'waiting'))
+  await page.onPullDownRefresh()
+  assert.equal(labels().length, 2)
+  for (const label of labels()) assert.doesNotMatch(label, /我记的|TA 记的/)
+})
+
 test('period year and month groups use the start month once, newest first, while preserving record identity and state', async (t) => {
   const app = setup(t)
   const records = [
@@ -909,6 +1012,44 @@ test('period years collapse independently, retain month choices across refresh a
   await app.flush()
   assert.ok(app.currentPage.data.periodGroups.every(year => year.expanded))
   assert.ok(periodExpansion(app.currentPage).every(([, expanded]) => expanded))
+})
+
+test('folded period years and months ignore late taps until the row is visible again', async (t) => {
+  const app = setup(t)
+  list(app, 'periods').reply({ code: 0, data: [{ _id: 'late', startDate: '2026-06-01', endDate: '2026-06-05' }] })
+  const page = app.launch(route)
+  await app.flush()
+  const year = () => app.dispatch(page, 'togglePeriodYear', dataset({ key: '2026' }))
+  const month = () => app.dispatch(page, 'togglePeriodMonth', dataset({ key: '2026-06' }))
+  const edit = () => app.dispatch(page, 'editPeriod', dataset({ id: 'late' }))
+
+  await year()
+  await month()
+  assert.deepEqual(periodExpansion(page), [['2026-06', true]], 'hidden month keeps its choice')
+  await edit()
+  assert.equal(app.currentPage, page)
+  await year()
+  await month()
+  await edit()
+  assert.equal(app.currentPage, page)
+  await month()
+  await edit()
+  assert.equal(app.currentPage.data.id, 'late')
+})
+
+test('a late period month tap after a Room change cannot collapse the new Room or retain the old ruler', async (t) => {
+  const app = setup(t)
+  list(app, 'periods').reply({ code: 0, data: [{ _id: 'old', startDate: '2026-06-01', endDate: '2026-06-05' }] })
+  const page = app.launch(route)
+  await app.flush()
+  assert.equal(periodRows(page)[0]._id, 'old')
+  app.wx.setStorageSync('roomCode', 'ROOM02')
+  await app.dispatch(page, 'togglePeriodMonth', dataset({ key: '2026-06' }))
+  assert.deepEqual(page.data.periodGroups, [])
+  list(app, 'periods').reply({ code: 0, data: [{ _id: 'new', startDate: '2026-06-10', status: 'unknown-end' }] })
+  await page.onPullDownRefresh()
+  assert.deepEqual(periodExpansion(page), [['2026-06', true]])
+  assert.deepEqual(periodRows(page).map(row => [row._id, row.ruler]), [['new', { first: 10, last: 10 }]])
 })
 
 test('period saves expand their destination month, moves remove empty years, and deletion removes the final month', async (t) => {
@@ -1390,11 +1531,11 @@ function memoriesForYears(years, count, longNote) {
 }
 
 // #224: same deterministic records and cumulative UTF-8 JSON byte rule as the ticket's before/after measurement.
-// The later shared prediction-threshold copy adds 80 bytes to each recorded post-projection total.
+// #317: only display fields and two day numbers per period; all three totals decrease even with rulers.
 const byteScenarios = [
-  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 18554, ticketBaselineKiB: 46 },
-  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 57683, ticketBaselineKiB: 141 },
-  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 199972, ticketBaselineKiB: 386 }
+  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 17532, ticketBaselineKiB: 46 },
+  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 54435, ticketBaselineKiB: 141 },
+  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 196724, ticketBaselineKiB: 386 }
 ]
 
 for (const scenario of byteScenarios) {
