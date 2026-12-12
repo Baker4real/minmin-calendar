@@ -10,13 +10,22 @@ var DIRECTION_PX = 6
 var FOLLOW_DAMPING = 0.28
 var EDGE_DAMPING = 0.12
 
+function swipeState(ownerInstance, instance) {
+  return (ownerInstance.selectComponent('.calendar-days') || instance).getState()
+}
+
 function touchStart(event, ownerInstance) {
   var instance = event.instance
   if (!instance) return
-  var state = instance.getState()
+  var state = swipeState(ownerInstance, instance)
+  if (event.touches && event.touches.length > 1) return touchCancel(event, ownerInstance)
   if (state.tracking) return
   var touch = event.touches && event.touches[0]
   if (!touch) return
+  if (state.cancelled) {
+    state.cancelled = false
+    ownerInstance.callMethod('onCalendarCancel', { timeStamp: null })
+  }
   var dataset = instance.getDataset() || {}
   state.tracking = true
   state.horizontal = null
@@ -32,8 +41,9 @@ function touchStart(event, ownerInstance) {
 function touchMove(event, ownerInstance) {
   var instance = event.instance
   if (!instance) return
-  var state = instance.getState()
+  var state = swipeState(ownerInstance, instance)
   if (!state.tracking || state.horizontal === false) return
+  if (event.touches && event.touches.length > 1) return touchCancel(event, ownerInstance)
   var touch = findTouch(event.touches, state.identifier)
   if (!touch) return
   var dx = touch.pageX - state.startX
@@ -47,7 +57,7 @@ function touchMove(event, ownerInstance) {
 function touchEnd(event, ownerInstance) {
   var instance = event.instance
   if (!instance) return
-  var state = instance.getState()
+  var state = swipeState(ownerInstance, instance)
   if (!state.tracking) return
   var touch = findTouch(event.changedTouches, state.identifier)
   state.tracking = false
@@ -70,9 +80,11 @@ function touchEnd(event, ownerInstance) {
 function touchCancel(event, ownerInstance) {
   var instance = event.instance
   if (!instance) return
-  var state = instance.getState()
+  var state = swipeState(ownerInstance, instance)
   if (!state.tracking) return
   state.tracking = false
+  state.cancelled = true
+  ownerInstance.callMethod('onCalendarCancel', { timeStamp: event.timeStamp })
   resetFollow(ownerInstance, state, state.reducedMotion)
 }
 
@@ -90,27 +102,62 @@ function followFinger(ownerInstance, state, dx) {
   var damping = blocked ? EDGE_DAMPING : FOLLOW_DAMPING
   var offset = Math.round(dx * damping * 1000) / 1000
   state.offset = offset
-  var days = ownerInstance.selectComponent('.calendar-days')
-  if (!days) return
-  days.setStyle({
-    transform: 'translateX(' + offset + 'px)',
-    '-webkit-transform': 'translateX(' + offset + 'px)',
-    transition: 'none',
-    '-webkit-transition': 'none'
-  })
+  shift(ownerInstance.selectComponent('.calendar-days'), offset, 'none')
+  shift(ownerInstance.selectComponent('.month-caption'), offset / 2, 'none')
 }
 
 function resetFollow(ownerInstance, state, immediate) {
   state.offset = 0
-  var days = ownerInstance.selectComponent('.calendar-days')
-  if (!days) return
   var transition = immediate ? 'none' : 'transform var(--duration-state) var(--ease-out)'
-  days.setStyle({
-    transform: 'translateX(0px)',
-    '-webkit-transform': 'translateX(0px)',
+  shift(ownerInstance.selectComponent('.calendar-days'), 0, transition)
+  shift(ownerInstance.selectComponent('.month-caption'), 0, transition)
+}
+
+function shift(layer, offset, transition) {
+  if (!layer) return
+  var transform = 'translateX(' + offset + 'px)'
+  layer.setStyle({
+    transform: transform,
+    '-webkit-transform': transform,
     transition: transition,
     '-webkit-transition': transition
   })
+}
+
+// 跟手层和入场层分开，切月不重建热区。反向时保留 transition，让浏览器从当前帧转向。
+function turn(value, previous, ownerInstance, instance) {
+  var token = value[0]
+  var blocked = value[2] || value[3]
+  var state = swipeState(ownerInstance, instance)
+  if (!blocked && previous && token === previous[0]) return
+  var grid = ownerInstance.selectComponent('.calendar-turn')
+  var title = ownerInstance.selectComponent('.month-turn')
+  state.pending = null
+  if (!token || blocked) {
+    if (previous) {
+      paintTurn(grid, title, 0, false)
+      if (value[2]) {
+        state.tracking = false
+        resetFollow(ownerInstance, state, true)
+      }
+    }
+    return
+  }
+  var run = {}
+  state.pending = run
+  paintTurn(grid, title, token.indexOf('next') === 0 ? 1 : -1, value[1])
+  instance.requestAnimationFrame(function() {
+    if (state.pending !== run) return
+    state.pending = null
+    paintTurn(grid, title, 0, true)
+  })
+}
+
+function paintTurn(grid, title, direction, animated) {
+  var transform = direction ? 'translateX(calc(' + direction + ' * var(--turn-distance, 0px)))' : 'translateX(0px)'
+  var transition = animated ? 'transform var(--duration-enter) var(--ease-out), opacity var(--duration-enter) var(--ease-out)' : 'none'
+  if (grid) grid.setStyle({ transform: transform, opacity: direction && !animated ? 'var(--turn-alpha, 1)' : 1, transition: transition })
+  if (title) title.setStyle({ transform: transform, opacity: 1, transition: transition })
 }
 
 function horizontalWins(dx, dy) {
@@ -129,6 +176,7 @@ function findTouch(touches, identifier) {
 }
 
 module.exports = {
+  turn: turn,
   touchStart: touchStart,
   touchMove: touchMove,
   touchEnd: touchEnd,
@@ -155,11 +203,11 @@ module.exports = {
         <view class="skeleton-month-title"></view>
         <view class="nav-btn skeleton-control"></view>
       </view>
-      <view class="skeleton-status-bar"></view>
     </view>
-    <view class="skeleton-sticky-spacer home-sticky-spacer"></view>
+    <view class="skeleton-sticky-spacer home-sticky-spacer" style="margin-bottom:{{dialGapPx}}px"></view>
     <view class="skeleton-dial" aria-hidden="true" style="width:{{dialSizePx}}px;height:{{dialSizePx}}px"></view>
     <view class="skeleton-day-summary" aria-hidden="true"></view>
+    <view class="home-sticky status-dock" aria-hidden="true"><view class="skeleton-status-bar"></view></view>
     <view class="calendar-swipe skeleton-calendar-card">
       <view class="week-header skeleton-week" aria-hidden="true">
         <view class="week-cell skeleton-week-cell" wx:for="{{[0, 1, 2, 3, 4, 5, 6]}}" wx:key="*this"></view>
@@ -189,7 +237,7 @@ module.exports = {
           aria-label="{{year}}年{{month + 1}}月，选择年份和月份"
           hover-start-time="20" hover-stay-time="70" hover-class="month-title-trigger-hover"
         >
-          <text><text class="month-year">{{year}}年</text>{{month + 1}}月</text>
+          <view class="month-turn"><text class="month-caption"><text class="month-year">{{year}}年</text>{{month + 1}}月</text></view>
           <view class="ui-icon ui-icon-down ui-icon-24 month-title-caret" aria-hidden="true"></view>
         </view>
         <view
@@ -204,19 +252,8 @@ module.exports = {
           <view class="ui-icon ui-icon-right ui-icon-36 ui-icon-circle" aria-hidden="true"></view>
         </view>
       </view>
-      <view
-        class="home-status {{homeStatus.tone == 'neutral' ? 'neutral' : ''}} {{homeStatus.countdownText ? 'has-countdown' : 'no-countdown'}}"
-        hover-start-time="20" hover-stay-time="70" hover-class="home-status-hover"
-        bindtap="openPredictionSheet"
-        aria-role="button"
-        aria-label="{{homeStatus.ariaLabel}}"
-      >
-        <text class="home-status-text"><text wx:for="{{homeStatus.segments}}" wx:key="index" class="home-status-segment {{item.emphasis ? 'home-status-segment-emphasis' : ''}}">{{item.text}}</text></text>
-        <text wx:if="{{homeStatus.countdownText}}" class="home-status-countdown">{{homeStatus.countdownText}}</text>
-        <view class="ui-icon ui-icon-right ui-icon-24 home-status-arrow" aria-hidden="true"></view>
-      </view>
     </view>
-    <view class="home-sticky-spacer"></view>
+    <view class="home-sticky-spacer" style="margin-bottom:{{dialGapPx}}px"></view>
     <view class="review-track">
       <block wx:for="{{['previous', 'next']}}" wx:for-item="side" wx:key="*this">
         <button wx:if="{{adjacentRecords[side]}}" class="review-entry review-{{side}}"
@@ -256,6 +293,19 @@ module.exports = {
       <text class="day-summary-link">查看详情</text>
       <view class="ui-icon ui-icon-right ui-icon-24" aria-hidden="true"></view>
     </view>
+    <view class="home-sticky status-dock">
+      <view
+        class="home-status {{homeStatus.tone == 'neutral' ? 'neutral' : ''}} {{homeStatus.countdownText ? 'has-countdown' : 'no-countdown'}}"
+        hover-start-time="20" hover-stay-time="70" hover-class="home-status-hover"
+        bindtap="openPredictionSheet"
+        aria-role="button"
+        aria-label="{{homeStatus.ariaLabel}}"
+      >
+        <text class="home-status-text"><text wx:for="{{homeStatus.segments}}" wx:key="index" class="home-status-segment {{item.emphasis ? 'home-status-segment-emphasis' : ''}}">{{item.text}}</text></text>
+        <text wx:if="{{homeStatus.countdownText}}" class="home-status-countdown">{{homeStatus.countdownText}}</text>
+        <view class="ui-icon ui-icon-right ui-icon-24 home-status-arrow" aria-hidden="true"></view>
+      </view>
+    </view>
     <!-- 等待邀请与一次性欢迎共用同一个正常文档流槽位和日历账本项（issue #219） -->
     <view wx:if="{{partnerInvite}}" class="partner-invite">
       <view class="partner-invite-copy">
@@ -280,6 +330,8 @@ module.exports = {
 
     <view
       class="calendar-swipe"
+      turn="{{[calendarFlip, calendarRedirect, pageHidden || pageObscured || noRoom, calendarReducedMotion]}}"
+      change:turn="{{monthSwipe.turn}}"
       data-prev-disabled="{{prevMonthDisabled}}"
       data-next-disabled="{{nextMonthDisabled}}"
       data-reduced-motion="{{calendarReducedMotion}}"
@@ -292,9 +344,10 @@ module.exports = {
       <view class="week-cell" wx:for="{{weekDays}}" wx:key="*this">{{item}}</view>
     </view>
 
-    <!-- 行高与清爽密度是否合并信息行都来自 utils/calendarRowHeight.js 的同一份几何账本（issue #153） -->
+    <!-- 周头不动，网格的入场和跟手分层，回弹不会覆盖新的翻月。 -->
+    <view class="calendar-turn">
     <view class="calendar-grid calendar-density-{{calendarDensity}}{{calendarInfoMerged ? ' calendar-info-merged' : ''}}" style="--calendar-row-height: {{calendarRowHeightPx}}px">
-      <!-- 翻月滑入只动这一层（issue #165）：方向记号与新月份的格子同一次更新换上；状态强调记号也挂在这里 -->
+      <!-- 跟手位移只作用于日期格这一层。方向记号与新月份的格子同一次更新换上。 -->
       <view class="calendar-days{{calendarFlip ? ' calendar-flip-' + calendarFlip : ''}}{{calendarEmphasis ? ' calendar-emphasis-' + calendarEmphasis : ''}}">
         <block wx:for="{{days}}" wx:key="index">
           <view
@@ -312,6 +365,7 @@ module.exports = {
           <view wx:else class="day-cell empty" aria-hidden="true"></view>
         </block>
       </view>
+    </view>
     </view>
     </view>
 

@@ -94,7 +94,10 @@ test('partner welcome explains the calendar marks and the whole row opens the le
 
 test('homepage stacks navbar legend, sticky month and status, calendar, record actions, summary, then the empty guide', () => {
   const wxml = readIndexWxml()
-  const positions = ['class="nav-tool"', 'class="home-sticky"', 'class="month-nav"', 'class="home-status', 'class="week-header"', 'class="calendar-grid', 'class="quick-actions"', 'class="month-summary"', 'class="empty-state empty-guide"'].map(value => wxml.indexOf(value))
+  const positions = ['class="nav-tool"', 'class="home-sticky"', 'class="month-nav"', 'class="review-track"', 'class="dial-row"',
+    'class="day-summary"', 'class="home-sticky status-dock"', 'class="home-status ', 'class="partner-invite"', 'class="refresh-retry"',
+    'class="week-header"', 'class="calendar-grid', 'class="quick-actions"', 'class="month-summary"', 'class="empty-state empty-guide"']
+    .map(value => wxml.indexOf(value, value === 'class="nav-tool"' ? 0 : wxml.indexOf('class="content home-content-reveal')))
   assert.ok(positions.every(value => value !== -1))
   assert.ok(positions.every((value, index) => index === 0 || positions[index - 1] < value))
   assert.match(wxml, /class="home-sticky"[\s\S]*position:\s*fixed|class="home-sticky"/)
@@ -143,7 +146,9 @@ test('empty-state guide text meets the secondary-text contrast floor on its comp
 
 test('homepage status line is one named row with countdown and arrow, without reminder rows', () => {
   const wxml = readIndexWxml()
-  const sticky = wxml.slice(wxml.indexOf('class="home-sticky"'), wxml.indexOf('class="home-sticky-spacer'))
+  const sticky = wxml.slice(wxml.indexOf('class="home-sticky"'), wxml.indexOf('wx:if="{{partnerInvite}}"'))
+  assert.equal(sticky.match(/class="home-status /g).length, 1)
+  assert.ok(sticky.indexOf('class="day-summary"') < sticky.indexOf('class="home-sticky status-dock"'))
   assert.match(sticky, /class="month-nav"/)
   assert.match(sticky, /wx:if="\{\{showBackToToday\}\}"/)
   assert.match(sticky, /class="back-today-inline"/)
@@ -668,6 +673,8 @@ test('the calendar area tracks real WXS swipes with damped view-layer movement a
   assert.match(inline[1], /translateX/)
   assert.match(inline[1], /transition = immediate \? 'none' : 'transform var\(--duration-state\) var\(--ease-out\)'/)
   const wxss = readIndexWxss()
-  assert.match(wxss, /@keyframes calendarFlipNextA \{\s*from \{ opacity: 0\.5; transform: translateX\(28rpx\); \}/)
-  assert.match(wxss, /@keyframes calendarFlipPrevA \{\s*from \{ opacity: 0\.5; transform: translateX\(-28rpx\); \}/)
+  assert.match(ruleBody(wxss, '.calendar-turn'), /--turn-distance:\s*28rpx/)
+  assert.match(ruleBody(wxss, '.month-turn'), /--turn-distance:\s*14rpx/)
+  assert.doesNotMatch(wxss, /@keyframes calendarFlip/, 'reversal must not restart a keyframe entrance')
+  assert.match(inline[1], /transform var\(--duration-enter\) var\(--ease-out\), opacity var\(--duration-enter\) var\(--ease-out\)/)
 })
