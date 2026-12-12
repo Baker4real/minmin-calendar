@@ -38,13 +38,14 @@
   background-color: var(--text-primary);
   border-radius: var(--radius-full);
 }
+/* 微信截图会把不透明的画布压在指针上。针尖留在半径 37.8% 的盘面外，沿日格刻度转动。 */
 .vinyl-shaft {
-  top: 25%;
+  top: 8.8%;
   width: 4rpx;
-  height: 18%;
+  height: 2.2%;
 }
 .vinyl-tip {
-  top: 24%;
+  top: 10%;
   width: 12rpx;
   height: 12rpx;
 }
