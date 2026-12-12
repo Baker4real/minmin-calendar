@@ -54,13 +54,28 @@ function closeTo(actual, expected, tolerance, label) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: expected ${expected} +/- ${tolerance}, got ${actual}`)
 }
 
-function assertOriginalHelp({ viewportHeight, scrollHeight, before, after }, windowHeight) {
+function assertHelpBounds({ renderViewport, host, mask, bodyBottom, bodyHeight, chrome }, viewportHeight) {
+  // Hiding the native tab bar can enlarge the renderer without changing getWindowInfo().
+  // selectViewport().bottom can be zero even when its height is valid.
+  assert.ok(renderViewport?.width > 0 && Number.isFinite(renderViewport.height) && renderViewport.height > 0,
+    'rendered help viewport dimensions are required')
+  for (const [name, rect] of [['host', host], ['mask', mask]]) {
+    assert.ok(rect?.top >= 0 && rect.bottom > rect.top && rect.bottom <= renderViewport.height,
+      name + ' must stay inside the rendered viewport')
+    closeTo(rect.height, rect.bottom - rect.top, 0.01, name + ' height')
+    assert.ok(chrome.top >= rect.top && bodyBottom <= rect.bottom, 'help sheet must fit inside ' + name)
+  }
+  closeTo(bodyHeight, viewportHeight, 0.01, 'help body height')
+  assert.ok(chrome.height > 0 && bodyBottom - bodyHeight >= chrome.top + chrome.height - 0.01,
+    'help body must stay below the fixed chrome')
+}
+
+function assertOriginalHelp({ viewportHeight, scrollHeight, before, after }) {
   assert.ok(Number.isFinite(viewportHeight) && viewportHeight > 0 && Number.isFinite(scrollHeight) && scrollHeight > 0)
   closeTo(before.scrollTop, 0, 0.01, 'original help initial scrollTop')
   closeTo(after.chrome.top, before.chrome.top, 0.01, 'original help chrome top')
   closeTo(after.chrome.height, before.chrome.height, 0.01, 'original help chrome height')
   closeTo(after.bodyBottom, before.bodyBottom, 0.01, 'original help body bottom')
-  assert.ok(after.bodyBottom <= windowHeight && after.bodyBottom >= viewportHeight, 'original help body must be on screen')
   assert.ok(after.lastTopicBottom > after.lastTopicTop && after.lastTopicBottom > after.bodyBottom - viewportHeight &&
     after.lastTopicBottom <= after.bodyBottom + 0.01, 'original help ending must be visible inside the body')
   // Native scrollHeight is integral; the body and last topic have fractional CSS pixel bounds.
@@ -82,9 +97,11 @@ export function assertSheetRuntimeProof(result) {
     assert.equal(result.runtimeAfter?.[key], result.runtime[key], 'runtime changed during sheet proof: ' + key)
   }
 
-  assertOriginalHelp(result.originalScroll, result.viewport.height)
+  assertOriginalHelp(result.originalScroll)
   const scroll = result.scroll
   for (const phase of ['before', 'after']) {
+    assertHelpBounds(result.originalScroll[phase], result.originalScroll.viewportHeight)
+    assertHelpBounds(scroll[phase], scroll.viewportHeight)
     assert.equal(result.originalScroll[phase].topicCount, 4, 'all original help topics must render')
     assert.equal(scroll[phase].topicCount, 5, 'one extra synthetic topic must render')
   }
@@ -138,10 +155,19 @@ function readHelpGeometry() {
     query.select('.sheet-drag-zone').boundingClientRect()
     query.select('.sheet-body').boundingClientRect()
     query.selectAll('.help-topic').boundingClientRect()
+    query.selectViewport().boundingClientRect()
+    query.select('.sheet-host').boundingClientRect()
+    query.select('.day-sheet-mask').boundingClientRect()
     query.exec(function (result) {
       var topics = Array.isArray(result[2]) ? result[2] : []
       var last = topics[topics.length - 1]
+      function bounds(rect) {
+        return rect && { width: rect.width, height: rect.height, top: rect.top, bottom: rect.bottom }
+      }
       resolve({
+        renderViewport: bounds(result[3]),
+        host: bounds(result[4]),
+        mask: bounds(result[5]),
         chrome: result[0] && { top: result[0].top, height: result[0].height },
         bodyHeight: result[1] && result[1].height,
         bodyBottom: result[1] && result[1].bottom,
@@ -342,6 +368,8 @@ async function main(argv) {
   mkdirSync(options.outDir, { recursive: true })
   const file = path.join(options.outDir, 'result.json')
   writeFileSync(file, JSON.stringify(result, null, 2) + '\n')
+  const rendered = result.originalScroll.after.renderViewport
+  console.log('[sheet-proof] native window=%sx%s rendered help=%sx%s', result.viewport.width, result.viewport.height, rendered.width, rendered.height)
   console.log('[sheet-proof] original scroll=%s ending=%s bodyBottom=%s; long help follows', result.originalScroll.after.scrollTop, result.originalScroll.after.lastTopicBottom, result.originalScroll.after.bodyBottom)
   console.log(`[sheet-proof] PASS viewport=${result.viewport.width}x${result.viewport.height} scroll=${result.scroll.after.scrollTop}/${result.scroll.scrollHeight} Settings=${result.gestures.settings.finalPhase} Home=follow reset=${result.gestures.upwardReset.dragClear.action}`)
   console.log(`[sheet-proof] runtime=${result.runtime.status}/${result.runtime.cleanup} restore=${result.restore.storageMatches && result.restore.stubGone} result=${file}`)

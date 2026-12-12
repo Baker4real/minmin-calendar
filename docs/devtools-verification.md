@@ -141,7 +141,7 @@ JSON-RPC error、`isError`、结构化或文本 JSON 中的 `success:false`、�
 
 ### 共享弹层原生交互证明
 
-静态 WXML/WXSS 断言之外，用 `npm run devtools:sheet-proof -- --ws ws://127.0.0.1:9420` 验证共享弹层。先 `npm run devtools:runtime-proof -- prepare` 并在当前 IDE 完成编译，必要时用上面的 `auto` 启动自动化。脚本在采集前后核对同一编译挑战，在 ABC123 替身 Room 中分两次打开使用说明：`originalScroll` 检查原文四个主题，滚到底后末项底边须在正文视口内，原生滚动量须与实际内容偏移一致，原本就能完整显示时允许不滚动；`scroll` 仅在替身面板临时追加一个合成长文主题，沿用原模板，要求原生 `scrollTop` 从 0 到 60±0.5px、实际内容偏移 60±1px。两次都要求标题和把手位置与高度不变。还原原文并重新进入使用说明，核对内容后验证设置与首页共享拖拽跟手、停顿超过 80ms 后快甩关闭、过阈值后快速上推保持 open 并复位。结果写入 `.scratch/standin/sheet-runtime-proof/result.json`，任何一项失败都返回非零；结束时恢复替身并自动 `runtime-proof -- clean`。只证明当前模拟器的公开运行路径，不冒充物理手势、真机惯性或系统读屏验收。
+静态 WXML/WXSS 断言之外，用 `npm run devtools:sheet-proof -- --ws ws://127.0.0.1:9420` 验证共享弹层。先 `npm run devtools:runtime-proof -- prepare` 并在当前 IDE 完成编译，必要时用上面的 `auto` 启动自动化。脚本在采集前后核对同一编译挑战，在 ABC123 替身 Room 中分两次打开使用说明：`originalScroll` 检查原文四个主题，滚到底后末项底边须在正文视口内，原生滚动量须与实际内容偏移一致，原本就能完整显示时允许不滚动；`scroll` 仅在替身面板临时追加一个合成长文主题，沿用原模板，要求原生 `scrollTop` 从 0 到 60±0.5px、实际内容偏移 60±1px。两次都要求标题和把手位置与高度不变。`viewport` 保留 `wx.getWindowInfo()` 的原始窗口尺寸；隐藏原生底栏后渲染视口可能更高，滚动前后都用与正文同批查询的 `selectViewport().boundingClientRect()` 记录 `renderViewport`，按其 `height` 核对宿主、遮罩和正文上下边界，不用可能为零的 `bottom`、窗口高度或屏幕高度替代。还原原文并重新进入使用说明，核对内容后验证设置与首页共享拖拽跟手、停顿超过 80ms 后快甩关闭、过阈值后快速上推保持 open 并复位。结果写入 `.scratch/standin/sheet-runtime-proof/result.json`，任何一项失败都返回非零；结束时恢复替身并自动 `runtime-proof -- clean`。只证明当前模拟器的公开运行路径，不冒充物理手势、真机惯性或系统读屏验收。
 
 实际坐标点击复用本机受管 GUI 会话（统一环境治理文档 `docs/env-governance/gui-session.md`）：Harness 无官方后端时使用其中的 Windows 传输。每次动作都绑定新截图、窗口身份和 DPI；失焦、几何变化或遮挡产生的是证据无效，不能登记成产品按钮 FAIL。连续两次失效后停止自动输入并做一次人工对照，不继续用自写点按脚本推进安装包补丁。
 

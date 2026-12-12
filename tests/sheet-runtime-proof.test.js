@@ -34,6 +34,11 @@ test('CLI rejects unknown flags, missing values and non-websocket endpoints', as
 })
 
 function validResult() {
+  const bounds = () => ({
+    renderViewport: { width: 390, height: 844, top: 0, bottom: 0 },
+    host: { top: 0, bottom: 844, width: 390.4, height: 844 },
+    mask: { top: 0, bottom: 844, width: 390.4, height: 844 }
+  })
   const runtime = {
     status: 'confirmed', method: 'compiled-module-challenge', nonce: 'proof-a',
     modulePath: 'utils/__captureProbe.js', sourceFingerprint: 'source-a', projectPath: 'fixture'
@@ -44,14 +49,14 @@ function validResult() {
     runtimeAfter: { ...runtime },
     originalScroll: {
       viewportHeight: 565.075, scrollHeight: 598,
-      before: { topicCount: 4, scrollTop: 0, bodyBottom: 788.2, lastTopicTop: 720, lastTopicBottom: 821.525, chrome: { top: 154.125, height: 69 } },
-      after: { topicCount: 4, scrollTop: 33.6, bodyBottom: 788.2, lastTopicTop: 686.4, lastTopicBottom: 787.925, chrome: { top: 154.125, height: 69 } }
+      before: { ...bounds(), topicCount: 4, scrollTop: 0, bodyHeight: 565.075, bodyBottom: 788.2, lastTopicTop: 720, lastTopicBottom: 821.525, chrome: { top: 154.125, height: 69 } },
+      after: { ...bounds(), topicCount: 4, scrollTop: 33.6, bodyHeight: 565.075, bodyBottom: 788.2, lastTopicTop: 686.4, lastTopicBottom: 787.925, chrome: { top: 154.125, height: 69 } }
     },
     scroll: {
       viewportHeight: 565,
       scrollHeight: 1320,
-      before: { topicCount: 5, scrollTop: 0, lastTopicTop: 840, chrome: { top: 154, height: 69 } },
-      after: { topicCount: 5, scrollTop: 60, lastTopicTop: 780, chrome: { top: 154, height: 69 } }
+      before: { ...bounds(), topicCount: 5, scrollTop: 0, bodyHeight: 565, bodyBottom: 788, lastTopicTop: 840, chrome: { top: 154, height: 69 } },
+      after: { ...bounds(), topicCount: 5, scrollTop: 60, bodyHeight: 565, bodyBottom: 788, lastTopicTop: 780, chrome: { top: 154, height: 69 } }
     },
     gestures: {
       settings: {
@@ -76,6 +81,31 @@ function validResult() {
     restore: { storageMatches: true, cloud: 'restored', realAccessor: true, stubGone: true }
   }
 }
+
+test('help geometry uses the rendered viewport height while retaining the smaller native window', async () => {
+  const { assertSheetRuntimeProof } = await loadModule()
+  const result = validResult()
+  result.viewport.height = 762
+  assert.doesNotThrow(() => assertSheetRuntimeProof(result))
+  assert.equal(result.viewport.height, 762)
+  for (const scenario of ['originalScroll', 'scroll']) {
+    for (const phase of ['before', 'after']) {
+      for (const [label, mutate] of [
+        ['no rendered viewport', sample => { delete sample.renderViewport }],
+        ['viewport height is not its bottom', sample => { sample.renderViewport.height = 0 }],
+        ['host below rendered bounds', sample => { sample.host.bottom += 1 }],
+        ['mask above rendered bounds', sample => { sample.mask.top = -1 }],
+        ['body outside host', sample => { sample.host.bottom = 780; sample.host.height = 780 }],
+        ['rendered viewport too short', sample => { sample.renderViewport.height = 787 }],
+        ['body below rendered bounds', sample => { sample.bodyBottom = 845 }]
+      ]) {
+        const broken = structuredClone(result)
+        mutate(broken[scenario][phase])
+        assert.throws(() => assertSheetRuntimeProof(broken), undefined, [scenario, phase, label].join(' '))
+      }
+    }
+  }
+})
 
 test('original help reaches the last topic at its native limit or fits without scrolling', async () => {
   const { assertSheetRuntimeProof } = await loadModule()
