@@ -85,6 +85,18 @@ function calendarRenderState(state) {
   return render
 }
 
+const LOCAL_RECORDS_RETRY = {
+  refreshRetryVisible: true,
+  refreshRetryText: '刷新失败，点按重试',
+  refreshRetryLabel: '日历刷新失败，点按重试'
+}
+
+function canShowLocalRecords(state, roomCode, retrying = false) {
+  const retryable = state.blockedOutcome ? state.blockedOutcome.kind === 'retryable-failure' : retrying
+  return !state.hasLoadedRecords && Boolean(roomCode) && retryable
+    && Object.values(state.collections).some(collection => collection.records.length > 0)
+}
+
 function infoSheetContent(mode, extra = {}) {
   return { monthlyRecap: null, ...extra, infoSheetMode: mode, infoSheetName: INFO_SHEET_NAMES[mode] }
 }
@@ -95,7 +107,7 @@ function acceptsPanelTap(phase, content, event) {
   return revision === undefined || Number(revision) === content.revision
 }
 
-Page(withPageVisibility({
+const homePage = withPageVisibility({
   _panelRevision: 0,
   // null 表示跟随今天；短月只截短实际落点，不改目标日号。
   _targetDay: null,
@@ -183,18 +195,17 @@ Page(withPageVisibility({
     this._unsubscribeRecords = roomRecordsSync.subscribe((state, change) => this.renderRecordsSync(state, change))
   },
 
-  onShow() {
+  onShow(recordsState) {
     restoreTabBarOnShow(this)
     if (!this._pageViewport) this._pageViewport = readPageViewport()
     // 密度偏好在设置页切换；返回首页（tab onShow）时重读即刻生效，行高按新密度同一次重算。
     // 记录加载在这次调用里同步开始；配对状态随两份列表一起带回，不另查房间（#191）。
     const calendarDensity = this.getSavedCalendarDensity()
     // 隔日回来时所有日期内容一起更新；同日静默刷新保留当前投影的反馈与动画。
-    // 隐藏期间的新到记录只在这次可见投影里消费一次（#222）。先跑 Room 归属检查，
-    // 让换房清空照常发布，旧 Room 的日历和待播 id 都不会留到这次显示。
-    const recordsState = roomRecordsSync.readCurrentRoom()
     this.syncRoomSharing(this.data.partnerInvite && !roomPresence.isPartnerWelcomePending())
-    const revealSnapshot = !this.data.hasLoadedHomeData && recordsState.hasLoadedRecords
+    const hasHomeData = recordsState.hasLoadedRecords || this.data.hasLoadedHomeData
+      || canShowLocalRecords(recordsState, roomSession.getRoomCode())
+    const revealSnapshot = !this.data.hasLoadedHomeData && hasHomeData
     const newRecordIds = revealSnapshot ? [] : roomRecordsSync.consumeNewRecordIds()
     // 首帧由投影采样；已有日历才需要在这里判断是否跨日。
     const today = this.data.hasLoadedHomeData ? util.formatDate(new Date()) : null
@@ -202,7 +213,7 @@ Page(withPageVisibility({
     if (revealSnapshot) {
       // Launch 已预载好时，首个整月提交同时带上可见状态，不再先提交一帧隐藏日历（#239）。
       this.renderRecordsSync(recordsState, { calendarChanged: true, recordChange: null }, { calendarDensity })
-    } else if (recordsState.hasLoadedRecords && (!sameDay || newRecordIds.length)) {
+    } else if (hasHomeData && (!sameDay || newRecordIds.length)) {
       this.applyHomeCalendarState({ today, newRecordIds }, {
         fields: { calendarDensity },
         preserveRecordFeedback: sameDay
@@ -367,25 +378,38 @@ Page(withPageVisibility({
   },
 
   renderRecordsSync(state, { calendarChanged, recordChange }, extraFields = {}) {
-    const hadLoadedHomeData = this.data.hasLoadedHomeData
-    if (hadLoadedHomeData && !state.hasLoadedRecords) homepageSheets(this).dismiss({ all: true })
-    const shouldProjectCalendarChange = calendarChanged && (state.hasLoadedRecords || hadLoadedHomeData)
+    const roomCode = roomSession.getRoomCode()
+    const roomChanged = this._calendarRoomCode !== undefined && this._calendarRoomCode !== roomCode
+    this._calendarRoomCode = roomCode
+    const retryingLocal = !roomChanged && this.data.hasLoadedHomeData && this.data.refreshRetryVisible
+    const showLocal = canShowLocalRecords(state, roomCode, retryingLocal)
+    const hasHomeData = state.hasLoadedRecords || showLocal
+    const blocked = state.blockedOutcome && !showLocal
+    const invalidated = this.data.hasLoadedHomeData && (roomChanged || !hasHomeData)
+    if (invalidated) {
+      syncPill(this).clear()
+      if (!blocked) homepageSheets(this).dismiss({ all: true })
+    }
+    // 仍有同房已确认的本机记录时，首载失败留住行内重试；重试进行中也不换回骨架。
     const fields = {
       ...extraFields,
-      loading: state.loading,
-      refreshing: state.refreshing,
-      hasLoadedHomeData: state.hasLoadedRecords,
+      // 换房清空与新房首载是两次通知，中间也只显示骨架。
+      loading: !hasHomeData && !blocked,
+      refreshing: state.refreshing || (showLocal && state.loading),
+      hasLoadedHomeData: hasHomeData,
       roomStatus: state.roomStatus,
-      partnerInvite: this.updateInvitation(state.blockedOutcome ? '' : state.roomStatus),
-      ...state.retry
+      partnerInvite: this.updateInvitation(blocked ? '' : state.roomStatus),
+      ...(showLocal ? LOCAL_RECORDS_RETRY : state.retry)
     }
-    if (state.blockedOutcome) {
-      this.applyRoomStatusOutcome(state.blockedOutcome, fields)
-      // 换了 Room 而清空的记录：行内 Room 状态先盖住日历，再把日历换成清空后的样子，背后不留上一个 Room（#193）
-      if (shouldProjectCalendarChange) this.applyHomeCalendarState()
+    if (blocked) {
+      this.applyRoomStatusOutcome(state.blockedOutcome, { ...fields, roomPaired: false })
+      if (invalidated) {
+        homepageSheets(this).dismiss({ all: true })
+        this.applyHomeCalendarState({}, { fields: { hasLoadedHomeData: false } })
+      }
       return
     }
-    const partnerWelcome = this.data.partnerWelcome && state.hasLoadedRecords && state.roomStatus !== 'waiting'
+    const partnerWelcome = !invalidated && this.data.partnerWelcome && state.hasLoadedRecords && state.roomStatus !== 'waiting'
     Object.assign(fields, {
       noRoom: false,
       partnerWelcome,
@@ -395,16 +419,19 @@ Page(withPageVisibility({
       roomStatusAction: ''
     })
     const newRecordIds = this.data.pageHidden ? [] : roomRecordsSync.consumeNewRecordIds()
-    // 编辑页交给共享记录的记录变化（#195）：只有读到过记录的日历才播记录成功反馈，首次加载中的不播
-    if (shouldProjectCalendarChange) {
-      this.applyHomeCalendarState({ recordChange, newRecordIds }, { fields })
+    if (invalidated || (hasHomeData && (calendarChanged || !this.data.hasLoadedHomeData))) {
+      this.applyHomeCalendarState({
+        followToday: invalidated,
+        // 首次列表成功前不播本机记录反馈（#195）。
+        recordChange: hasHomeData && !invalidated && state.hasLoadedRecords ? recordChange : null,
+        newRecordIds
+      }, { fields, flip: invalidated ? 'none' : undefined })
     } else {
-      // 首次加载中的本地变化只更新骨架状态；可见快照到达后再一次投影整月（#239）。
       this.commitCalendar(this.withCalendarGeometry(fields))
     }
     if (state.pill) this.showSyncStatus(state.pill.text, state.pill)
     else this.hideSyncStatus()
-    this.revealPendingPartnerWelcome()
+    if (state.hasLoadedRecords) this.revealPendingPartnerWelcome()
   },
 
   // overrides 决定投影：年月、今天，以及这次的记录变化（recordChange：投影据此给出记录成功反馈，
@@ -455,7 +482,7 @@ Page(withPageVisibility({
       ...monthNavState(year, month),
       year,
       month,
-      ...this._calendarMarks({ flip, emphasis })
+      ...(fields.hasLoadedHomeData === false ? this._clearedCalendarMarks() : this._calendarMarks({ flip, emphasis }))
     }
     // A remote arrival queued before an editor save must not erase that later save's feedback on return.
     if (preserveRecordFeedback) {
@@ -751,8 +778,7 @@ Page(withPageVisibility({
   quickPeriod() {
     this.openProjectedEntry(this._periodQuickAction)
   },
-  // page-hidden 由 withPageVisibility 在这里跑完之后才挂。issue #167：记录成功反馈要在那之前收掉，
-  // 反馈在 page-hidden 下按住不播，先挂 page-hidden 会让 ♥ 和色带在离场途中消失
+  // 记录成功反馈先于共享可见性钩子收掉（#167），避免半途暂停隐藏 ♥ 或色带。
   onHide() {
     homepageSheets(this).dismiss()
     const reset = this.releaseDateDial()
@@ -804,7 +830,14 @@ Page(withPageVisibility({
   hideSyncStatus() {
     syncPill(this).hide()
   }
-}))
+})
+
+// 先清上一个 Room 的投影，再由共用可见性钩子恢复画面与动画。
+const showHomeWithVisibility = homePage.onShow
+homePage.onShow = function () {
+  return showHomeWithVisibility.call(this, roomRecordsSync.readCurrentRoom())
+}
+Page(homePage)
 
 // 日历动画记号在 a、b 间交替：同一段动画要从头再播，类名必须变（issue #165）
 function nextCalendarToken(current, kind) {
