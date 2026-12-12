@@ -33,7 +33,7 @@ test('palette guardrail flags hex colors outside the DESIGN.md palette', () => {
 })
 
 test('palette guardrail accepts registered colors regardless of case or shorthand', () => {
-  const css = '.a { color: #ffab9f; }\n.b { color: #fff; }\n.c { background: #15141a; }'
+  const css = '.a { color: #ffab9f; }\n.b { color: #fff; }\n.c { background: #0a1b1b; }'
   assert.deepEqual(findOffPaletteHexes(css), [])
 })
 
@@ -217,7 +217,14 @@ test('DESIGN registers the five text opacity tiers and retires per-element alpha
 const SEMANTIC_COLOR_TOKENS = {
   '--color-danger': '#F97373',
   '--color-memory': '#9DE2CF',
-  '--text-on-accent': '#15141A'
+  '--text-on-accent': '#0A1B1B',
+  '--text-primary': '#E3F3EB',
+  '--text-secondary': '#B1C9C1',
+  '--aurora-bg': '#0A1B1B',
+  '--aurora-mid': '#143A32',
+  '--aurora-bg2': '#091B1B',
+  '--aurora-pink': '#FFAB9F',
+  '--aurora-gold': '#F4C57C'
 }
 
 test('semantic color tokens keep danger, memory and accent-label literals in the app token block', () => {
@@ -408,9 +415,9 @@ test('the settings danger zone is set apart from the regular groups by a larger 
 
 test('glass fallback fill has a single token source', () => {
   const tokens = appCustomProperties()
-  assert.equal(tokens['--glass-fallback'], 'rgba(25,23,31,0.88)')
+  assert.equal(tokens['--glass-fallback'], '#0A1B1B')
 
-  const fallbackPattern = /rgba\(\s*25\s*,\s*23\s*,\s*31\s*,\s*0\.88\s*\)/
+  const fallbackPattern = /rgba\(\s*25\s*,\s*23\s*,\s*31\s*,\s*0\.88\s*\)|rgba\(\s*10\s*,\s*27\s*,\s*27\s*,\s*1(?:\.0+)?\s*\)/
   const violations = []
   for (const file of listWxssFiles(repoRoot)) {
     const relative = path.relative(repoRoot, file).replaceAll('\\', '/')
@@ -425,37 +432,34 @@ test('glass fallback fill has a single token source', () => {
   assert.deepEqual(violations, [])
 })
 
-test('premium cards own clipping and an ordered rose-white-lavender prism hairline', () => {
+test('jade reading surfaces stay matte, frameless and free of decorative reflections', () => {
   const card = declsFor('app.wxss', '.premium-card')
   assert.equal(card.position, 'relative')
   assert.equal(card.overflow, 'hidden')
-
-  const edge = declsFor('app.wxss', '.premium-card::after')
-  assert.equal(edge.height, '1px')
-  assert.match(edge.background, /^linear-gradient\(90deg,/)
-  const stops = [...edge.background.matchAll(/transparent|rgba\([^)]*\)/g)].map((match) => match[0])
-  assert.deepEqual(stops, [
-    'transparent',
-    'rgba(255,171,159,0.42)',
-    'rgba(255,255,255,0.30)',
-    'rgba(196,160,210,0.32)',
-    'transparent'
-  ])
-})
-
-test('premium cards use directional refraction and velvet tint without a duplicate inset top line', () => {
-  const card = declsFor('app.wxss', '.premium-card')
-  assert.equal(card.background, 'linear-gradient(rgba(255,255,255,0.095), rgba(255,255,255,0.035)), var(--glass-fallback)')
-  assert.equal(card['border-top'], '1px solid rgba(255,255,255,0.16)')
-  assert.equal(card['border-right'], '1px solid rgba(255,255,255,0.08)')
-  assert.equal(card['border-bottom'], '1px solid rgba(255,255,255,0.04)')
-  assert.equal(card['border-left'], '1px solid rgba(255,255,255,0.08)')
-  assert.equal(card['box-shadow'], '0 16rpx 64rpx rgba(0,0,0,0.2)')
-  assert.doesNotMatch(card['box-shadow'], /inset\s+0\s+1px\s+0/, 'the prism is the only top hairline')
+  for (const [file, selector] of [
+    ['app.wxss', '.premium-card'], ['app.wxss', '.quiet-card'],
+    ['pages/period/period.wxss', '.cycle-card'], ['pages/period/period.wxss', '.skeleton-card'],
+    ['pages/settings/settings.wxss', '.settings-preferences']
+  ]) {
+    const css = readSource(path.join(repoRoot, file), 'utf8')
+    const decls = declsFor(file, selector)
+    assert.equal(decls.background, 'transparent', selector)
+    for (const property of ['border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-radius']) {
+      assert.equal(decls[property] ?? '0', '0', selector + ' ' + property)
+    }
+    for (const property of ['background-image', 'box-shadow', 'backdrop-filter', '-webkit-backdrop-filter']) {
+      assert.equal(decls[property] ?? 'none', 'none', selector + ' ' + property)
+    }
+    for (const rule of parseWxssRules(css)) {
+      if (rule.selectors.some(name => name === selector + '::after' || name === selector + '::before')) {
+        assert.equal(rule.decls.content, 'none', selector + ' reflection')
+      }
+    }
+  }
 })
 
 // issue #104：绑定页紫粉试点（issue #86–#89）结论是「不推广」，页面级 --bind-* token 与
-// 例外色板整体退役；色板护栏回到 deny-by-default 单一 Aurora 色板（tests/designTokens.js），
+// 例外色板整体退役；色板护栏回到 deny-by-default 单一墨玉色板（tests/designTokens.js），
 // 绑定页任何紫粉字面量会被「every WXSS file uses only DESIGN.md palette hex colors」直接拒绝。
 
 const CTA_FILL_SELECTORS = [
@@ -653,16 +657,8 @@ test('press color does not ride a gradient image', () => {
 // 它不是装饰渐变，也不是新的 CTA 填充。任意新渐变仍然拒绝。
 const GRADIENT_FILL_ALLOWLIST = new Set(
   [
-    // 极光基底与三个色团、导航头辉光、卡缘高光、底部 sheet 面板、周期卡：装饰性渐变，非可操作填充
+    // 墨玉画布固定渐变；普通列表、顶栏和统计区不得叠装饰光斑。
     ['app.wxss', '.page::before'],
-    ['app.wxss', '.aurora-bloom-violet'],
-    ['app.wxss', '.aurora-bloom-rose'],
-    ['app.wxss', '.aurora-bloom-lavender'],
-    ['app.wxss', '.header-gradient::before'],
-    ['app.wxss', '.header-gradient::after'],
-    ['pages/shared/nav-bar.wxss', '.header-gradient::before'],
-    ['pages/shared/nav-bar.wxss', '.header-gradient::after'],
-    ['app.wxss', '.premium-card::after'],
     ['pages/index/index.wxss', '.calendar-jump-sheet'],
     ['pages/index/index.wxss', '.day-action-sheet'],
     ['pages/index/index.wxss', '.confirmation-panel'],
@@ -683,11 +679,7 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     ['pages/memory/edit/edit.wxss', '.confirmation-panel'],
     ['pages/settings/settings.wxss', '.confirmation-panel'],
     ['pages/bind/bind.wxss', '.confirmation-panel'],
-    ['pages/period/period.wxss', '.cycle-card'],
-    // 平涂 tint 图像层叠在海军回退上。不是装饰渐变，也不是 CTA 填充。
-    ['app.wxss', '.premium-card'],
-    ['app.wxss', '.quiet-card'],
-    ['pages/shared/glass-buttons.wxss', '.quiet-card'],
+    // 下列平涂层只为控件提供实底。
     ['app.wxss', '.header-gradient'],
     ['pages/shared/nav-bar.wxss', '.header-gradient'],
     ['app.wxss', '.sync-pill'],
@@ -713,8 +705,6 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     ['pages/period/edit/edit.wxss', '.segment-control'],
     // #273：症状选中态的 16% 玫瑰平涂叠玻璃回退，不是实色主按钮。
     ['pages/period/edit/edit.wxss', '.symptom-chip.active'],
-    ['pages/period/period.wxss', '.skeleton-card'],
-    ['pages/period/period.wxss', '.record-empty'],
     // #236：共享表单规则及两个 @import 调用页核对同一份既有平涂登记。
     ['pages/shared/record-form.wxss', '.form-picker'],
     ['pages/shared/record-form.wxss', '.form-input'],
@@ -802,7 +792,7 @@ test('CTA fill guardrail flags unregistered gradient and literal rose fills', ()
 
   // 已登记装饰例外与合规填充不误伤
   const legit = [
-    ['pages/period/period.wxss', '.cycle-card { background: linear-gradient(135deg, rgba(255,171,159,0.18), rgba(196,160,210,0.12)), var(--glass-fallback); }'],
+    ['app.wxss', '.page::before { background: linear-gradient(180deg, var(--aurora-mid) 0%, var(--aurora-bg) 60%, var(--aurora-bg2) 100%); }'],
     // issue #104：绑定页选中 tab 收敛回 var(--aurora-pink) 玫瑰填充，var() 填充照旧不误伤
     ['pages/bind/bind.wxss', '.tab.active { background: var(--aurora-pink); }'],
     ['pages/period/edit/edit.wxss', '.flow-chip.active { background: rgba(255,171,159,0.08); }'],
@@ -1076,8 +1066,7 @@ const REGISTERED_GLOWS = [
   'app.wxss .brand-heart-ring-echo',
   'pages/shared/brand-hearts.wxss .brand-heart-frame',
   'pages/shared/brand-hearts.wxss .brand-heart-ring-echo',
-  'pages/period/period.wxss .memory-heart',
-  'pages/period/period.wxss .cycle-card'
+  'pages/period/period.wxss .memory-heart'
 ]
 const ELEVATION_RGB = new Set(['0,0,0', '5,8,22', '21,20,26', '255,255,255'])
 
@@ -1122,7 +1111,7 @@ test('glows sit only on the places DESIGN.md registers', () => {
   const design = readSource(path.join(repoRoot, 'DESIGN.md'), 'utf8')
   for (const registered of [
     'text-shadow: 0 0 10px rgba(157,226,207,0.3)',
-    '0 16rpx 64rpx rgba(255,171,159,0.15)',
+    '统计区不投影',
     '`.jump-option::after`',
     '经期编辑页选中的状态、经量和症状芯片'
   ]) {

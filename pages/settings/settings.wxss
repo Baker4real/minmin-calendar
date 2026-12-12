@@ -2,7 +2,6 @@
 @import '../shared/room-code.wxss';
 @import '../shared/segmented-control.wxss';
 
-/* ===== Aurora Bloom: Settings ===== */
 /* 第一组离顶栏 24rpx，与记录页、编辑页的首块顶距同一角色（issue #164） */
 .content {
   padding: var(--space-page-first-block) var(--space-page-gutter) 30rpx;
@@ -22,11 +21,10 @@
   letter-spacing: var(--letter-spacing-assist);
   color: rgba(255,255,255,0.92);
 }
-/* 常规设置共用一个连续底面，保证最亮背景上的次要文字仍清楚。 */
+/* 组间用细线与留白区分。 */
 .settings-preferences {
   padding: var(--space-page-gutter) 0 0;
-  background: var(--glass-fallback);
-  border-radius: var(--radius-card);
+  background: transparent;
   overflow: hidden;
 }
 .settings-preferences .settings-group:last-child {
@@ -73,7 +71,7 @@ button.settings-share-invite {
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-assist);
-  color: rgba(255,255,255,0.92);
+  color: var(--text-primary);
 }
 .menu-arrow {
   color: var(--text-secondary);

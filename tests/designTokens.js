@@ -3,19 +3,18 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { readSource } = require('./sourceFiles')
 
-// 色板唯一权威是 DESIGN.md（含警示红、极光中间色、tab 未选中等补登色）；色板变更时同步本表
+// 色板唯一权威是 DESIGN.md；色板变更时同步本表。
 const PALETTE_HEXES = [
   '#FFAB9F',
-  '#C4A0D2',
   '#9DE2CF',
   '#F4C57C',
   '#FFFFFF',
-  '#15141A',
-  '#23191F',
-  '#211E28',
-  '#422637',
-  '#F97373',
-  '#A8A3AE'
+  '#0A1B1B',
+  '#143A32',
+  '#091B1B',
+  '#E3F3EB',
+  '#B1C9C1',
+  '#F97373'
 ]
 
 // DESIGN 登记的按压缩放区间：Pressed 用 transform: scale(0.94–0.98)
