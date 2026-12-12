@@ -326,11 +326,11 @@ function buildDayDetailsByDate(days, { periods, memories, today, roomPaired, per
         if (detail.flowLabel) meta.push(`经量 ${detail.flowLabel}`)
         if (detail.symptomText) meta.push(detail.symptomText)
         const authorLabel = cycle.recordAuthorLabel(period, { paired: roomPaired === true })
-        const note = cycle.recordNoteSummary(period.note)
+        const note = String(period.note || '').trim()
         return withAuthorLabel({
           key: periodKeys[index],
           recordId: recordIdentity(period),
-          ...describePeriodDetail(range, authorLabel, today, note),
+          ...describePeriodDetail(range, authorLabel, today, cycle.recordNoteSummary(note)),
           note,
           metaText: meta.join(' · ')
         }, authorLabel)

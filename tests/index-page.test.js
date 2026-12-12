@@ -209,7 +209,7 @@ test('day sheet record actions and details retain their visible and accessible b
   assert.match(wxml.slice(detailAt, detailAt + 240), /day-detail-fade/)
 })
 
-test('period detail notes render one conditional ellipsis row below the status metadata', () => {
+test('day details wrap full notes below author and status, before tags in the native scrolling body', () => {
   const wxml = readIndexWxml()
   const wxss = readIndexWxss()
   const period = wxml.slice(
@@ -217,11 +217,18 @@ test('period detail notes render one conditional ellipsis row below the status m
     wxml.indexOf('class="day-detail-row memory-detail"')
   )
   assert.match(period, /<text wx:if="\{\{item\.note\}\}" class="text-pair-desc detail-meta detail-note">\{\{item\.note\}\}<\/text>/)
-  assert.ok(period.indexOf('{{item.metaText}}') < period.indexOf('{{item.note}}'))
-  const note = ruleBody(wxss, '.detail-note')
-  assert.match(note, /white-space:\s*nowrap/)
-  assert.match(note, /overflow:\s*hidden/)
-  assert.match(note, /text-overflow:\s*ellipsis/)
+  const order = ['authorLabel', 'range', 'note', 'metaText'].map(key => period.indexOf('{{item.' + key + '}}'))
+  assert.ok(order.every((position, i) => position >= 0 && (!i || position > order[i - 1])))
+  const sheet = wxml.slice(wxml.indexOf('sheet-slide-dayActions'))
+  const body = sheet.slice(sheet.indexOf('<scroll-view'), sheet.indexOf('</scroll-view>'))
+  assert.match(body, /class="sheet-body" scroll-y="\{\{true\}\}"/)
+  for (const kind of ['period', 'memory']) assert.ok(body.includes('day-detail-row ' + kind + '-detail'))
+  for (const selector of ['.detail-note', '.memory-detail .detail-main']) {
+    const note = ruleBody(wxss, selector)
+    assert.match(note, /white-space:\s*pre-wrap/)
+    assert.match(note, /overflow-wrap:\s*anywhere/)
+    assert.doesNotMatch(note, /overflow:\s*hidden|text-overflow:\s*ellipsis|line-clamp/)
+  }
 })
 
 test('day sheet separates meanings from records or actions and centers compact action content', () => {

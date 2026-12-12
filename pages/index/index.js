@@ -87,7 +87,14 @@ function infoSheetContent(mode, extra = {}) {
   return { monthlyRecap: null, ...extra, infoSheetMode: mode, infoSheetName: INFO_SHEET_NAMES[mode] }
 }
 
+function acceptsPanelTap(phase, content, event) {
+  if (phase !== 'open' || !content) return false
+  const revision = event.currentTarget.dataset.revision
+  return revision === undefined || Number(revision) === content.revision
+}
+
 Page(withPageVisibility({
+  _panelRevision: 0,
   // null 表示跟随今天；短月只截短实际落点，不改目标日号。
   _targetDay: null,
   // 自动落点不算一次点按；只有明确选过的日期可以再点打开。
@@ -346,6 +353,7 @@ Page(withPageVisibility({
 
   renderRecordsSync(state, { calendarChanged, recordChange }, extraFields = {}) {
     const hadLoadedHomeData = this.data.hasLoadedHomeData
+    if (hadLoadedHomeData && !state.hasLoadedRecords) homepageSheets(this).dismiss({ all: true })
     const shouldProjectCalendarChange = calendarChanged && (state.hasLoadedRecords || hadLoadedHomeData)
     const fields = {
       ...extraFields,
@@ -442,11 +450,11 @@ Page(withPageVisibility({
     if (dateChanged && this.data.monthPickerMounted && !overrides.followToday) {
       Object.assign(update, buildJumpYearState(this.data.jumpYear, util.parseDate(today)))
     }
-    if (this.data.dayActionsMounted) {
+    if (this.data.dayActionsVisible) {
       Object.assign(update, this.selectedDayState(state.selectedDate))
     }
-    if (this.data.infoSheetMounted && this.data.infoSheetMode === 'recap') {
-      update.monthlyRecap = state.monthlyRecap
+    if (this.data.infoSheetVisible && this.data.infoSheetMode === 'recap') {
+      update.monthlyRecap = this.panelContent(state.monthlyRecap)
     }
     this.commitCalendar(this.withCalendarGeometry(update))
   },
@@ -597,9 +605,15 @@ Page(withPageVisibility({
   },
 
   openMonthlyRecap() {
+    if (this.data.noRoom || !this.data.hasLoadedHomeData) return
     homepageSheets(this).open('infoSheet', infoSheetContent('recap', {
-      monthlyRecap: this._monthlyRecap
+      monthlyRecap: this.panelContent(this._monthlyRecap)
     }))
+  },
+
+  // 同日重开也要区分两次挂载，不能让上一版的点击编辑或复制当前内容。
+  panelContent(content) {
+    return { ...content, revision: ++this._panelRevision }
   },
 
   closeInfoSheet() {
@@ -615,9 +629,9 @@ Page(withPageVisibility({
     return { calendarEmphasis: nextCalendarToken(this.data.calendarEmphasis, 'predict') }
   },
 
-  copyMonthlyRecap() {
+  copyMonthlyRecap(e) {
     const recap = this.data.monthlyRecap
-    if (!recap || !recap.shareText) return
+    if (!acceptsPanelTap(this.data.infoSheetPhase, recap, e) || !recap.shareText) return
     wx.setClipboardData({
       data: recap.shareText,
       success: () => wx.showToast({ title: '已复制小结', icon: 'none' }),
@@ -637,21 +651,19 @@ Page(withPageVisibility({
   openSelectedDay() {
     const date = this.data.selectedDate
     const detail = this._dayDetailsByDate[date]
-    if (!detail || this.data.noRoom || !this.data.hasLoadedHomeData || this.data.dayActionsPhase === 'open') return
-    if (detail.periods.length || detail.memories.length) {
-      this.showDayDetail(date)
-      return
-    }
-    homepageSheets(this).open('dayActions', {
-      daySheetMode: 'actions',
-      dayDetailFade: false,
-      ...this.selectedDayState(date)
-    })
+    if (!detail || this.data.noRoom || !this.data.hasLoadedHomeData || this.data.dayActionsVisible) return
+    homepageSheets(this).open('dayActions', this.selectedDayState(date))
+  },
+
+  dayDetailForTap(e) {
+    const { monthPickerMounted, infoSheetMounted, selectedDayDetail, dayActionsPhase } = this.data
+    if (monthPickerMounted || infoSheetMounted || !acceptsPanelTap(dayActionsPhase, selectedDayDetail, e)) return null
+    return selectedDayDetail.isFuture ? null : selectedDayDetail
   },
 
   onDayActionTap(e) {
     const action = e.currentTarget.dataset.action
-    const detail = this.data.selectedDayDetail
+    const detail = this.dayDetailForTap(e)
     if (!detail || !detail.actions.some(item => item.key === action)) return
     const entry = action === 'period' ? detail.periodAction : action === 'memory' ? detail.memoryAction : null
     if (!entry) return
@@ -660,11 +672,12 @@ Page(withPageVisibility({
   },
 
   onDayRecordTap(e) {
-    if (!this.data.selectedDayDetail || this.data.selectedDayDetail.isFuture) return
-    const kind = e.currentTarget.dataset.kind
-    const recordId = e.currentTarget.dataset.id
-    if (!recordId) return
+    const detail = this.dayDetailForTap(e)
+    if (!detail || this.data.daySheetMode !== 'detail') return
+    const { kind, id: recordId } = e.currentTarget.dataset
+    if (!recordId || (kind !== 'period' && kind !== 'memory')) return
     const collection = kind === 'memory' ? 'memories' : 'periods'
+    if (!detail[collection].some(row => row.recordId === recordId)) return
     const recordsState = roomRecordsSync.getState()
     const record = recordsState.collections[collection].records.find(item => (item._id || item.id) === recordId)
     if (!record) return
@@ -689,24 +702,16 @@ Page(withPageVisibility({
     homepageSheets(this).systemBack()
   },
 
-  showDayDetail(date) {
-    const fadingIn = this.data.dayActionsMounted
-      && this.data.daySheetMode === 'actions'
-      && this.data.dayActionsPhase !== 'leaving'
-
-    homepageSheets(this).open('dayActions', {
-      daySheetMode: 'detail',
-      dayDetailFade: fadingIn,
-      ...this.selectedDayState(date)
-    })
-  },
-
   selectedDayState(date) {
-    const detail = this._dayDetailsByDate[date]
+    const projected = this._dayDetailsByDate[date]
+    const detail = projected.isFuture ? { ...projected, periods: [], memories: [] } : projected
+    const hasRows = detail.periods.length + detail.memories.length > 0
     return {
+      daySheetMode: hasRows ? 'detail' : 'actions',
+      dayDetailFade: hasRows && this.data.dayActionsPhase === 'open' && this.data.daySheetMode === 'actions',
       selectedDateSubtitle: detail.subtitle,
       selectedDateIsFuture: detail.isFuture,
-      selectedDayDetail: detail
+      selectedDayDetail: this.panelContent(detail)
     }
   },
 
@@ -720,6 +725,7 @@ Page(withPageVisibility({
   // page-hidden 由 withPageVisibility 在这里跑完之后才挂。issue #167：记录成功反馈要在那之前收掉，
   // 反馈在 page-hidden 下按住不播，先挂 page-hidden 会让 ♥ 和色带在离场途中消失
   onHide() {
+    homepageSheets(this).dismiss()
     const reset = this.releaseDateDial()
     if (this.data.dialPainted) this.setData(reset)
     this.clearRecordFeedback()
@@ -732,6 +738,7 @@ Page(withPageVisibility({
   },
 
   onUnload() {
+    homepageSheets(this).dismiss({ all: true })
     this._dialReady = false
     this.releaseDateDial()
     if (this._unsubscribeRecords) this._unsubscribeRecords()

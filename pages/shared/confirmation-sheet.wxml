@@ -115,6 +115,7 @@
       wx:key="key"
       class="day-detail-row period-detail"
       data-kind="period"
+      data-revision="{{selectedDayDetail.revision}}"
       data-id="{{item.recordId}}"
       bindtap="onDayRecordTap"
       aria-role="button"
@@ -127,8 +128,8 @@
       <view class="detail-copy">
         <text class="text-pair-title detail-title">经期<text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
         <text class="text-pair-desc detail-main">{{item.range}}</text>
-        <text wx:if="{{item.metaText}}" class="text-pair-desc detail-meta">{{item.metaText}}</text>
         <text wx:if="{{item.note}}" class="text-pair-desc detail-meta detail-note">{{item.note}}</text>
+        <text wx:if="{{item.metaText}}" class="text-pair-desc detail-meta">{{item.metaText}}</text>
       </view>
       <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>
     </view>
@@ -138,6 +139,7 @@
       wx:key="key"
       class="day-detail-row memory-detail"
       data-kind="memory"
+      data-revision="{{selectedDayDetail.revision}}"
       data-id="{{item.recordId}}"
       bindtap="onDayRecordTap"
       aria-role="button"
@@ -159,6 +161,7 @@
       wx:key="key"
       class="sheet-action {{daySheetMode == 'detail' ? 'compact' : ''}}"
       data-action="{{item.key}}"
+      data-revision="{{selectedDayDetail.revision}}"
       bindtap="onDayActionTap"
       aria-role="button"
       aria-label="{{item.label}}"
@@ -229,7 +232,7 @@
         <text class="text-pair-desc recap-highlight" aria-hidden="true">{{item.summary}}</text>
       </view>
     </view>
-    <view class="copy-recap button-primary" bindtap="copyMonthlyRecap" aria-role="button" aria-label="复制小结" hover-start-time="20" hover-stay-time="70" hover-class="copy-recap-hover">复制小结</view>
+    <view class="copy-recap button-primary" data-revision="{{monthlyRecap.revision}}" bindtap="copyMonthlyRecap" aria-role="button" aria-label="复制小结" hover-start-time="20" hover-stay-time="70" hover-class="copy-recap-hover">复制小结</view>
   </view>
 </template>
 

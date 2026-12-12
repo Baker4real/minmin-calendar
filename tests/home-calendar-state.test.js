@@ -1104,7 +1104,7 @@ test('day detail period entries read out their range, status and paired author',
   ])
 })
 
-test('day detail period entries show the shared note summary and read it after the author', () => {
+test('day detail period entries show full multiline notes and read a short summary after the author', () => {
   const periods = [
     { _id: 'p-note', startDate: '2026-08-12', endDate: '2026-08-12', status: 'known-end', note: '  第一天\n  有点累  ', createdByMe: true },
     { _id: 'p-long', startDate: '2026-08-12', endDate: '2026-08-12', status: 'known-end', note: '傍晚沿着河边慢慢走\n聊了很多以后想去的地方还买了两杯热可可', createdByMe: false },
@@ -1120,8 +1120,8 @@ test('day detail period entries show the shared note summary and read it after t
   }).dayDetailsByDate['2026-08-12']
 
   assert.deepEqual(detail.periods.map(item => item.note), [
-    '第一天 有点累',
-    '傍晚沿着河边慢慢走 聊了很多以后想去的地…',
+    '第一天\n  有点累',
+    '傍晚沿着河边慢慢走\n聊了很多以后想去的地方还买了两杯热可可',
     ''
   ])
   assert.deepEqual(detail.periods.map(item => item.ariaLabel), [

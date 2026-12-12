@@ -14,25 +14,21 @@ function leaveSheet(page, lifecycle, extra) {
 const registry = [
   {
     name: 'infoSheet',
+    clear: { infoSheetMode: '', infoSheetName: '' },
     close(page, lifecycle, extra) {
       lifecycle.leave(page, () => {
-        page.setData({ infoSheetMode: '', infoSheetName: '', monthlyRecap: null })
-      }, { ...page._predictionEmphasisPatch(), ...extra })
+        page.setData(this.clear)
+      }, { ...page._predictionEmphasisPatch(), ...extra, monthlyRecap: null })
     }
   },
   { name: 'monthPicker', close: leaveSheet },
   {
     name: 'dayActions',
+    clear: { daySheetMode: 'actions', dayDetailFade: false, selectedDateSubtitle: '', selectedDateIsFuture: false },
     close(page, lifecycle, extra) {
       lifecycle.leave(page, () => {
-        page.setData({
-          daySheetMode: 'actions',
-          dayDetailFade: false,
-          selectedDateSubtitle: '',
-          selectedDateIsFuture: false,
-          selectedDayDetail: null
-        })
-      }, extra)
+        page.setData(this.clear)
+      }, { ...extra, selectedDayDetail: null })
     }
   }
 ].map(entry => ({
@@ -43,7 +39,6 @@ const registry = [
 }))
 
 const decoratePage = sheetPageDecorator({
-  phaseKeys: registry.map(entry => entry.phaseKey),
   mountedKeys: registry.map(entry => entry.mountedKey)
 })
 
@@ -85,7 +80,20 @@ function homepageSheets(page) {
       }
     }
     page._homepageSheets = {
+      dismiss({ all = false } = {}) {
+        const patch = {}
+        for (const entry of sheets) {
+          if (!entry.lifecycle.isMounted(page)) continue
+          if (all || entry.name === 'dayActions' || (entry.name === 'infoSheet' && page.data.infoSheetMode === 'recap')) {
+            Object.assign(patch, entry.lifecycle.dismissPatch(), entry.clear)
+          }
+        }
+        if (Object.keys(patch).length) {
+          page.setData(decoratePage(page, { ...patch, selectedDayDetail: null, monthlyRecap: null }))
+        }
+      },
       open(name, extra) {
+        if (page.data.pageHidden) return
         find(name).lifecycle.open(page, extra)
       },
       close(name) {
