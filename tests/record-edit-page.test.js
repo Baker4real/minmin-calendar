@@ -24,7 +24,8 @@ const period = records[0]
 const cloudRoute = (app, spec, action) => app.cloud.when({ name: 'dataOp', data: { action, collection: spec.collection } })
 const writes = app => app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action !== 'list').map(call => call.data)
 const form = (page, spec) => Object.fromEntries(Object.keys(spec.fields).map(key => [key, page.data[key]]))
-const draftKey = (spec, id = 'new') => `recordDraft:${spec.collection}:${id}`
+const draftKey = (spec, id = 'new') => `recordDraft:${spec.collection}:${id === 'new' ? 'new:bound' : id}`
+const newDraft = fields => ({ roomCode: 'ROOM01', ...fields })
 const editUrl = (spec, options = {}) => `/pages/${spec.kind}/edit/edit?${new URLSearchParams(options)}`
 const cell = (page, date = '2026-09-20') => page.data.days.find(day => day.date === date)
 
@@ -1280,7 +1281,7 @@ test('period: opening the inline owner matches editing that owner and preserves 
   assert.equal(app.currentPage.data.id, existing._id)
   assert.equal(app.currentPage.data.isEdit, true)
   assert.equal(app.currentPage.data.authorLabel, 'TA 记的')
-  assert.deepEqual(JSON.parse(app.storage[draftKey(period)]), {
+  assert.deepEqual(JSON.parse(app.storage[draftKey(period)]), { roomCode: 'ROOM01',
     startDate: '2026-09-03', endDate: '2026-09-04', status: 'known-end', note: '保留新建草稿', flow: '', symptoms: []
   })
 
@@ -1341,7 +1342,7 @@ for (const choice of [
       assert.equal(app.currentPage.data.startDate, '2026-09-01')
       assert.equal(app.currentPage.data.endDate, '2026-09-05')
       assert.deepEqual(writes(app), [])
-      assert.deepEqual(JSON.parse(app.storage[draftKey(period)]), {
+      assert.deepEqual(JSON.parse(app.storage[draftKey(period)]), { roomCode: 'ROOM01',
         startDate: '2026-09-03', endDate: '2026-09-04', status: 'known-end', note: '', flow: '', symptoms: []
       }, 'editing the owner keeps the unfinished new-record draft')
       await app.dispatch(app.currentPage, 'goBack')
@@ -2271,7 +2272,7 @@ for (const spec of records) {
         : { date: routeDate, note: '入口初值' }
       const stored = { ...routeForm, note: '草稿输入', ...(spec.kind === 'period' ? { flow: 'heavy', symptoms: ['cramps'] } : {}) }
       const id = mode === 'edit' ? 'existing' : 'new'
-      const app = setup(t, { storage: { [draftKey(spec, id)]: JSON.stringify(stored) } })
+      const app = setup(t, { storage: { [draftKey(spec, id)]: JSON.stringify(mode === 'new' ? newDraft(stored) : stored) } })
       const routeOptions = {
         ...(mode === 'edit' ? { id } : {}),
         [spec.dateField]: routeDate,
@@ -2299,16 +2300,16 @@ for (const spec of records) {
     const stored = spec.kind === 'period'
       ? { startDate: '2026-09-18', endDate: '2026-09-19', status: 'known-end', note: '那天的草稿', flow: 'heavy', symptoms: ['cramps'] }
       : { date: '2026-09-18', note: '那天的草稿' }
-    const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(stored) } })
+    const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(newDraft(stored)) } })
     const otherRoute = { [spec.dateField]: '2026-09-20' }
     const { page: otherDate } = await openEditor(app, spec, otherRoute)
     assert.equal(otherDate.data[spec.dateField], '2026-09-20')
     assert.equal(otherDate.data.note, '')
     assert.equal(otherDate.data.draftRestored, false)
-    assert.deepEqual(JSON.parse(app.storage[draftKey(spec)]), stored, 'a different date does not consume the draft')
+    assert.deepEqual(JSON.parse(app.storage[draftKey(spec)]), newDraft(stored), 'a different date does not consume the draft')
     await app.dispatch(otherDate, 'goBack')
     await app.flush()
-    assert.deepEqual(JSON.parse(app.storage[draftKey(spec)]), stored, 'an unchanged different-date visit neither writes nor clears')
+    assert.deepEqual(JSON.parse(app.storage[draftKey(spec)]), newDraft(stored), 'an unchanged different-date visit neither writes nor clears')
 
     app.wx.navigateTo({ url: editUrl(spec, { [spec.dateField]: '2026-09-18' }) })
     await app.settle()
@@ -2318,7 +2319,7 @@ for (const spec of records) {
 
   test(`${spec.kind}: saving an untouched new form preserves the draft for another date`, async t => {
     const stored = { ...spec.fields, [spec.dateField]: '2026-09-18', note: '别的日子还没写完' }
-    const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(stored) } })
+    const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(newDraft(stored)) } })
     const { home, page } = await openEditor(app, spec)
     assert.equal(page.data.draftRestored, false)
     app.hide()
@@ -2331,7 +2332,7 @@ for (const spec of records) {
     cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
     await app.advance(1000)
     assert.equal(app.currentPage, home)
-    assert.equal(app.storage[draftKey(spec)], JSON.stringify(stored))
+    assert.equal(app.storage[draftKey(spec)], JSON.stringify(newDraft(stored)))
     app.wx.navigateTo({ url: editUrl(spec, { [spec.dateField]: '2026-09-18' }) })
     await app.settle()
     assert.equal(app.currentPage.data.draftRestored, true)
