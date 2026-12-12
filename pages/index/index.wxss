@@ -2,10 +2,7 @@
 @import '../shared/retry-row.wxss';
 @import '../shared/empty-state.wxss';
 
-/* ===== Aurora Bloom: Index ===== */
-.page {
-  overflow: hidden;
-}
+/* 整页使用原生滚动，横向溢出只在日历内部裁切，避免截断状态行的吸顶范围。 */
 /* 导航标题使用共享顶栏的中性白；月份标题 .month-title 保持玫瑰，因为它打开选月。 */
 .content {
   padding: 0 var(--space-page-gutter) 30rpx;
@@ -399,6 +396,8 @@ button.home-share-invite {
 }
 /* 最小宽度兜住最坏文案「2026年12月」：1 位数和 2 位数月份同宽，切月时胶囊不变宽、不挪位（issue #164） */
 .month-title-trigger {
+  /* 固定为导航账本的 88rpx，避免两条 1px 描边在窄屏撑高居中的文字行。 */
+  height: 88rpx;
   min-height: 88rpx;
   width: 300rpx;
   min-width: 300rpx;
@@ -483,7 +482,7 @@ button.home-share-invite {
 
 /* 顶栏图例入口的样式在 pages/shared/nav-bar.wxss。 */
 
-/* 月份导航和状态行固定在顶栏下。页面根有 overflow:hidden，sticky 不可靠。 */
+/* 月份固定在顶栏下，状态行跟随正文，滚到月份下沿后吸顶。 */
 .home-sticky {
   position: fixed;
   top: var(--nav-bar-height, calc(env(safe-area-inset-top, 44px) + 44px));
@@ -499,10 +498,19 @@ button.home-share-invite {
   -webkit-backdrop-filter: blur(6px);
   border-bottom: 1px solid rgba(255,255,255,0.08);
 }
-/* 占位恒为月份导航 130 + 状态行 88，加 R5 吸顶底边 1px；内嵌「今」不再改变文档流高度。 */
+/* 状态行在正文中自占 88rpx，月份只占 130rpx 和一条分隔线。 */
 .home-sticky-spacer {
-  height: calc(218rpx + 1px);
+  height: calc(130rpx + 1px);
   flex-shrink: 0;
+}
+.home-sticky.status-dock {
+  position: sticky;
+  top: calc(var(--nav-bar-height) + 130rpx + 1px);
+  left: auto;
+  right: auto;
+  z-index: 7;
+  margin: 0 calc(0px - var(--space-page-gutter));
+  border-bottom: 0;
 }
 .back-today-inline {
   position: absolute;
@@ -646,42 +654,23 @@ button.home-share-invite {
   box-shadow: none;
   transition: opacity var(--duration-state) ease;
 }
-/* 格子外的一层（issue #165）：翻月滑入只动这一层，卡片、周头和月份标题不动。这一层没有盒子
-   （无内外边距、无描边、不定宽高），日期格宽度仍按网格内容宽算，几何账本不变 */
+/* 翻月只移动标题文字和网格，跟手和入场分别作用在内外两层。 */
+.month-caption {
+  display: block;
+}
+/* 探针回传前保持静止，只在系统允许动画时提供入场位移和透明度。 */
+@media (prefers-reduced-motion: no-preference) {
+  .month-turn {
+    --turn-distance: 14rpx;
+  }
+  .calendar-turn {
+    --turn-distance: 28rpx;
+    --turn-alpha: 0.5;
+  }
+}
 .calendar-days {
   display: flex;
   flex-wrap: wrap;
-}
-/* 翻月滑入（issue #165、#272）：新月份的格子与月标题同一次更新换上，再从翻月方向滑入 28rpx、透明度 0.5 → 1。
-   WXS 跟手位移在翻月前清零；合并卡与网格裁住横向溢出。a、b 两份关键帧内容相同，记号交替才会从头重播；
-   接续、反向与取消的策略在 index.js（_calendarMarks）。减弱动效下即时替换 */
-.calendar-days.calendar-flip-next-a {
-  animation: calendarFlipNextA var(--duration-enter) var(--ease-out);
-}
-.calendar-days.calendar-flip-next-b {
-  animation: calendarFlipNextB var(--duration-enter) var(--ease-out);
-}
-.calendar-days.calendar-flip-prev-a {
-  animation: calendarFlipPrevA var(--duration-enter) var(--ease-out);
-}
-.calendar-days.calendar-flip-prev-b {
-  animation: calendarFlipPrevB var(--duration-enter) var(--ease-out);
-}
-@keyframes calendarFlipNextA {
-  from { opacity: 0.5; transform: translateX(28rpx); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes calendarFlipNextB {
-  from { opacity: 0.5; transform: translateX(28rpx); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes calendarFlipPrevA {
-  from { opacity: 0.5; transform: translateX(-28rpx); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes calendarFlipPrevB {
-  from { opacity: 0.5; transform: translateX(-28rpx); }
-  to { opacity: 1; transform: translateX(0); }
 }
 
 /* Day Cells */
@@ -1970,6 +1959,12 @@ button.home-share-invite {
   border-radius: var(--radius-md);
 }
 @media (prefers-reduced-motion: reduce) {
+  .month-turn,
+  .calendar-turn,
+  .month-caption,
+  .calendar-days {
+    transition: none !important;
+  }
   .content.home-content-reveal,
   .month-title-trigger,
   .nav-btn,
@@ -1982,10 +1977,6 @@ button.home-share-invite {
   .day-detail-row,
   .day-detail-fade,
   .day-cell,
-  .calendar-days.calendar-flip-next-a,
-  .calendar-days.calendar-flip-next-b,
-  .calendar-days.calendar-flip-prev-a,
-  .calendar-days.calendar-flip-prev-b,
   .welcome-heart-rose,
   .welcome-heart-mint,
   .partner-welcome,

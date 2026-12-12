@@ -553,7 +553,13 @@ test('the first-screen ledger is the CSS flow above the record actions', async (
   assert.equal(rpxNumber(findDecls(rules, '.back-today-inline-surface'), 'height'), 56)
   assert.equal(monthNav.border, '0')
   const stickyBorder = borderPx(sticky, 'border-bottom')
-  assert.equal(findDecls(rules, '.home-sticky-spacer').height, `calc(${ledger.stickySpacer}rpx + ${stickyBorder}px)`)
+  // 月份固定占位，状态行在摘要之后自占 88rpx，滚动到月份下沿才吸顶。
+  const spacer = `calc(${monthNavBox}rpx + ${stickyBorder}px)`
+  assert.equal(findDecls(rules, '.home-sticky-spacer').height, spacer)
+  const dock = findDecls(rules, '.home-sticky.status-dock')
+  assert.equal(dock.position, 'sticky')
+  assert.equal(dock.top, `calc(var(--nav-bar-height) + ${monthNavBox}rpx + ${stickyBorder}px)`)
+  assert.equal(dock['border-bottom'], '0')
   assert.equal(rules.some(rule => rule.selectors.includes('.home-sticky-spacer.with-back-today')), false)
 
   // 行内重试行：border-box 的最小高 + 下外边距；最长的失败文案在 320px 下也只占一行
