@@ -796,7 +796,12 @@ test('clearLocalCache only clears the local room cache, never leaves the shared 
     clearLocalRoom() {
       clearCalls += 1
     },
-    async getActiveRoom() {
+    getRoomCode() {
+      assert.equal(clearCalls, 1, 'clear before rechecking')
+      return ''
+    },
+    async repairCachedRoom(expected) {
+      assert.equal(expected, '')
       resolveCalls += 1
       return { kind: 'success', bound: true, roomCode: 'ROOM01' }
     },
@@ -833,8 +838,10 @@ test('clearLocalCache keeps the unbound state when re-resolution finds no room',
   const env = createFakeSettingsEnv()
   const roomSession = {
     clearLocalRoom() {},
-    async getActiveRoom() {
-      return { kind: 'no-room', bound: false, roomCode: '' }
+    getRoomCode() { return '' },
+    async repairCachedRoom(expected) {
+      assert.equal(expected, '')
+      return { kind: 'success', bound: false, roomCode: '' }
     }
   }
 
@@ -1106,10 +1113,11 @@ test('settings page leads with room info in named groups and keeps unbind in the
   assert.doesNotMatch(calendar, /class="menu-item/)
 
   const data = wxml.slice(wxml.indexOf('>数据<'), wxml.indexOf('>关于<'))
-  assert.match(data, /class="menu-item resync-room-btn" bindtap="clearData"/)
+  const resync = wxmlOpeningTags(data).find(tag => tag.attrs.bindtap === 'clearData')
+  assert.ok(resync.classes.includes('menu-item') && resync.classes.includes('resync-room-btn'))
   assert.match(data, /bindtap="exportData"/)
   assert.ok(data.indexOf('bindtap="clearData"') < data.indexOf('bindtap="exportData"'), 'resync and export share one ordered data card')
-  assert.equal((data.match(/class="menu-item(?:\s|\")/g) || []).length, 2, 'the data group is one two-row card')
+  assert.equal(wxmlOpeningTags(data).filter(tag => tag.classes.includes('menu-item')).length, 2, 'the data group is one two-row card')
   assert.doesNotMatch(data, /class="[^"]*danger/)
 
   const aboutAt = wxml.indexOf('>关于<')

@@ -88,7 +88,7 @@
             <view class="ui-icon ui-icon-down ui-icon-24 fold-caret {{yearGroup.expanded ? 'fold-caret-expanded' : ''}}" aria-hidden="true"></view>
           </view>
           <view class="disclosure-grid fold-grid {{yearGroup.expanded ? 'fold-grid-expanded' : ''}}" aria-hidden="{{!yearGroup.expanded}}">
-            <view class="disclosure-inner fold-inner">
+            <view class="disclosure-inner fold-inner" wx:if="{{yearGroup.expanded || periodContentMounts[yearGroup.key]}}">
               <view class="premium-card glass-surface month-card quiet-card" wx:for="{{yearGroup.months}}" wx:key="key" wx:for-item="group">
                 <view class="month-header {{group.expanded ? 'month-header-expanded' : ''}}" bindtap="togglePeriodMonth" data-key="{{group.key}}" aria-role="button" aria-label="{{group.ariaLabel}}" aria-expanded="{{group.expanded}}" hover-start-time="20" hover-stay-time="70" hover-class="month-header-hover">
                   <view class="month-header-text">
@@ -101,23 +101,21 @@
                   <view class="disclosure-inner fold-inner" wx:if="{{group.expanded || periodContentMounts[group.key]}}">
                     <view class="list-item" wx:for="{{group.records}}" wx:key="_id" bindtap="editPeriod" data-id="{{item._id}}" aria-role="button" aria-label="编辑经期记录 {{item.rangeSummary}}" hover-start-time="20" hover-stay-time="70" hover-class="list-item-hover">
                       <view class="item-left">
-                        <view class="item-heading">
-                          <view class="item-date">
-                            <text>{{item.dateLabel}}</text><text wx:if="{{item.authorLabel}}" class="item-author"> · {{item.authorLabel}}</text>
-                          </view>
-                          <view class="item-right">
-                            <text wx:if="{{item.status === 'known-end'}}" class="item-duration">{{item.durationText}}</text>
-                            <text wx:elif="{{item.status === 'ongoing'}}" class="item-duration ongoing">{{item.durationText}}</text>
-                            <text wx:else class="item-duration unknown-end">{{item.durationText}}</text>
-                            <view class="ui-icon ui-icon-right ui-icon-24 item-arrow" aria-hidden="true"></view>
-                          </view>
+                        <view class="item-date">
+                          <text>{{item.dateLabel}}</text><text wx:if="{{item.authorLabel}}" class="item-author"> · {{item.authorLabel}}</text>
                         </view>
-                        <view wx:if="{{item.ruler}}" class="period-ruler" aria-hidden="true" style="--month-days: {{group.days}}; --first-day: {{item.ruler.first}}; --last-day: {{item.ruler.last}}"></view>
-                        <view wx:if="{{item.note}}" class="item-note">{{item.note}}</view>
-                        <view wx:if="{{item.flowLabel || item.symptomLabels.length}}" class="item-tags">
-                          <text wx:if="{{item.flowLabel}}" class="item-tag flow">{{item.flowLabel}}</text>
-                          <text wx:for="{{item.symptomLabels}}" wx:for-item="tag" wx:key="*this" class="item-tag">{{tag}}</text>
+                        <view class="item-right">
+                          <text wx:if="{{item.status === 'known-end'}}" class="item-duration">{{item.durationText}}</text>
+                          <text wx:elif="{{item.status === 'ongoing'}}" class="item-duration ongoing">{{item.durationText}}</text>
+                          <text wx:else class="item-duration unknown-end">{{item.durationText}}</text>
+                          <view class="ui-icon ui-icon-right ui-icon-24 item-arrow" aria-hidden="true"></view>
                         </view>
+                      </view>
+                      <view wx:if="{{item.ruler}}" class="period-ruler" aria-hidden="true" style="--month-days: {{group.days}}; --first-day: {{item.ruler.first}}; --last-day: {{item.ruler.last}}"></view>
+                      <view wx:if="{{item.note}}" class="item-note">{{item.note}}</view>
+                      <view wx:if="{{item.flowLabel || item.symptomLabels.length}}" class="item-tags">
+                        <text wx:if="{{item.flowLabel}}" class="item-tag flow">{{item.flowLabel}}</text>
+                        <text wx:for="{{item.symptomLabels}}" wx:for-item="tag" wx:key="*this" class="item-tag">{{tag}}</text>
                       </view>
                     </view>
                   </view>

@@ -180,12 +180,12 @@
   background: rgba(255,255,255,0.05);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
-.item-left {
-  flex: 1;
-  min-width: 0;
+.period-year .list-item {
+  display: block;
 }
 /* 只有日期行给状态让位，备注与分类使用整行宽度。 */
-.item-heading {
+.item-left {
+  min-width: 0;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;

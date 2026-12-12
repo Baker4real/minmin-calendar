@@ -20,3 +20,49 @@ test('record performance fixture builds bounded multi-month data and determinist
   assert.equal(performanceDecision({ readyMs: 1600, segmentMs: 100 }, 'lazy'), 'lazy-mounted-above-threshold')
   assert.equal(performanceDecision({ readyMs: 100, segmentMs: 100 }, 'lazy'), 'keep-mounted')
 })
+
+test('record performance counts list requests by phase, including failed switches but excluding interception probes', async () => {
+  const { listRequestsSince } = await import('./tools/recordTabPerformance.mjs')
+  const log = [
+    { seq: 1, name: 'dataOp', action: 'list', collection: 'periods', outcome: 'ok' },
+    { seq: 2, name: 'dataOp', action: 'list', collection: 'memories', outcome: 'ok' },
+    { seq: 3, name: 'dataOp', action: 'list', collection: 'periods', outcome: 'ok' },
+    { seq: 4, name: 'getMyRoom' }
+  ]
+  assert.deepEqual(listRequestsSince(log, 1), { periods: 1, memories: 1, total: 2 })
+  assert.deepEqual(listRequestsSince(log, 3), { periods: 0, memories: 0, total: 0 })
+  log.push({ seq: 5, name: 'dataOp', action: 'list', collection: 'memories', outcome: 'reject' })
+  assert.deepEqual(listRequestsSince(log, 3), { periods: 0, memories: 1, total: 1 })
+  assert.throws(() => listRequestsSince(log.slice(1), 1), /incomplete/)
+  assert.throws(() => listRequestsSince([], 5), /incomplete/)
+})
+
+test('record performance rejects missing proof, viewport drift and mixed builds or dates across scales', async () => {
+  const { assertSameConditions } = await import('./tools/recordTabPerformance.mjs')
+  const baseline = {
+    today: '2026-09-30', viewport: { width: 390, height: 844 },
+    runtime: { status: 'confirmed', nonce: 'first', sourceFingerprint: 'one', projectPath: process.cwd(), wsPort: 9420 }
+  }
+  assert.doesNotThrow(() => assertSameConditions(baseline, structuredClone(baseline)))
+  for (const changed of [
+    { today: '2026-10-01' }, { viewport: { width: 390, height: 780 } }, { runtime: null },
+    { runtime: { ...baseline.runtime, nonce: 'second' } },
+    { runtime: { ...baseline.runtime, sourceFingerprint: 'two' } },
+    { runtime: { ...baseline.runtime, wsPort: 9421 } }
+  ]) assert.throws(() => assertSameConditions(baseline, { ...baseline, ...changed }), /conditions/)
+  const missing = { ...baseline, viewport: { width: 0, height: 0 } }
+  assert.throws(() => assertSameConditions(missing, missing), /conditions/)
+})
+
+test('record performance refuses a ready page with missing rows or the wrong initial segment', async () => {
+  const { assertRecordSample } = await import('./tools/recordTabPerformance.mjs')
+  const fixture = { periods: 2, memories: 1, periodMonths: 1, memoryMonths: 1 }
+  const data = {
+    segment: 'period', periodCount: 2, memoryCount: 1,
+    periodGroups: [{ months: [{ records: [{}, {}] }] }], memoryGroups: [{ records: [{}] }]
+  }
+  assert.doesNotThrow(() => assertRecordSample(data, fixture))
+  for (const changed of [{ segment: 'memory' }, { periodGroups: [] }, { memoryGroups: [{ records: [] }] }, { periodCount: 1 }]) {
+    assert.throws(() => assertRecordSample({ ...data, ...changed }, fixture), /fixture/)
+  }
+})
