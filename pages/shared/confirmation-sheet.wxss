@@ -10,7 +10,8 @@
   align-items: flex-end;
   padding: 0 20rpx;
   box-sizing: border-box;
-  pointer-events: none;
+  /* 离场时遮罩与面板停点，宿主到卸载才归还下层热区。 */
+  pointer-events: auto;
 }
 .sheet-host.month-jump-mask {
   z-index: 62;
@@ -26,11 +27,16 @@
   left: 0;
   pointer-events: auto;
   box-sizing: border-box;
-  background: rgba(21,20,26,0.88);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--glass-fallback);
   opacity: 0;
   transition: opacity var(--duration-exit) var(--ease-out);
+}
+@supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+  .day-sheet-mask {
+    background: rgba(10,27,27,0.88);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
 }
 .day-sheet-mask::after {
   content: '';
@@ -39,13 +45,13 @@
   right: 0;
   bottom: 0;
   left: 0;
-  background-color: rgba(21,20,26,0);
+  background-color: rgba(10,27,27,0);
   transition: background-color var(--duration-press) ease;
   pointer-events: none;
 }
 .day-sheet-mask:active::after,
 .day-sheet-mask.day-sheet-mask-hover::after {
-  background-color: rgba(21,20,26,0.28);
+  background-color: rgba(10,27,27,0.28);
   transition: background-color var(--duration-press-in) ease;
 }
 .day-sheet-mask.sheet-open {
@@ -83,9 +89,7 @@
   padding: 18rpx 28rpx 22rpx;
   padding-bottom: calc(22rpx + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   box-sizing: border-box;
-  background:
-    linear-gradient(160deg, rgba(255,171,159,0.12), rgba(196,160,210,0.08) 42%, rgba(33,30,40,0.94) 100%),
-    rgba(33,30,40,0.94);
+  background: linear-gradient(160deg, var(--aurora-mid), var(--aurora-bg) 45%, var(--aurora-bg2)), var(--glass-fallback);
   border: 1px solid rgba(255,255,255,0.16);
   border-radius: var(--radius-xl) var(--radius-xl) var(--radius-lg) var(--radius-lg);
   box-shadow:
@@ -95,9 +99,6 @@
 .calendar-jump-sheet {
   max-height: 86vh;
   padding-bottom: calc(24rpx + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
-  background:
-    linear-gradient(160deg, rgba(255,171,159,0.14), rgba(196,160,210,0.08) 45%, rgba(33,30,40,0.96) 100%),
-    rgba(33,30,40,0.96);
 }
 .calendar-info-panel {
   max-height: 84vh;
@@ -110,7 +111,7 @@
   height: 8rpx;
   margin: 0 auto 20rpx;
   border-radius: var(--radius-full);
-  background: rgba(255,255,255,0.22);
+  background: rgba(227,243,235,0.48);
   transition: background-color var(--duration-press) ease;
 }
 .sheet-drag-zone:active .sheet-handle,
@@ -138,7 +139,7 @@
   font-weight: var(--font-weight-title);
   line-height: var(--line-height-snug);
   letter-spacing: var(--letter-spacing-display);
-  color: rgba(255,255,255,0.92);
+  color: var(--text-primary);
   word-break: normal;
   overflow-wrap: normal;
 }
@@ -149,7 +150,7 @@
   line-height: var(--line-height-assist);
   letter-spacing: var(--letter-spacing-assist);
   font-variant-numeric: tabular-nums;
-  color: rgba(255,255,255,0.72);
+  color: var(--text-secondary);
   overflow-wrap: normal;
 }
 .sheet-close {

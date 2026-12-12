@@ -399,6 +399,36 @@ test('settings clear-local-data uses warning-red text and warning-red border bef
   assert.equal(declarationOf('app.wxss', '.btn-danger', 'border'), `1px solid ${WARNING_RED_BORDER}`)
 })
 
+test('jade help and confirmation text, close and drag handle stay legible on both mask composites', () => {
+  const file = 'pages/settings/settings.wxss'
+  const css = readSource(file)
+  const masks = parseWxssRules(css).filter(rule => rule.selectors.includes('.day-sheet-mask') && rule.decls.background)
+  assert.equal(masks.length, 2)
+  const grounds = contrastGrounds(readSource('app.wxss')).map(([, value]) => hex(value)).concat(hex('#FFFFFF'))
+  const text = ['.sheet-title', '.sheet-subtitle', '.help-topic-title', '.help-copy', '.confirmation-copy', '.confirmation-date']
+  for (const mask of masks) {
+    const ink = layerPaint(mask.decls.background)
+    const panels = stackSurfaces([[file, '.day-action-sheet']], grounds.map(bg => composite(bg, ink, ink.a)))
+    assert.ok(panels.length > 0)
+    for (const panel of panels) {
+      for (const selector of text) {
+        assert.ok(contrastOn(layerPaint(exactDeclaration(file, selector, 'color')), panel) >= 4.5, selector)
+      }
+      for (const selector of ['.sheet-handle', '.sheet-drag-zone:active .sheet-handle']) {
+        const ratio = contrastOn(layerPaint(surfaceFill(css, selector)), panel)
+        assert.ok(ratio >= 3, [selector, toHex(panel), ratio].join(' '))
+      }
+      for (const [target, active] of [['.sheet-close-surface', '.sheet-close:active '], ['.confirmation-secondary', '']]) {
+        const label = layerPaint(exactDeclaration(file, target, 'color'))
+        for (const selector of [target, active ? active + target : target + ':active']) {
+          const tint = layerPaint(surfaceFill(css, selector))
+          assert.ok(contrastOn(label, composite(panel, tint, tint.a)) >= 4.5, selector)
+        }
+      }
+    }
+  }
+})
+
 test('confirmation danger action keeps warning-red text above 4.5:1 on every dark panel surface', () => {
   const color = declarationOf('app.wxss', '.btn-danger', 'color')
   assert.equal(color, WARNING_RED)
@@ -679,8 +709,8 @@ test('settings membership badges and help topic titles clear 4.5:1 on their real
 })
 
 // 表面栈自下而上叠在各处背景（墨玉画布各色标，见 tests/contrast.js）上；渐变层在每个色标处各算一次
-function stackSurfaces(stack) {
-  let surfaces = contrastGrounds(readSource('app.wxss')).map(([, value]) => hex(value))
+function stackSurfaces(stack, grounds) {
+  let surfaces = grounds || contrastGrounds(readSource('app.wxss')).map(([, value]) => hex(value))
   for (const [file, selector] of stack) {
     const layers = backgroundLayers(surfaceFill(readSource(file), selector)).reverse()
     for (const layer of layers) {

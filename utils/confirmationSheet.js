@@ -3,7 +3,6 @@
 const { createSheetLifecycle, sheetPageDecorator, decideSheetDragRelease, dismissSheetOnSystemBack } = require('./sheetLifecycle')
 
 const decorate = sheetPageDecorator({
-  phaseKeys: ['confirmationPhase', 'datePickerPhase', 'helpPhase'],
   mountedKeys: ['confirmationMounted', 'datePickerMounted', 'helpMounted']
 })
 

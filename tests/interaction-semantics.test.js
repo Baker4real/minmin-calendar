@@ -528,6 +528,37 @@ test('every sheet panel keeps its title and close in a title row above one conte
   }
 })
 
+test('settings exposes only the active sheet mask, title, close and body to the reader', () => {
+  const file = 'pages/settings/settings.wxml'
+  const hosts = sheetHosts(wxmlElementTree(readPage(file)), 'day-sheet-mask')
+  const [help, confirmation] = hosts
+  const [mask, slide] = help.children
+  assert.equal(mask.attrs['aria-label'], '关闭使用说明')
+  const [chrome, body] = slide.children[0].children
+  const controls = []
+  walk(chrome.children, node => {
+    if (node.classes.includes('sheet-title')) controls.push('title')
+    if (node.attrs.bindtap) controls.push(node.attrs['aria-label'])
+  })
+  assert.deepEqual(controls, ['title', '关闭使用说明'])
+  assert.equal(body.tag, 'scroll-view')
+  const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+  const helpCall = wxmlOpeningTags(raw).find(tag => tag.attrs.data?.includes("sheetId: 'help'"))
+  for (const sheetPhase of ['closed', 'open', 'leaving']) {
+    for (const confirmationMounted of [false, true]) {
+      const scope = evaluateWxmlExpression(helpCall.attrs.data.slice(1, -1), {
+        helpMounted: true, helpPhase: sheetPhase, confirmationMounted, helpTopics: [], helpDragClear: {}
+      })
+      for (const node of help.children) {
+        assert.equal(renderWxmlAttribute(node.attrs['aria-hidden'] || '', scope), String(confirmationMounted || sheetPhase !== 'open'))
+      }
+    }
+    for (const node of confirmation.children) {
+      assert.equal(renderWxmlAttribute(node.attrs['aria-hidden'] || '', { sheetPhase, sheetCovered: undefined }), String(sheetPhase !== 'open'))
+    }
+  }
+})
+
 test('no page claims WeChat honors aria-modal', () => {
   for (const file of PAGE_WXML) {
     assert.doesNotMatch(readPage(file), /aria-modal/, `${file} must not rely on aria-modal`)
