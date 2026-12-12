@@ -14,6 +14,7 @@ Page(withPageVisibility({
     capsuleRight: safeArea.getCapsuleRightInset(),
     ...safeArea.getNavTitlePadding('back'),
     noteFocused: false,
+    keyboardHeight: 0,
     statusOptions: cycle.PERIOD_STATUS_OPTIONS.map(item => ({ ...item, hint: cycle.periodStatusHint(item.value) })),
     flowOptions: cycle.FLOW_OPTIONS.map((item, index) => ({
       ...item,
@@ -34,6 +35,7 @@ Page(withPageVisibility({
   },
 
   onHide() {
+    if (this.data.noteFocused) this.onNoteBlur()
     this._editSession.onHide()
   },
 
@@ -102,12 +104,16 @@ Page(withPageVisibility({
     this._editSession.changeField('note', e.detail.value)
   },
 
-  onNoteFocus() {
-    this.setData({ noteFocused: true })
+  onNoteFocus(e) {
+    this.setData({ noteFocused: true, keyboardHeight: e.detail.height || 0 })
+  },
+
+  onNoteKeyboardHeightChange(e) {
+    if (this.data.noteFocused) this.setData({ keyboardHeight: e.detail.height })
   },
 
   onNoteBlur() {
-    this.setData({ noteFocused: false })
+    this.setData({ noteFocused: false, keyboardHeight: 0 })
   },
 
   selectFlow(e) {
@@ -131,7 +137,7 @@ Page(withPageVisibility({
   },
 
   save() {
-    if (this.data.datePickerMounted) return
+    if (this.data.noteFocused || this.data.datePickerMounted) return
     return this._editSession.save()
   },
 

@@ -3,10 +3,9 @@
 @import '../../shared/record-form.wxss';
 @import '../../shared/segmented-control.wxss';
 
-/* ===== Aurora Bloom: Period Edit ===== */
-/* 导航标题使用 pages/shared/nav-bar.wxss 的中性白。 */
+/* 保存栏退场时保留原位置，另给键盘留出滚动空间。 */
 .content {
-  padding: var(--space-page-first-block) var(--space-page-gutter) calc(144rpx + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: var(--space-page-first-block) var(--space-page-gutter) calc(144rpx + var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + var(--keyboard-inset, 0px));
   position: relative;
   z-index: 1;
 }
@@ -109,6 +108,12 @@
   letter-spacing: var(--letter-spacing-assist);
   color: var(--text-secondary);
   margin-bottom: 12rpx;
+}
+/* 小于 375px 时，88rpx 不足 44px，保留控件自身的 rpx 下限。 */
+.status-options,
+.flow-options,
+.symptom-options {
+  grid-auto-rows: minmax(44px, auto);
 }
 .status-options {
   background: rgba(21,20,26,0.88);
