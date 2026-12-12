@@ -4,7 +4,7 @@
 
 /* 第一组离顶栏 24rpx，与记录页、编辑页的首块顶距同一角色（issue #164） */
 .content {
-  padding: var(--space-page-first-block) var(--space-page-gutter) 30rpx;
+  padding: var(--space-page-first-block) var(--space-page-gutter) var(--space-md);
   position: relative;
   z-index: 1;
 }
@@ -23,7 +23,6 @@
 }
 /* 组间用细线与留白区分。 */
 .settings-preferences {
-  padding: var(--space-page-gutter) 0 0;
   background: transparent;
   overflow: hidden;
 }
@@ -42,9 +41,12 @@
 .settings-danger-zone {
   margin-top: var(--space-lg);
 }
+.settings-group-title.danger-title {
+  color: var(--text-secondary);
+}
 button.settings-share-invite {
   width: 100%;
-  margin: 0 0 var(--space-page-gutter);
+  margin: 0;
 }
 
 /* Menu Items */
@@ -60,8 +62,8 @@ button.settings-share-invite {
 .menu-item:last-child {
   border-bottom: none;
 }
-.menu-item:not(.non-interactive):not(.danger):active,
-.menu-item:not(.non-interactive):not(.danger).menu-item-hover {
+.menu-item:not(.non-interactive):not(.danger):not(.disabled):active,
+.menu-item:not(.non-interactive):not(.danger):not(.disabled).menu-item-hover {
   background: rgba(255,255,255,0.05);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
@@ -74,6 +76,17 @@ button.settings-share-invite {
   color: var(--text-primary);
 }
 .menu-arrow {
+  color: var(--text-secondary);
+}
+.menu-item.disabled {
+  pointer-events: none;
+  transition: none;
+}
+.menu-item.disabled .menu-text {
+  color: var(--text-secondary);
+}
+.room-progress {
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
 }
 .non-interactive .menu-text,
@@ -156,7 +169,13 @@ button.settings-share-invite {
 
 /* Room Code Item */
 .room-code-item {
-  padding: var(--space-page-gutter) var(--space-page-row-inset) 0;
+  padding: 0 var(--space-page-row-inset);
+}
+.room-code-item .room-credential-ticket {
+  margin-bottom: 0;
+}
+.room-code-item .settings-share-invite {
+  margin-top: var(--space-sm);
 }
 .room-code-heading {
   display: flex;
@@ -202,7 +221,7 @@ button.settings-share-invite {
 .room-code-actions {
   display: flex;
   gap: var(--space-sm);
-  padding: 0 var(--space-page-row-inset) var(--space-page-gutter);
+  padding: var(--space-sm) var(--space-page-row-inset) 0;
 }
 .room-action-btn {
   flex: 1;
@@ -242,6 +261,17 @@ button.settings-share-invite {
 .density-control {
   margin: 0 var(--space-page-row-inset);
 }
+.density-check {
+  position: absolute;
+  right: var(--space-sm);
+  top: 50%;
+  width: 8rpx;
+  height: 16rpx;
+  border-right: 3rpx solid currentColor;
+  border-bottom: 3rpx solid currentColor;
+  transform: translateY(-64%) rotate(45deg);
+  pointer-events: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .room-action-btn,
   .menu-item,
@@ -250,8 +280,8 @@ button.settings-share-invite {
     animation: none;
     transition: none;
   }
-  .menu-item:not(.non-interactive):not(.danger):active,
-  .menu-item:not(.non-interactive):not(.danger).menu-item-hover,
+  .menu-item:not(.non-interactive):not(.danger):not(.disabled):active,
+  .menu-item:not(.non-interactive):not(.danger):not(.disabled).menu-item-hover,
   .menu-item.danger:active,
   .menu-item.danger.danger-hover,
   .menu-item.danger:active::before,

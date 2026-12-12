@@ -177,6 +177,11 @@ const CASES = [
   // #271：两页复制胶囊的玫瑰字在深海票根与 14% 玫瑰淡底的实际合成面上验收。
   { file: 'pages/bind/bind.wxss', selector: '.copy-btn-surface', surfaces: [['app.wxss', '.premium-card'], ['pages/shared/room-code.wxss', '.room-credential-ticket']], note: '绑定页凭证复制胶囊' },
   { file: 'pages/settings/settings.wxss', selector: '.copy-btn-surface', surfaces: [['app.wxss', '.premium-card'], ['pages/shared/room-code.wxss', '.room-credential-ticket']], note: '设置页凭证复制胶囊' },
+  { file: 'pages/settings/settings.wxss', selector: '.room-action-btn', surfaces: [], note: '设置房间恢复入口' },
+  { file: 'pages/settings/settings.wxss', selector: '.room-progress', surfaces: [], note: '设置同步进度' },
+  { file: 'pages/settings/settings.wxss', selector: '.settings-group-title.danger-title', surfaces: [], note: '设置危险区标题' },
+  // 勾号与文字同色，选中时文字按更严格的 4.5:1 一起守住。
+  { file: 'pages/settings/settings.wxss', selector: '.density-option.active', surfaces: [['pages/settings/settings.wxss', '.density-control'], ['pages/settings/settings.wxss', '.segment-thumb']], note: '设置当前密度及勾号' },
   { file: 'pages/bind/bind.wxss', selector: '.tab', surfaces: [['app.wxss', '.premium-card'], ['pages/bind/bind.wxss', '.tab-bar']], note: '绑定页未选中 tab' },
   // issue #149：刚创建房间时的幽灵「进入应用」，玫瑰字落在卡片合成面上
   { file: 'pages/bind/bind.wxss', selector: '.btn-ghost', surfaces: [['app.wxss', '.premium-card']], note: '绑定页次操作进入应用' },
