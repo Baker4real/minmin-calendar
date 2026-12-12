@@ -5,14 +5,33 @@ var RUBBER = 0.55
 var VELOCITY_WINDOW_MS = 80
 var pendingClearBySheet = {}
 
-function touchStart(event, ownerInstance) {
+function bodyScroll(event, ownerInstance) {
   var panel = findPanel(event, ownerInstance)
   if (!panel) return
+  var state = panel.getState()
+  state.scrolled = event.detail.scrollTop > 0
+  if (state.scrolled && state.fromBody && !state.dragging) state.tracking = false
+}
+
+function bodyStart(event, ownerInstance) {
+  var panel = findPanel(event, ownerInstance)
+  // 滚轮独占触摸；从正文中段起手时，直到抬手都归原生滚动。
+  if (!panel || sheetName(event) === 'datePicker' || panel.getState().scrolled) return
+  begin(event, panel, true)
+}
+
+function touchStart(event, ownerInstance) {
+  var panel = findPanel(event, ownerInstance)
+  if (panel) begin(event, panel, false)
+}
+
+function begin(event, panel, fromBody) {
   var state = panel.getState()
   if (state.dragging || state.tracking) return
   var touch = event.touches && event.touches[0]
   if (!touch) return
   state.tracking = true
+  state.fromBody = fromBody
   state.dragging = false
   state.identifier = touch.identifier
   state.startY = touch.pageY
@@ -36,6 +55,10 @@ function touchMove(event, ownerInstance) {
   var delta = touch.pageY - state.startY
   if (!state.dragging) {
     if (!(delta > START_PX || delta < -START_PX)) return
+    if (state.fromBody && delta < 0) {
+      state.tracking = false
+      return
+    }
     state.dragging = true
     if (!(state.panelHeight > 0)) state.panelHeight = readHeight(panel)
   }
@@ -189,6 +212,8 @@ function rubberBand(overshoot, panelHeight) {
 }
 
 module.exports = {
+  bodyScroll: bodyScroll,
+  bodyStart: bodyStart,
   touchStart: touchStart,
   touchMove: touchMove,
   touchEnd: touchEnd,

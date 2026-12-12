@@ -680,7 +680,9 @@ test('help opens after render, silences settings, keeps tabs hidden through exit
   assert.equal(page.data.helpOpen, true)
   assert.equal(page.data.helpMounted, true)
   assert.equal(page.data.helpPhase, 'closed')
-  assert.equal(app.tabBar.visible, true)
+  assert.equal(page.data.pageObscured, true, 'the first mounted frame silences and locks settings')
+  assert.equal(page.data.sheetExitGuard, true)
+  assert.equal(app.tabBar.visible, false)
   await app.settle()
   assert.equal(page.data.helpPhase, 'open')
   assert.equal(page.data.pageObscured, true)
@@ -775,6 +777,41 @@ test('settings help and confirmation keep the page obscured through direct hando
   })
 })
 
+test('a confirmation shields help from stale close and drag events until the top sheet unmounts', async t => {
+  const app = settingsApp(t)
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  await app.dispatch(page, 'openHelp')
+  await app.settle()
+  const currentTarget = { dataset: { sheet: 'help' } }
+  const touch = { identifier: 1, pageX: 100, pageY: 100 }
+  app.dispatch(page, 'sheetDrag.touchStart', { currentTarget, touches: [touch] })
+  app.dispatch(page, 'sheetDrag.touchMove', { currentTarget, touches: [{ ...touch, pageY: 200 }] })
+  const pending = app.dispatch(page, 'clearData')
+  await app.settle()
+  assert.equal(page.data.confirmationPhase, 'open')
+  await app.advance(60)
+  app.dispatch(page, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [{ ...touch, pageY: 200 }] })
+  await app.advance(16)
+  assert.equal(page.data.helpPhase, 'open')
+  assert.equal(app.viewStyle(page, '.sheet-slide-help').transform, '')
+  await app.dispatch(page, 'onSheetSystemBack')
+  await app.settle()
+  assert.equal(page.data.confirmationPhase, 'leaving')
+  await app.dispatch(page, 'closeHelp')
+  await app.advance(200)
+  await pending
+  assert.equal(page.data.confirmationMounted, false)
+  assert.equal(page.data.helpPhase, 'open')
+  assert.equal(page.data.pageObscured, true)
+  assert.equal(app.tabBar.visible, false)
+  await app.dispatch(page, 'closeHelp')
+  await app.advance(200)
+  assert.equal(page.data.pageObscured, false)
+  assert.equal(app.tabBar.visible, true)
+  assert.equal(app.currentPage, page)
+})
+
 test('reduced-motion help toggles the native tab bar without animation', async (t) => {
   const app = settingsApp(t, { reducedMotion: true })
   const page = app.launch('/pages/settings/settings')
@@ -833,6 +870,53 @@ test('system back closes help and keeps settings in place during repeated back e
   assert.equal(page.data.sheetExitGuard, false)
   assert.equal(app.currentPage, page)
   assert.equal(app.navigation.length, 1)
+})
+
+test('settings help keeps a scrolling gesture native until a fresh pull starts at the top', async t => {
+  const app = settingsApp(t)
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  await app.dispatch(page, 'openHelp')
+  await app.settle()
+
+  const nodes = wxmlOpeningTags(readSource(path.join(__dirname, '../pages/settings/settings.wxml'), 'utf8'))
+  const body = nodes.find(node => node.classes.includes('sheet-body') && node.attrs['data-sheet'] === 'help')
+  assert.ok(body, 'the native help body must report scrolling to the shared drag handler')
+  function send(type, y) {
+    const handler = body.attrs['bind:' + type] || body.attrs['bind' + type]
+    assert.ok(handler, type)
+    const touch = { identifier: 1, pageX: 140, pageY: y }
+    app.dispatch(page, handler.slice(2, -2), {
+      currentTarget: { dataset: { sheet: 'help' } },
+      detail: { scrollTop: y }, touches: [touch], changedTouches: [touch]
+    })
+  }
+  send('scroll', 120)
+  send('touchstart', 100)
+  send('touchmove', 180)
+  send('scroll', 0)
+  send('touchmove', 280)
+  await app.advance(60)
+  send('touchend', 280)
+  assert.equal(page.data.helpPhase, 'open')
+  assert.ok(!app.viewStyle(page, '.sheet-slide-help').transform)
+  // Starting at the top is not enough: a swipe into the article belongs to the scroll view.
+  send('touchstart', 100)
+  send('touchmove', 60)
+  assert.ok(!app.viewStyle(page, '.sheet-slide-help').transform, 'reading must not lift the panel')
+  send('touchmove', 240)
+  await app.advance(60)
+  send('touchend', 240)
+  assert.equal(page.data.helpPhase, 'open')
+  send('touchstart', 100)
+  send('touchmove', 240)
+  assert.equal(app.viewStyle(page, '.sheet-slide-help').transform, 'translateY(140px)')
+  await app.advance(60)
+  send('touchend', 240)
+  assert.equal(page.data.helpPhase, 'leaving')
+  await app.advance(200)
+  assert.equal(page.data.helpMounted, false)
+  assert.equal(app.tabBar.visible, true)
 })
 
 test('settings help closes from a downward drag without leaving settings', async (t) => {

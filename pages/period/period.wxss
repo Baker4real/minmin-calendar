@@ -147,7 +147,10 @@
   transition: opacity var(--duration-press-in) ease;
 }
 
-/* 双层网格由 shared/disclosure.wxss 提供；本页只保留折角外观。 */
+/* 年份收起时，仍展开的月份不能把外层关闭的指针命中重新打开。 */
+.period-year .month-card .fold-grid-expanded {
+  pointer-events: inherit;
+}
 .fold-caret {
   color: var(--text-secondary);
   transform: rotate(0deg);
@@ -206,6 +209,36 @@
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   color: var(--text-secondary);
+}
+/* 按月长切出等宽日格。矮刻度与整高珊瑚格共用遮罩，不为每一天挂节点。 */
+.period-ruler {
+  --day-width: calc(100% / var(--month-days));
+  --ticks: repeating-linear-gradient(to right, transparent 0, transparent 2rpx,
+    currentColor 2rpx, currentColor calc(var(--day-width) - 2rpx),
+    transparent calc(var(--day-width) - 2rpx), transparent var(--day-width));
+  position: relative;
+  height: 12rpx;
+  margin: var(--space-sm) 0 0;
+  -webkit-mask-image: var(--ticks);
+  mask-image: var(--ticks);
+  pointer-events: none;
+}
+.period-ruler::before,
+.period-ruler::after {
+  content: "";
+  position: absolute;
+}
+.period-ruler::before {
+  inset: 4rpx 0;
+  background: var(--text-secondary);
+  opacity: 0.56;
+}
+.period-ruler::after {
+  top: 0;
+  bottom: 0;
+  left: calc((var(--first-day) - 1) * var(--day-width));
+  right: calc(100% - var(--last-day) * var(--day-width));
+  background: var(--aurora-pink);
 }
 .item-note {
   font-size: var(--font-size-caption);

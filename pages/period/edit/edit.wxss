@@ -37,27 +37,18 @@
   background: var(--glass-border);
 }
 
-/* 共享日期模板保留单个按钮和独立错误行。标题叠在按钮首列，点标题仍然打开同一个面板。 */
-.period-date-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-.period-date-row .form-label,
-.period-date-row .form-picker {
-  grid-row: 1;
-  grid-column: 1;
-}
 .period-date-row .form-label {
-  align-self: center;
-  justify-self: start;
-  z-index: 1;
-  margin: 0 0 0 24rpx;
-  pointer-events: none;
+  flex-shrink: 0;
+  margin: 0 auto 0 0;
 }
 .period-date-row .form-picker {
-  justify-content: flex-end;
   gap: var(--space-sm);
-  padding-left: 5em;
+  background: var(--glass-fallback);
+  color: var(--text-primary);
+}
+.date-field-value {
+  min-width: 0;
+  text-align: right;
 }
 .period-status {
   margin-bottom: 0;

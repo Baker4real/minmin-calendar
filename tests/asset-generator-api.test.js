@@ -2,8 +2,45 @@ const assert = require('node:assert/strict')
 const { artworkSvg } = require('./tools/generateBrandAssets.cjs')
 const { declarations } = require('./designTokens')
 const test = require('node:test')
+const fs = require('node:fs')
+const path = require('node:path')
+const jadeCalendar = require('./fixtures/jade-calendar.cjs')
+const { createMiniProgram } = require('./helpers/miniProgram')
+const { listed } = require('./helpers/recordPages')
+const { workspaceRequire } = require('./tools/playwrightBrowsers.cjs')
+const root = path.join(__dirname, '..')
+const { Jimp } = workspaceRequire(root)('jimp-modern')
 
 const noise = require('./tools/indexedBlueNoise.cjs')
+
+test('jade icon and invite keep distinct coral and mint hearts inside a legible dial at preview size', async () => {
+  for (const [file, width, centerY, radius] of [['app-icon.png', 48, 24, 20], ['invite-card.png', 250, 70, 52]]) {
+    const image = await Jimp.read(path.join(root, 'images', file))
+    const { data } = image.resize({ w: width }).bitmap
+    let coral = 0
+    let mint = 0
+    let touching = 0
+    const ticks = new Set()
+    for (let y = 0; y < centerY + radius + 2; y++) {
+      for (let x = 0; x < width; x++) {
+        const dx = x + .5 - width / 2
+        const dy = y + .5 - centerY
+        const distance = Math.hypot(dx, dy) / radius
+        const offset = (y * width + x) * 4
+        const [r, g, b] = data.subarray(offset, offset + 3)
+        if (distance < .8 && dx < 0 && r > 110 && r > g + 20) coral++
+        if (distance < .8 && dx > 0 && g > 110 && g > r + 30 && b > r + 15) mint++
+        if (distance >= .81 && distance < .85 && Math.max(r, g, b) > 90) touching++
+        if (distance >= .86 && distance <= 1.05 && g > 90) {
+          ticks.add(Math.floor((Math.atan2(dy, dx) + Math.PI) * 8 / Math.PI))
+        }
+      }
+    }
+    assert.ok(coral >= radius && mint >= radius, file + ': coral=' + coral + ', mint=' + mint)
+    assert.equal(ticks.size, 16, file + ' needs visible dial marks all around the pair')
+    assert.equal(touching, 0, file + ' needs clear space between the threads and the ticks')
+  }
+})
 
 test('asset noise exposes only the consumed dither and shared high-pass implementation', () => {
   assert.deepEqual(Object.keys(noise).sort(), ['addIndexedBlueNoise', 'highPass', 'inviteDitherProfile'])
@@ -18,9 +55,10 @@ test('invite artwork keeps its wording and title baseline while widening subtitl
   assert.ok(artwork.includes(`stop-color="${palette['--aurora-pink']}"`))
   assert.ok(artwork.includes(`stop-color="${palette['--aurora-purple']}"`))
   assert.doesNotMatch(artworkSvg(1024, 1024, true), /<text\b/)
-  const title = /<text x="500" y="(\d+)" text-anchor="middle" fill="#FFFFFF"[\s\S]*?font-size="66"[\s\S]*?>美少女的日历<\/text>/.exec(artwork)
-  const subtitle = /<text x="500" y="(\d+)" text-anchor="middle" fill="(#[\dA-F]{6})"[^>]*font-size="31"[^>]*>把这一份温柔，留给我们<\/text>/.exec(artwork)
-  assert.ok(title && subtitle, 'the approved invitation wording and type sizes stay in the offline SVG')
+  const title = /<text x="500" y="(\d+)" text-anchor="middle" fill="(#[\dA-F]{6})"[^>]*font-size="66"[^>]*>美少女的日历<\/text>/.exec(artwork)
+  const subtitle = /<text x="500" y="(\d+)" text-anchor="middle" fill="(#[\dA-F]{6})"[^>]*font-size="40"[^>]*>把这一份温柔，留给我们<\/text>/.exec(artwork)
+  assert.ok(title && subtitle, 'the 250px preview needs a 16.5px title and 10px subtitle')
+  assert.equal(title[2], palette['--text-primary'])
   assert.equal(subtitle[2], palette['--color-memory'])
   const visibleText = [...artwork.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1])
   assert.deepEqual(visibleText, ['美少女的日历', '把这一份温柔，留给我们'], 'artwork contains no room code, period wording or other text')
@@ -28,6 +66,46 @@ test('invite artwork keeps its wording and title baseline while widening subtitl
   const baselineGap = Number(subtitle[1]) - Number(title[1])
   assert.ok(baselineGap >= 84, `title/subtitle baselines need at least 84px of breathing room, got ${baselineGap}`)
   assert.ok(Number(subtitle[1]) <= 735, 'the lowered subtitle stays inside the protected lettering field')
+})
+
+test('two waiting Rooms share one static PNG with both lines fully inside the protected field', async () => {
+  const images = []
+  for (const [roomCode, records, createdByMe] of [
+    ['JADE01', jadeCalendar(), true],
+    ['JADE02', { today: '2026-07-08', periods: [], memories: [{ _id: 'other', date: '2026-07-07' }] }, false]
+  ]) {
+    const app = createMiniProgram({ storage: { roomCode }, now: records.today + 'T12:00:00+08:00' })
+    try {
+      for (const collection of ['periods', 'memories']) {
+        const rows = records[collection].map(item => ({ ...item, createdByMe, note: 'private-' + roomCode }))
+        app.cloud.when({ name: 'dataOp', data: { action: 'list', collection } }).reply(listed(rows, 'waiting'))
+      }
+      const home = app.launch('/pages/index/index')
+      await app.settle()
+      const card = app.share(home)
+      assert.equal(card.path, '/pages/bind/bind?roomCode=' + roomCode)
+      assert.equal(card.imageUrl, '/images/invite-card.png')
+      images.push(fs.readFileSync(path.join(root, card.imageUrl)))
+    } finally {
+      app.teardown()
+    }
+  }
+  assert.ok(images[0].equals(images[1]), 'changing Room, author, notes and dates must not change artwork')
+  const { data, width, height } = (await Jimp.read(images[0])).bitmap
+  for (const [start, end, minWidth] of [[520, 655, 380], [655, height, 420]]) {
+    let left = width
+    let right = 0
+    for (let y = start; y < end; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4 + 1] < 128) continue
+        assert.ok(y >= 535 && y <= 750, 'lettering must not touch the dial or bottom edge')
+        left = Math.min(left, x)
+        right = Math.max(right, x)
+      }
+    }
+    assert.ok(left >= 250 && right <= 750 && right - left >= minWidth,
+      `unexpected lettering bounds at y=${start}: ${left}..${right}`)
+  }
 })
 
 test('invite dither strengthens dark outer radial gradients and protects the revised lettering bounds', () => {
@@ -55,6 +133,6 @@ test('invite dither strengthens dark outer radial gradients and protects the rev
   assert.deepEqual(
     noise.inviteDitherProfile(500, 300, 1000, 800, dark),
     { protected: true, threshold: null },
-    'the glass hearts remain crisp'
+    'the interwoven hearts remain crisp'
   )
 })

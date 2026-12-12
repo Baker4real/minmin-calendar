@@ -4,13 +4,13 @@ const path = require('node:path')
 const zlib = require('node:zlib')
 const test = require('node:test')
 
-// 钉住 tab 图标契约：108×108 三倍设计源、未选中基色 #A8A3AE（同 tabBar.color）、
+// 钉住 tab 图标契约：108×108 三倍设计源、未选中基色 #B1C9C1（同 tabBar.color）、
 // 选中基色 #FFAB9F（同 tabBar.selectedColor）、记录 tab 无医疗十字形态。
 // issue #159：图标清单直接读 app.json 的 tabBar，记录 tab 的两态读作列表（不是铅笔，也不是十字）。
 // issue #265：三枚图标的光学墨迹面积均衡，设置保持六齿与清晰中空。
 
 const ICON_SIZE = 108
-const UNSELECTED = { r: 0xa8, g: 0xa3, b: 0xae }
+const UNSELECTED = { r: 0xb1, g: 0xc9, b: 0xc1 }
 const SELECTED = { r: 0xff, g: 0xab, b: 0x9f }
 
 const TAB_BAR = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'app.json'), 'utf8')).tabBar
