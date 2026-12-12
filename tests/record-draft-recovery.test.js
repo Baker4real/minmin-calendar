@@ -99,6 +99,27 @@ test('memory: switching Rooms before save cannot reuse synchronized IDs from the
   assert.equal(app.currentPage, editor)
 })
 
+test('memory: a Room repair cannot resend first input from the still-open editor to another Room', async t => {
+  const app = setup(t)
+  app.launch('/pages/index/index')
+  await app.flush()
+  const editor = await openNew(app, 'memory')
+  assert.equal(editor.data.draftRestored, false)
+  await app.dispatch(editor, 'onNoteInput', value('A-only-note'))
+  route(app, 'memories', 'add').reply({ code: -1, errorCode: 'ROOM_ACCESS_DENIED', msg: '无权访问该房间' })
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
+  const saving = app.dispatch(editor, 'save')
+  await app.settle()
+  app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+  await saving
+  assert.equal(app.storage.roomCode, 'ROOM02')
+  route(app, 'memories', 'add').reply({ code: 0, record: { _id: 'leak' } })
+  await app.dispatch(editor, 'save')
+  assert.deepEqual(adds(app).map(call => [call.roomCode, call.data.note]), [['ROOM01', 'A-only-note']])
+  assert.equal(editor.data.note, '')
+  assert.equal(app.storage.recordTabSegment, undefined)
+})
+
 test('memory: a Room repair cannot send a restored draft to the newly discovered Room on retry', async t => {
   const app = setup(t)
   app.launch('/pages/index/index')
@@ -121,6 +142,153 @@ test('memory: a Room repair cannot send a restored draft to the newly discovered
   assert.deepEqual(adds(app).map(call => call.roomCode), ['ROOM01'])
   assert.equal(reopened.data.note, '')
   assert.equal(reopened.data.draftRestored, false)
+})
+
+test('period: a Room repair during the unsynced preflight cannot submit the restored draft to the new Room', async t => {
+  const app = setup(t)
+  route(app, 'periods', 'list').reject(new Error('offline'))
+  app.launch('/pages/index/index')
+  await app.flush()
+  const first = await openNew(app, 'period')
+  await app.dispatch(first, 'onNoteInput', value('A-only-period'))
+  await app.dispatch(first, 'goBack')
+  await app.settle()
+  const editor = await openNew(app, 'period')
+  assert.equal(editor.data.draftRestored, true)
+  const preflight = route(app, 'periods', 'list').defer()
+  route(app, 'periods', 'add').reply({ code: 0, record: { _id: 'leak' } })
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
+  const saving = app.dispatch(editor, 'save')
+  await app.settle()
+  assert.equal(editor.data.saving, true)
+  assert.deepEqual(adds(app), [])
+  preflight.resolve({ code: -1, errorCode: 'ROOM_ACCESS_DENIED', msg: '无权访问该房间' })
+  await saving
+  assert.equal(app.storage.roomCode, 'ROOM02')
+  assert.deepEqual(adds(app), [])
+  assert.equal(editor.data.submitted, false)
+})
+
+test('memory: a late Room repair immediately removes the previous Room from the open Home recap', async t => {
+  const app = setup(t)
+  const record = { _id: 'a', startDate: '2026-09-12', endDate: '', status: 'ongoing', note: '原房间经期正文' }
+  route(app, 'periods', 'list').reply({ code: 0, data: [record] })
+  route(app, 'memories', 'list').reply({ code: 0, data: [{ _id: 'a-m', date: today, note: '原房间信笺正文' }] })
+  const home = app.launch('/pages/index/index')
+  await app.flush()
+  const editor = await openNew(app, 'memory')
+  await app.dispatch(editor, 'onNoteInput', value('旧房间新增'))
+  const pending = route(app, 'memories', 'add').defer()
+  const saving = app.dispatch(editor, 'save')
+  await app.settle()
+  await app.dispatch(editor, 'goBack')
+  await app.settle()
+  await app.dispatch(home, 'openMonthlyRecap', dataset({ revision: home.data.recapEntryRevision }))
+  await app.settle()
+  assert.match(app.rendered(home).monthlyRecap.shareText, /原房间信笺正文/)
+  const before = app.cloud.calls.length
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
+  pending.resolve({ code: -1, errorCode: 'ROOM_ACCESS_DENIED', msg: '无权访问该房间' })
+  await saving
+  await app.settle()
+  assert.equal(app.storage.roomCode, 'ROOM02')
+  assert.deepEqual(app.cloud.calls.slice(before).map(call => call.name), ['getMyRoom'])
+  const frame = app.rendered(home)
+  assert.equal(frame.days.some(day => day.isPeriod), false)
+  assert.equal(frame.monthlyRecap, null)
+  assert.doesNotMatch(JSON.stringify(frame), /原房间信笺正文/)
+  assert.deepEqual(app.wx.toasts, [])
+})
+
+test('period: an overlap edit choice cannot reopen the old identity after the Room changes', async t => {
+  const app = setup(t)
+  const previous = { _id: 'previous', startDate: today, endDate: today, status: 'known-end', note: 'A-only-owner' }
+  route(app, 'periods', 'list').reply({ code: 0, data: [previous] })
+  app.launch('/pages/index/index')
+  await app.flush()
+  app.wx.navigateTo({ url: `/pages/period/edit/edit?startDate=${today}` })
+  await app.settle()
+  const editor = app.currentPage
+  await app.dispatch(editor, 'onNoteInput', value('原房间正文'))
+  const saving = app.dispatch(editor, 'save')
+  await app.settle()
+  assert.equal(editor.data.confirmationMounted, true)
+  const before = app.navigation.length
+  await app.dispatch(editor, 'onConfirmationAction', dataset({ action: 'edit' }))
+  app.wx.setStorageSync('roomCode', 'ROOM02')
+  await app.advance(200)
+  await saving
+  assert.deepEqual(app.navigation.slice(before).filter(item => item.method === 'navigateTo'), [])
+  assert.deepEqual(adds(app), [])
+})
+
+test('memory: a cache miss resolving to a different Room cannot redirect an existing input', async t => {
+  const app = setup(t)
+  app.launch('/pages/index/index')
+  await app.flush()
+  const editor = await openNew(app, 'memory')
+  await app.dispatch(editor, 'onNoteInput', value('只写给原房间'))
+  app.wx.removeStorageSync('roomCode')
+  const lookup = app.cloud.when('getMyRoom').defer()
+  route(app, 'memories', 'add').reply({ code: 0, record: { _id: 'leak' } })
+  const saving = app.dispatch(editor, 'save')
+  await app.settle()
+  assert.equal(editor.data.saving, true)
+  lookup.resolve({ code: 0, room: { roomCode: 'ROOM02' } })
+  await saving
+  assert.deepEqual(adds(app), [])
+  assert.deepEqual(app.wx.toasts, [])
+  assert.equal(app.storage.roomCode, 'ROOM02')
+})
+
+test('memory: an unbound retry keeps the recovered form until the same Room resolves again', async t => {
+  const app = setup(t)
+  app.launch('/pages/index/index')
+  await app.flush()
+  const first = await openNew(app, 'memory')
+  await app.dispatch(first, 'onNoteInput', value('待确认的原文'))
+  await app.dispatch(first, 'goBack')
+  await app.settle()
+  const editor = await openNew(app, 'memory')
+  const key = 'recordDraft:memories:new:bound'
+  const before = app.storage[key]
+  app.wx.removeStorageSync('roomCode')
+  app.cloud.when('getMyRoom').reply({ code: 0, room: null })
+  const saving = app.dispatch(editor, 'save')
+  await app.settle()
+  assert.equal(app.wx.modals.at(-1).confirmText, '去绑定')
+  app.respond('showModal', app.wx.modals.length - 1, { cancel: true, confirm: false })
+  await saving
+  assert.equal(app.currentPage, editor)
+  assert.equal(editor.data.note, '待确认的原文')
+  assert.equal(app.storage[key], before)
+  assert.deepEqual(adds(app), [])
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01' } })
+  route(app, 'memories', 'add').reply({ code: 0, record: { _id: 'saved', date: today, note: editor.data.note } })
+  await app.dispatch(editor, 'save')
+  assert.deepEqual(adds(app).map(call => [call.roomCode, call.data.note]), [['ROOM01', '待确认的原文']])
+  assert.equal(editor.data.submitted, true)
+  assert.equal(app.storage[key], undefined)
+})
+
+test('period: an untouched add merged into an ongoing record cannot later delete that ID in another Room', async t => {
+  const app = setup(t)
+  app.launch('/pages/index/index')
+  await app.flush()
+  const editor = await openNew(app, 'period')
+  const record = { _id: 'old-ongoing', startDate: today, endDate: '', status: 'ongoing', note: '旧记录', symptoms: [] }
+  route(app, 'periods', 'add').reply({ code: 0, reopened: true, record })
+  app.respondNext('showModal', { confirm: true })
+  await app.dispatch(editor, 'save')
+  assert.equal(editor.data.id, 'old-ongoing')
+  route(app, 'periods', 'remove').reply({ code: 0 })
+  const deleting = app.dispatch(editor, 'delete')
+  await app.settle()
+  app.wx.setStorageSync('roomCode', 'ROOM02')
+  await app.dispatch(editor, 'onConfirmationAction', dataset({ action: 'confirm' }))
+  await app.advance(200)
+  await deleting
+  assert.deepEqual(app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action === 'remove'), [])
 })
 
 test('memory: same-Room verification and a failed leave preserve the draft for retry', async t => {
@@ -191,6 +359,32 @@ async function leaveSaving(app, kind, collection, note) {
 }
 
 for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]) {
+  for (const action of ['update', 'remove']) {
+    test(`${kind}: a Room change before ${action} cannot send the previous document ID`, async t => {
+      const app = setup(t)
+      app.launch('/pages/index/index')
+      await app.flush()
+      const date = kind === 'memory' ? `date=${today}` : `startDate=${today}&status=ongoing`
+      app.wx.navigateTo({ url: `/pages/${kind}/edit/edit?id=old-id&${date}&note=original` })
+      await app.settle()
+      const editor = app.currentPage
+      assert.equal(editor.data.id, 'old-id')
+      await app.dispatch(editor, 'onNoteInput', value('原记录的修改'))
+      route(app, collection, action).reply({ code: 0 })
+      const request = app.dispatch(editor, action === 'update' ? 'save' : 'delete')
+      if (action === 'remove') {
+        await app.settle()
+        assert.equal(editor.data.confirmationMounted, true)
+        await app.dispatch(editor, 'onConfirmationAction', dataset({ action: 'confirm' }))
+      }
+      app.wx.setStorageSync('roomCode', 'ROOM02')
+      await app.advance(200)
+      await request
+      assert.deepEqual(app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action !== 'list'), [])
+      assert.equal(app.storage.recordTabSegment, undefined)
+    })
+  }
+
   test(`${kind}: saving a restored draft after its late success never creates a second record`, async t => {
     const app = setup(t)
     const home = app.launch('/pages/index/index')
@@ -215,6 +409,27 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 2)
   })
 
+  test(`${kind}: changing a recovered note and then reverting it retains the original add`, async t => {
+    const app = setup(t)
+    const home = app.launch('/pages/index/index')
+    await app.flush()
+    const finish = await leaveSaving(app, kind, collection, 'marked')
+    const editor = await openNew(app, kind)
+    await app.dispatch(editor, 'onNoteInput', value('marked2'))
+    await app.dispatch(editor, 'onNoteInput', value('marked'))
+    await finish()
+    route(app, collection, 'add').reply({ code: 0, record: { _id: 'duplicate', ...adds(app)[0].data } })
+    const saving = app.dispatch(editor, 'save')
+    await app.settle()
+    if (editor.data.confirmationMounted) {
+      await app.dispatch(editor, 'onConfirmationAction', dataset({ action: 'create' }))
+      await app.advance(200)
+    }
+    await saving
+    assert.equal(adds(app).length, 1)
+    assert.equal(app.currentPage, home)
+  })
+
   test(`${kind}: saving the unchanged recovery while its original add is pending shares that result`, async t => {
     const app = setup(t)
     const home = app.launch('/pages/index/index')
@@ -232,6 +447,51 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     assert.equal(app.currentPage, home)
     assert.equal(adds(app).length, 1)
     assert.deepEqual(app.wx.toasts, [])
+  })
+
+  test(`${kind}: losing the Room while waiting for a restored add never confirms it or resends it`, async t => {
+    const app = setup(t)
+    app.launch('/pages/index/index')
+    await app.flush()
+    const finish = await leaveSaving(app, kind, collection, '原稿不能重发')
+    const reopened = await openNew(app, kind)
+    const waiting = app.dispatch(reopened, 'save')
+    await app.settle()
+    assert.equal(reopened.data.saving, true)
+    app.wx.setStorageSync('roomCode', 'ROOM02')
+    await finish()
+    await waiting
+    await app.settle()
+    assert.equal(reopened.data.submitted, false)
+    assert.equal(reopened.data.note, '')
+    assert.equal(app.storage.recordTabSegment, undefined)
+    assert.deepEqual(app.wx.toasts, [])
+    assert.equal(adds(app).length, 1)
+  })
+
+  test(`${kind}: missing Room cache while waiting leaves the original form and draft available`, async t => {
+    const app = setup(t)
+    app.launch('/pages/index/index')
+    await app.flush()
+    const finish = await leaveSaving(app, kind, collection, '缓存丢失时仍保留')
+    const reopened = await openNew(app, kind)
+    const waiting = app.dispatch(reopened, 'save')
+    await app.settle()
+    app.wx.removeStorageSync('roomCode')
+    await finish()
+    await waiting
+    assert.equal(app.currentPage.route, `pages/${kind}/edit/edit`)
+    assert.equal(reopened.data.note, '缓存丢失时仍保留')
+    assert.equal(reopened.data.saving, false)
+    assert.equal(reopened.data.submitted, false)
+    assert.equal(JSON.parse(app.storage[`recordDraft:${collection}:new:bound`]).note, reopened.data.note)
+    assert.equal(adds(app).length, 1)
+    assert.deepEqual(app.wx.toasts, [])
+    app.wx.setStorageSync('roomCode', 'ROOM01')
+    route(app, collection, 'add').reply({ code: 0, record: { _id: 'retry', ...adds(app)[0].data } })
+    await app.dispatch(reopened, 'save')
+    assert.equal(reopened.data.submitted, true)
+    assert.deepEqual(adds(app).map(call => call.roomCode), ['ROOM01', 'ROOM01'])
   })
 
   test(`${kind}: a restored add releases after write and check timeouts and allows one explicit retry`, async t => {
@@ -350,6 +610,30 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const reopened = await openNew(app, kind)
     assert.equal(reopened.data.note, '重新写一条')
     assert.doesNotMatch(JSON.stringify(drafts()), /ROOM01|解绑前的正文/)
+  })
+
+  test(`${kind}: first input after a blank editor changes Rooms restores only in the new Room`, async t => {
+    const app = setup(t)
+    app.launch('/pages/index/index')
+    await app.flush()
+    const editor = await openNew(app, kind)
+    app.wx.setStorageSync('roomCode', 'ROOM02')
+    await app.dispatch(editor, 'onNoteInput', value('B-only-note'))
+    await app.dispatch(editor, 'goBack')
+    await app.settle()
+    const reopened = await openNew(app, kind)
+    assert.equal(reopened.data.draftRestored, true)
+    assert.equal(reopened.data.note, 'B-only-note')
+    await app.dispatch(reopened, 'goBack')
+    await app.settle()
+    app.wx.setStorageSync('roomCode', 'ROOM01')
+    app.hide()
+    app.show()
+    await app.settle()
+    const originalRoom = await openNew(app, kind)
+    assert.equal(originalRoom.data.draftRestored, false)
+    assert.equal(originalRoom.data.note, '')
+    assert.deepEqual(adds(app), [])
   })
 
   test(`${kind}: after leave and join, a late add cannot restore or submit the previous Room's same-day draft`, async t => {
