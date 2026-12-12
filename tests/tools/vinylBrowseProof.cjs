@@ -120,7 +120,7 @@ async function run(browser, width, fallback) {
         y: box.top + box.height * (0.5 - radius * Math.cos(degrees * Math.PI / 180)) })
       const pixel = async (image, angle) => {
         // Sample the circular needle tip, not the subpixel antialiased shaft.
-        const { x, y } = point(angle, 0.248)
+        const { x, y } = point(angle, 0.388)
         const { bitmap } = await Jimp.read(image)
         const offset = (Math.floor(y * ratio) * bitmap.width + Math.floor(x * ratio)) * 4
         return [...bitmap.data.subarray(offset, offset + 3)]
@@ -144,7 +144,7 @@ async function run(browser, width, fallback) {
       assert.ok(events.includes('.vinyl-frame:touchcancel'))
       const cancelled = await screenshot('cancel')
       assert.ok((await pixel(cancelled, 48)).every(n => n > 210))
-      assert.ok((await pixel(cancelled, 132)).every(n => n < 190))
+      assert.deepEqual(await pixel(cancelled, 132), await pixel(first, 132), 'cancel restores the ordinary tick')
       await drag()
       await finger('touchEnd')
       assert.equal(await status.textContent(), '12日 · 3 / 6')
@@ -164,6 +164,8 @@ async function run(browser, width, fallback) {
     for (let i = fallback ? 1 : 3; i < 6; i++) {
       assert.ok(await next.isEnabled())
       await page.touchscreen.tap(target.left + target.width / 2, target.top + target.height / 2)
+      // Chromium may synthesize click after touchend. Wait for this button before draining events.
+      await page.waitForFunction(() => events.some(e => e.type === 'click' && e.event.currentTarget.dataset.step === '1'))
       await dispatch()
       const row = page.locator('.vinyl-current')
       const label = await row.getAttribute('aria-label')
