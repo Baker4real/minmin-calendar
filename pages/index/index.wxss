@@ -702,6 +702,7 @@ button.home-share-invite {
 }
 .day-cell.empty {
   visibility: hidden;
+  pointer-events: none;
 }
 .calendar-density-compact .day-cell {
   height: var(--calendar-row-height, 148rpx);
@@ -775,12 +776,7 @@ button.home-share-invite {
   color: var(--aurora-pink);
   font-weight: var(--font-weight-title);
 }
-/* 今天（issue #162）：围住日期数字的紧凑胶囊——浅玫瑰底、薰衣草细描边，数字仍是玫瑰色。格子本身不上色，
-   整日点按范围仍是整格；农历、节日/调休与标记都在胶囊外。胶囊挂在日期身后（日期自成叠放层，见下方 z-index 1）。
-   完整密度：胶囊从格子顶画起（0–38rpx），与 40rpx 起的经期色带留 2rpx 暗缝。清爽与合并信息行：日期上方 5rpx 起。下沿都离下一槽
-   （农历字框、节日/调休或信息行）留 2rpx：rpx 按段取整成整数 px，贴着槽顶画会在部分屏宽上压到「班」1px。
-   经期中的今天同样显示这枚胶囊，下方色带独立表示经期。
-   今天的状态强调（issue #165）用同一个框：两档密度的几何只写在这里，胶囊和光晕各自只写颜色 */
+/* 日期的反光留在日期内；今天只描边，与珠母贝同时出现时以暗缝隔开。 */
 .day-cell.selected .day-num::before,
 .day-cell.today .day-num::before,
 .calendar-days.calendar-emphasis-today-a .day-cell.today .day-num::after,
@@ -808,21 +804,21 @@ button.home-share-invite {
   margin-left: -32rpx;
 }
 .day-cell.today .day-num::before {
-  border: 2rpx solid rgba(196,160,210,0.55);
-  background: rgba(255,171,159,0.14);
+  border: 2rpx solid rgba(196,160,210,0.85);
+  background: rgba(255,171,159,0);
 }
-/* 选中填实，今天与选中重合时保留独立的细圈。 */
 .day-cell.selected .day-num {
   color: var(--text-on-accent);
 }
 .day-cell.selected .day-num::before {
-  background: var(--text-primary);
+  background-color: var(--text-primary);
+  background-image: linear-gradient(155deg, rgba(255,255,255,0.48), transparent 43%, rgba(157,226,207,0.6));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.32), 0 2rpx 4rpx rgba(0,0,0,0.28);
 }
 .day-cell.today.selected .day-num::before {
-  border: 2rpx solid var(--text-primary);
-  background-clip: padding-box;
-  outline: 1px solid var(--text-on-accent);
-  outline-offset: -2px;
+  padding: 1px;
+  border: 1px solid rgba(196,160,210,0.95);
+  background-clip: content-box;
 }
 /* 今天的状态强调（issue #165）：回到今天时，日期胶囊的位置亮起一圈更亮、更粗的薰衣草描边再落回 0，只动透明度、播一次。
    形状、位置和胶囊重合（框见上），经期中的今天也照常围住日期，播完不留痕。
@@ -901,6 +897,9 @@ button.home-share-invite {
 .holiday-tag {
   color: var(--aurora-gold);
 }
+.calendar-density-full .holiday-tag {
+  padding: 0 6rpx;
+}
 .workday-tag {
   color: rgba(255,255,255,0.72);
   background: rgba(255,255,255,0.12);
@@ -949,8 +948,18 @@ button.home-share-invite {
   pointer-events: none;
   background: rgba(255,171,159,0.22);
 }
+/* 平行纬线沿整周等高；淡纹只描述丝带，不反映经量。 */
+.period-slot .period-band::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: repeating-linear-gradient(0deg, transparent 0 2px, rgba(255,255,255,0.06) 2px 3px);
+  pointer-events: none;
+}
 .calendar-density-full .period-band {
   box-sizing: border-box;
+  background-clip: padding-box;
   border-top: 1px solid rgba(255,171,159,0.6);
   border-bottom: 1px solid rgba(255,171,159,0.6);
 }
@@ -967,16 +976,6 @@ button.home-share-invite {
   background-color: rgba(255,255,255,0.06);
   transition: transform var(--duration-press-in) var(--ease-out), background-color var(--duration-press-in) ease;
 }
-/* 只有向右延续的格子放出 1rpx 色带；长标签仍裁在本格的信息行内。 */
-.day-cell.period-start,
-.day-cell.period-middle {
-  overflow: visible;
-  z-index: 1;
-}
-.day-cell.period-start .day-tag-line,
-.day-cell.period-middle .day-tag-line {
-  overflow: hidden;
-}
 .day-num,
 .day-lunar,
 .day-tag-line,
@@ -985,14 +984,12 @@ button.home-share-invite {
   z-index: 1;
 }
 .day-cell.period-start .period-band {
-  right: -1rpx;
   border-top-left-radius: var(--radius-full);
   border-bottom-left-radius: var(--radius-full);
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
 .day-cell.period-middle .period-band {
-  right: -1rpx;
   border-radius: 0;
 }
 .day-cell.period-end .period-band {
@@ -1004,26 +1001,37 @@ button.home-share-invite {
 .day-cell.period-single .period-band {
   border-radius: var(--radius-full);
 }
-.day-cell.period-open.period-end .period-band {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+.day-cell.period-single .period-slot .period-band {
+  left: 18rpx;
+  right: 18rpx;
 }
-.day-cell.period-open.period-single .period-band {
+.day-cell.period-wrap-in .period-slot .period-band {
+  left: 0;
+  border-top-left-radius: var(--radius-ribbon-fold);
+  border-bottom-left-radius: var(--radius-ribbon-fold);
+}
+.day-cell.period-wrap-out .period-slot .period-band {
+  right: 0;
+  border-top-right-radius: var(--radius-ribbon-fold);
+  border-bottom-right-radius: var(--radius-ribbon-fold);
+}
+.day-cell.period-open .period-slot .period-band {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
 
 /* Memory Mark */
 .memory-mark {
-  font-weight: var(--font-weight-title);
   font-size: var(--font-size-calendar-micro);
   line-height: 1;
-  width: auto;
-  height: auto;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
   border-radius: 0;
-  overflow: visible;
-  color: var(--color-memory);
   transform: translateY(6rpx);
+}
+.memory-facet {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%239DE2CF' d='M12 22 1 11 0 7 4 2H9L12 5 15 2H20L24 7 23 11Z'/%3E%3Cpath fill='%23E3F3EB' d='M0 7 4 2H9L12 5 7 10ZM12 5 20 2 17 10Z'/%3E%3Cpath fill='%23143A32' opacity='.26' d='M12 22 17 10 24 7 23 11ZM0 7 7 10 12 22 1 11Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .calendar-info-merged .memory-mark {
   transform: translateY(0);
@@ -1700,23 +1708,19 @@ button.home-share-invite {
 .legend-row:last-child {
   border-bottom: none;
 }
-/* 图例样本就是一枚日历格（issue #162）：铺日历网格同款玻璃底、同款圆角，今天胶囊和各个标记落在和网格相同的合成面上。
-   要写在 .day-cell.period 后面：同特异度，经期样本才不会被改成直角。经期色带在样本格里竖向居中 */
+/* 取一列宽，纵向槽位随所在行的密度切换，图例不接收日期按压。 */
 .legend-sample.day-cell {
-  width: 72rpx;
-  height: 72rpx;
+  width: 96rpx;
   flex: none;
-  padding: 0;
-  justify-content: center;
+  pointer-events: none;
   border-radius: var(--radius-md);
   background: linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback);
 }
-.legend-sample .period-band {
-  top: 21rpx;
-  height: 30rpx;
-}
-.legend-sample .predict-mark {
-  align-self: center;
+.legend-sample.workday::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(255,255,255,0.035);
 }
 /* 经期记录动作的图标（issue #159）：就是图例那段单日色带，同一组 .day-cell.period.period-single 与 .period-band。
    这里只把它缩进圆盘、让色带铺满样本；颜色和胶囊形仍由色带自己的规则给。样本不接收点按，按压归外层按钮。
