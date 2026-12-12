@@ -149,11 +149,13 @@ function buildHomeCalendarState({
   const selectedDate = util.formatDate(new Date(year, month, day))
   const periodRanges = periods.map(period => periodCoverage.projectPeriodRange(period, today))
   const dayDetailsByDate = buildDayDetailsByDate(days, { periods, periodRanges, memories, today, roomPaired, periodsSynced, memoriesSynced })
-  const reviewDates = periodsSynced && memoriesSynced ? buildReviewDates(periodRanges, memories, today) : []
+  const reviewReady = periodsSynced && memoriesSynced
+  const reviewDates = reviewReady ? buildReviewDates(periodRanges, memories, today) : []
   return {
-    hasRecords: periods.length > 0 || memories.length > 0 || !periodsSynced || !memoriesSynced,
+    hasRecords: periods.length > 0 || memories.length > 0 || !reviewReady,
     ...buildDaySelection(selectedDate, dayDetailsByDate, today, reviewDates),
     reviewDates,
+    reviewSyncHint: reviewReady ? '' : '同步后可回顾',
     periodQuickLabel: quickEntry.label,
     periodQuickAriaLabel: quickEntry.ariaLabel,
     periodQuickAction: quickEntry.action,
