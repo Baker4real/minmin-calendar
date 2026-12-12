@@ -135,17 +135,14 @@ function restoreTabBarOnShow(page) {
   }
 }
 
-// 默认从挂载首拍锁住背景。传 phaseKeys 的页面仍按自身的 open / leaving 时序遮挡。
+// 从挂载首拍锁住背景，直到最后一个面板卸载。
 // 遮挡期间藏起原生 tabBar，还有弹层挂载时留着系统返回拦截（sheetExitGuard）。
-function sheetPageDecorator({ phaseKeys, mountedKeys }) {
+function sheetPageDecorator({ mountedKeys }) {
   return function decorate(page, patch) {
     const next = { ...page.data, ...patch }
-    const sheetExitGuard = mountedKeys.some((key) => Boolean(next[key]))
-    const pageObscured = phaseKeys
-      ? phaseKeys.some((key) => next[key] === 'open' || next[key] === 'leaving')
-      : sheetExitGuard
+    const pageObscured = mountedKeys.some((key) => Boolean(next[key]))
     syncSheetTabBar(page, pageObscured)
-    return { ...patch, pageObscured, sheetExitGuard }
+    return { ...patch, pageObscured, sheetExitGuard: pageObscured }
   }
 }
 
