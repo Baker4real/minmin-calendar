@@ -70,14 +70,39 @@ function assertHelpBounds({ renderViewport, host, mask, bodyBottom, bodyHeight, 
     'help body must stay below the fixed chrome')
 }
 
-function assertOriginalHelp({ viewportHeight, scrollHeight, before, after }) {
+function assertRoundedEnding({ before, after, scrollHeight, viewportHeight }, pixelRatio) {
+  // The native view can stop only at an integral physical pixel. The ideal
+  // bottom must fall between this step and the next, never a full step away.
+  const lastStep = Math.floor((scrollHeight - viewportHeight) * pixelRatio)
+  assert.ok(lastStep > 0 && after.scrollTop > 0, 'rounding requires actual scrolling')
+  closeTo(before.scrollTop * pixelRatio, 0, 0.001, 'initial physical scroll step')
+  closeTo(after.scrollTop * pixelRatio, lastStep, 0.001, 'last physical scroll step')
+  for (const key of ['bodyHeight', 'bodyBottom']) {
+    closeTo((before[key] - after[key]) * pixelRatio, 0, 0.001, key + ' physical drift')
+  }
+  assert.ok(after.lastCopyBottom > after.lastCopyTop, 'last help paragraph bounds are required')
+  for (const key of ['lastTopicTop', 'lastTopicBottom', 'lastCopyTop', 'lastCopyBottom']) {
+    const displacement = before[key] - after[key]
+    closeTo(displacement * pixelRatio, after.scrollTop * pixelRatio, 0.001, key + ' physical travel')
+  }
+  for (const bottom of [after.lastTopicBottom, after.lastCopyBottom]) {
+    assert.ok(bottom < after.bodyBottom + 1 / pixelRatio, 'original help clipped by at least one physical pixel')
+  }
+}
+
+function assertOriginalHelp(scroll, pixelRatio) {
+  const { viewportHeight, scrollHeight, before, after } = scroll
+  assert.ok(Number.isFinite(pixelRatio) && pixelRatio > 0, 'measured pixel ratio required')
   assert.ok(Number.isFinite(viewportHeight) && viewportHeight > 0 && Number.isFinite(scrollHeight) && scrollHeight > 0)
   closeTo(before.scrollTop, 0, 0.01, 'original help initial scrollTop')
   closeTo(after.chrome.top, before.chrome.top, 0.01, 'original help chrome top')
   closeTo(after.chrome.height, before.chrome.height, 0.01, 'original help chrome height')
   closeTo(after.bodyBottom, before.bodyBottom, 0.01, 'original help body bottom')
-  assert.ok(after.lastTopicBottom > after.lastTopicTop && after.lastTopicBottom > after.bodyBottom - viewportHeight &&
-    after.lastTopicBottom <= after.bodyBottom + 0.01, 'original help ending must be visible inside the body')
+  assert.ok(after.lastTopicBottom > after.lastTopicTop && after.lastTopicBottom > after.bodyBottom - viewportHeight,
+    'original help ending must reach the body')
+  if (after.lastTopicBottom > after.bodyBottom || after.lastCopyBottom > after.bodyBottom) {
+    assertRoundedEnding(scroll, pixelRatio)
+  }
   // Native scrollHeight is integral; the body and last topic have fractional CSS pixel bounds.
   const overflow = Math.max(0, scrollHeight - viewportHeight)
   closeTo(after.scrollTop, overflow, 1, 'original help native scroll limit')
@@ -88,7 +113,29 @@ function assertOriginalHelp({ viewportHeight, scrollHeight, before, after }) {
   closeTo(before.lastTopicBottom - after.lastTopicBottom, after.scrollTop, 1, 'original help ending offset')
 }
 
+function scrollGeometry(result) {
+  const sample = state => {
+    const fields = ['bodyHeight', 'bodyBottom', 'scrollHeight', 'scrollTop', 'lastTopicTop', 'lastTopicBottom', 'lastCopyTop', 'lastCopyBottom']
+    return Object.fromEntries(fields.filter(key => Number.isFinite(state?.[key])).map(key => [key, state[key]]))
+  }
+  const measurements = scroll => ({ before: sample(scroll?.before), after: sample(scroll?.after) })
+  const ratio = result?.viewport?.pixelRatio
+  return JSON.stringify({
+    pixelRatio: Number.isFinite(ratio) ? ratio : null,
+    original: measurements(result?.originalScroll), long: measurements(result?.scroll)
+  })
+}
+
 export function assertSheetRuntimeProof(result) {
+  try {
+    return checkSheetRuntimeProof(result)
+  } catch (error) {
+    error.message += '\nscroll geometry: ' + scrollGeometry(result)
+    throw error
+  }
+}
+
+function checkSheetRuntimeProof(result) {
   assert.ok(result?.viewport?.width > 0 && result?.viewport?.height > 0, 'actual viewport dimensions are required')
   assert.equal(result?.runtime?.status, 'confirmed', 'compiled runtime must be confirmed')
   assert.equal(result?.runtime?.method, 'compiled-module-challenge')
@@ -97,7 +144,7 @@ export function assertSheetRuntimeProof(result) {
     assert.equal(result.runtimeAfter?.[key], result.runtime[key], 'runtime changed during sheet proof: ' + key)
   }
 
-  assertOriginalHelp(result.originalScroll)
+  assertOriginalHelp(result.originalScroll, result.viewport.pixelRatio)
   const scroll = result.scroll
   for (const phase of ['before', 'after']) {
     assertHelpBounds(result.originalScroll[phase], result.originalScroll.viewportHeight)
@@ -146,7 +193,7 @@ function readCompiledProbe() {
 
 function readViewport() {
   var info = wx.getWindowInfo()
-  return { width: info.windowWidth, height: info.windowHeight }
+  return { width: info.windowWidth, height: info.windowHeight, pixelRatio: info.pixelRatio }
 }
 
 function readHelpGeometry() {
@@ -158,9 +205,12 @@ function readHelpGeometry() {
     query.selectViewport().boundingClientRect()
     query.select('.sheet-host').boundingClientRect()
     query.select('.day-sheet-mask').boundingClientRect()
+    query.selectAll('.help-copy').boundingClientRect()
     query.exec(function (result) {
       var topics = Array.isArray(result[2]) ? result[2] : []
       var last = topics[topics.length - 1]
+      var copies = result[6] || []
+      var lastCopy = copies[copies.length - 1]
       function bounds(rect) {
         return rect && { width: rect.width, height: rect.height, top: rect.top, bottom: rect.bottom }
       }
@@ -173,7 +223,9 @@ function readHelpGeometry() {
         bodyBottom: result[1] && result[1].bottom,
         topicCount: topics.length,
         lastTopicTop: last && last.top,
-        lastTopicBottom: last && last.bottom
+        lastTopicBottom: last && last.bottom,
+        lastCopyTop: lastCopy && lastCopy.top,
+        lastCopyBottom: lastCopy && lastCopy.bottom
       })
     })
   })
