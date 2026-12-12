@@ -1,17 +1,11 @@
-/* 玻璃面只共享层叠与裁切结构；各选择器保留自己的透明度、描边、圆角和阴影档。 */
+/* 历史类名仅保留定位和裁切，不绘制玻璃。 */
 .glass-surface {
   position: relative;
   overflow: hidden;
 }
 
-/* 信息容器的高级卡保留棱镜顶线；重复年月与普通设置组使用同族安静面，把焦点还给记录。 */
 .quiet-card {
-  background: linear-gradient(var(--glass-bg), var(--glass-bg)), var(--glass-fallback);
-  border: 1px solid rgba(255,255,255,0.08);
-  box-shadow: 0 8rpx 32rpx rgba(0,0,0,0.14);
-}
-.quiet-card::after {
-  content: none;
+  background: transparent;
 }
 
 /* 玫瑰实色按钮只共享布局与柔光锚点；填充、文字、圆角、尺寸和按压值留在修饰类。 */

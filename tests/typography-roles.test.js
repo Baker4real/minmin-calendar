@@ -4,7 +4,7 @@ const path = require('node:path')
 const test = require('node:test')
 const { readSource } = require('./sourceFiles')
 
-const { listWxssFiles, parseWxssRules } = require('./designTokens')
+const { declarations, listWxssFiles, parseWxssRules } = require('./designTokens')
 const { wxmlOpeningTags } = require('./wxmlTemplate')
 
 const repoRoot = path.join(__dirname, '..')
@@ -35,8 +35,7 @@ const TYPOGRAPHY_EXCEPTIONS = [
   { file: 'pages/index/index.wxss', selector: '.sheet-action-icon', kind: 'glyph', value: '26rpx' },
   { file: 'pages/index/index.wxss', selector: '.home-status-text', kind: 'scale-hold', value: '32rpx' },
   { file: 'pages/index/index.wxss', selector: '.quick-text', kind: 'scale-hold', value: '28rpx' },
-  { file: 'pages/period/period.wxss', selector: '.cycle-num', kind: 'display', value: '44rpx' },
-  // #258：周期概览大数字旁的次要「天」单位，与 44rpx 主数字共享基线。
+  // #258：周期概览大数字旁的次要「天」单位，与主数字共享基线。
   { file: 'pages/period/period.wxss', selector: '.cycle-unit', kind: 'display', value: '24rpx' },
   { file: 'pages/period/period.wxss', selector: '.memory-heart', kind: 'glyph', value: '36rpx' },
   { file: 'pages/memory/edit/edit.wxss', selector: '.memory-heart', kind: 'glyph', value: '36rpx' },
@@ -274,6 +273,9 @@ const TABULAR_NUMERIC = [
   ['pages/period/period.wxss', '.item-date'],
   ['pages/period/period.wxss', '.item-duration'],
   ['pages/period/period.wxss', '.month-header-text'],
+  ['pages/period/period.wxss', '.period-year-title'],
+  ['pages/period/period.wxss', '.memory-date'],
+  ['pages/settings/settings.wxss', '.settings-version'],
   ['pages/settings/settings.wxss', '.room-code-value'],
   ['pages/bind/bind.wxss', '.room-code-value']
 ]
@@ -458,11 +460,23 @@ test('literal font-weight survives only on registered icon glyphs', () => {
   assert.deepEqual(violations, [])
 })
 
+test('jade statistics and day numbers share a local tabular face without resizing statistic tracks', () => {
+  const app = ruleMap('app.wxss')
+  const stats = ruleMap('pages/period/period.wxss')
+  assert.equal(stats.get('.cycle-num')['font-size'], 'var(--font-size-title)')
+  assert.equal(stats.get('.cycle-num').color, 'var(--text-primary)')
+  assert.equal(stats.get('.cycle-stats')['grid-template-columns'], 'repeat(3, minmax(0, 1fr))')
+  assert.equal(stats.get('.memory-stats')['grid-template-columns'], 'repeat(2, minmax(0, 1fr))')
+  assert.match(readAppTokens()['--font-numeric'], /Times New Roman.*monospace$/)
+  for (const key of ['.cycle-num', '.day-num']) {
+    assert.equal(app.get(key)['font-family'], 'var(--font-numeric)')
+    assert.equal(app.get(key)['font-kerning'], 'none')
+  }
+})
+
 test('calendar dates and scanned numbers use tabular figures', () => {
-  const cache = new Map()
   for (const [file, selector] of TABULAR_NUMERIC) {
-    if (!cache.has(file)) cache.set(file, ruleMap(file))
-    const decls = cache.get(file).get(selector)
+    const decls = declarations(file, selector)
     assert.ok(decls, `missing ${file} ${selector}`)
     assert.equal(decls['font-variant-numeric'], 'tabular-nums', `${file} ${selector}`)
   }
@@ -570,8 +584,10 @@ test('unitless line-heights are always one of the four role tokens', () => {
   assert.deepEqual(violations, [])
 })
 
-test('system font stack is still the only face and weight roles do not add a font file', () => {
+test('system CJK text and local numeric faces do not load a font file', () => {
   const app = readSource(APP_WXSS, 'utf8')
-  assert.match(app, /font-family:\s*-apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', sans-serif;/)
+  assert.equal(declarations('app.wxss', 'page')['font-family'],
+    "-apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', sans-serif")
+  assert.equal(readAppTokens()['--font-numeric'], "'Times New Roman', Menlo, Consolas, monospace")
   assert.doesNotMatch(app, /@font-face/)
 })

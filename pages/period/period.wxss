@@ -3,7 +3,6 @@
 @import '../shared/retry-row.wxss';
 @import '../shared/empty-state.wxss';
 
-/* ===== Aurora Bloom: Period ===== */
 /* 导航标题使用 pages/shared/nav-bar.wxss 的中性白。 */
 .content {
   padding: 0 var(--space-page-gutter) 30rpx;
@@ -11,15 +10,11 @@
   z-index: 1;
 }
 
-/* Cycle Card – 玫瑰薰衣草渐变 + Glass */
 .cycle-card {
-  background: linear-gradient(135deg, rgba(255,171,159,0.18), rgba(196,160,210,0.12)), var(--glass-fallback);
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: var(--radius-card);
+  background: transparent;
   padding: 24rpx var(--space-page-row-inset);
   /* 顶上不再多出 4rpx：与「欢乐时光」段的第一块同样离分段控件一个块间距（issue #164） */
   margin: 0 0 var(--space-page-block-gap);
-  box-shadow: 0 16rpx 64rpx rgba(255,171,159,0.15);
 }
 .overview-heading {
   display: flex;
@@ -87,9 +82,9 @@
 }
 .cycle-num {
   line-height: 52.8rpx;
-  font-size: 44rpx;
+  font-size: var(--font-size-title);
   font-weight: var(--font-weight-control);
-  color: rgba(255,255,255,0.92);
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 .memory-overview .cycle-num {
@@ -110,7 +105,7 @@
   border-radius: var(--radius-sm);
   background: rgba(255,255,255,0.08);
 }
-/* 统计标签走次要文字档：在画布、玻璃回退和渐变两端都 ≥4.5:1（issue #158） */
+/* 统计标签在画布各色标上均需达到 4.5:1。 */
 .cycle-label {
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
@@ -302,9 +297,7 @@
   to { opacity: 1; transform: translateX(0); }
 }
 .skeleton-card {
-  background: linear-gradient(var(--glass-bg), var(--glass-bg)), var(--glass-fallback);
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: var(--radius-card);
+  background: transparent;
 }
 .skeleton-year,
 .skeleton-month {
@@ -514,8 +507,8 @@
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-body);
-  background: linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback);
-  border-radius: var(--radius-card);
+  background: transparent;
+  border-width: 0;
 }
 .memory-segment .record-empty-heart {
   background-color: var(--color-memory);
