@@ -54,13 +54,41 @@ function closeTo(actual, expected, tolerance, label) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: expected ${expected} +/- ${tolerance}, got ${actual}`)
 }
 
+function assertOriginalHelp({ viewportHeight, scrollHeight, before, after }, windowHeight) {
+  assert.ok(Number.isFinite(viewportHeight) && viewportHeight > 0 && Number.isFinite(scrollHeight) && scrollHeight > 0)
+  closeTo(before.scrollTop, 0, 0.01, 'original help initial scrollTop')
+  closeTo(after.chrome.top, before.chrome.top, 0.01, 'original help chrome top')
+  closeTo(after.chrome.height, before.chrome.height, 0.01, 'original help chrome height')
+  closeTo(after.bodyBottom, before.bodyBottom, 0.01, 'original help body bottom')
+  assert.ok(after.bodyBottom <= windowHeight && after.bodyBottom >= viewportHeight, 'original help body must be on screen')
+  assert.ok(after.lastTopicBottom > after.lastTopicTop && after.lastTopicBottom > after.bodyBottom - viewportHeight &&
+    after.lastTopicBottom <= after.bodyBottom + 0.01, 'original help ending must be visible inside the body')
+  // Native scrollHeight is integral; the body and last topic have fractional CSS pixel bounds.
+  const overflow = Math.max(0, scrollHeight - viewportHeight)
+  closeTo(after.scrollTop, overflow, 1, 'original help native scroll limit')
+  if (overflow > 1 || before.lastTopicBottom > before.bodyBottom + 0.01) {
+    assert.ok(after.scrollTop > 0 && before.lastTopicTop > after.lastTopicTop, 'overflowing original help must scroll')
+  }
+  closeTo(before.lastTopicTop - after.lastTopicTop, after.scrollTop, 1, 'original help content offset')
+  closeTo(before.lastTopicBottom - after.lastTopicBottom, after.scrollTop, 1, 'original help ending offset')
+}
+
 export function assertSheetRuntimeProof(result) {
   assert.ok(result?.viewport?.width > 0 && result?.viewport?.height > 0, 'actual viewport dimensions are required')
   assert.equal(result?.runtime?.status, 'confirmed', 'compiled runtime must be confirmed')
   assert.equal(result?.runtime?.method, 'compiled-module-challenge')
+  for (const key of ['status', 'method', 'nonce', 'modulePath', 'sourceFingerprint', 'projectPath']) {
+    assert.ok(result.runtime[key], 'missing runtime challenge field: ' + key)
+    assert.equal(result.runtimeAfter?.[key], result.runtime[key], 'runtime changed during sheet proof: ' + key)
+  }
 
+  assertOriginalHelp(result.originalScroll, result.viewport.height)
   const scroll = result.scroll
-  assert.ok(scroll.scrollHeight > scroll.viewportHeight, 'native scrollHeight must exceed the scroll-view viewport')
+  for (const phase of ['before', 'after']) {
+    assert.equal(result.originalScroll[phase].topicCount, 4, 'all original help topics must render')
+    assert.equal(scroll[phase].topicCount, 5, 'one extra synthetic topic must render')
+  }
+  assert.ok(scroll.viewportHeight > 0 && scroll.scrollHeight - scroll.viewportHeight >= 60, 'long help needs at least 60px native range')
   closeTo(scroll.before.scrollTop, 0, 0.01, 'initial native scrollTop')
   closeTo(scroll.after.scrollTop, 60, 0.5, 'native scrollTop after element.scrollTo')
   closeTo(scroll.before.lastTopicTop - scroll.after.lastTopicTop, 60, 1, 'actual content offset')
@@ -116,7 +144,10 @@ function readHelpGeometry() {
       resolve({
         chrome: result[0] && { top: result[0].top, height: result[0].height },
         bodyHeight: result[1] && result[1].height,
-        lastTopicTop: last && last.top
+        bodyBottom: result[1] && result[1].bottom,
+        topicCount: topics.length,
+        lastTopicTop: last && last.top,
+        lastTopicBottom: last && last.bottom
       })
     })
   })
@@ -137,19 +168,18 @@ async function scrollState(h, node) {
   }
 }
 
-async function proveNativeScroll(h) {
-  await openHelp(h)
+async function proveNativeScroll(h, target) {
   const node = await (await h.page()).$('.sheet-body')
   assert.ok(node, 'native Settings help scroll-view must exist')
   const before = await scrollState(h, node)
-  await node.scrollTo(0, 60)
+  await node.scrollTo(0, target ?? before.scrollHeight)
   await sleep(300)
   const after = await scrollState(h, node)
   return {
     viewportHeight: before.bodyHeight,
     scrollHeight: before.scrollHeight,
-    before: { scrollTop: before.scrollTop, lastTopicTop: before.lastTopicTop, chrome: before.chrome },
-    after: { scrollTop: after.scrollTop, scrollHeight: after.scrollHeight, lastTopicTop: after.lastTopicTop, chrome: after.chrome }
+    before,
+    after
   }
 }
 
@@ -236,8 +266,23 @@ async function probeUpwardReset(h) {
 
 async function collectProof(h) {
   const viewport = await h.evaluate(readViewport)
-  const scroll = await proveNativeScroll(h)
   await openHelp(h)
+  const topics = await h.pageData('helpTopics')
+  const originalScroll = await proveNativeScroll(h)
+  await openHelp(h)
+  const extra = {
+    key: 'standin-scroll', title: '滚动验证',
+    paragraphs: Array.from({ length: 24 }, (_, i) => '第' + (i + 1) + '段合成正文，仅用于验证使用说明的原生滚动和固定标题。')
+  }
+  let scroll
+  try {
+    await h.setData({ helpTopics: [...topics, extra] })
+    scroll = await proveNativeScroll(h, 60)
+  } finally {
+    await h.setData({ helpTopics: topics })
+  }
+  await openHelp(h)
+  assert.deepEqual(await h.pageData('helpTopics'), topics, 'gesture checks require a fresh unmodified help sheet')
   const settings = await probeFollow(h, {
     sheet: 'help', phaseKey: 'helpPhase', mountedKey: 'helpMounted', waitForClose: true
   })
@@ -248,7 +293,7 @@ async function collectProof(h) {
     sheet: 'infoSheet', phaseKey: 'infoSheetPhase', mountedKey: 'infoSheetMounted', waitForClose: false
   })
   const upwardReset = await probeUpwardReset(h)
-  return { viewport, scroll, gestures: { settings, home, upwardReset } }
+  return { viewport, originalScroll, scroll, gestures: { settings, home, upwardReset } }
 }
 
 export async function runSheetRuntimeProof(options = {}, dependencies = {}) {
@@ -266,7 +311,9 @@ export async function runSheetRuntimeProof(options = {}, dependencies = {}) {
       scenario: { room: 'paired', records: ({ today }) => defaultRecords(today) }
     }, async h => {
       const runtime = confirm(projectRoot, proof, await h.evaluate(readCompiledProbe))
-      return { runtime, ...await collectProof(h) }
+      const observations = await collectProof(h)
+      const runtimeAfter = confirm(projectRoot, proof, await h.evaluate(readCompiledProbe))
+      return { runtime, ...observations, runtimeAfter }
     })
     const report = outcome.report
     result = {
@@ -295,6 +342,7 @@ async function main(argv) {
   mkdirSync(options.outDir, { recursive: true })
   const file = path.join(options.outDir, 'result.json')
   writeFileSync(file, JSON.stringify(result, null, 2) + '\n')
+  console.log('[sheet-proof] original scroll=%s ending=%s bodyBottom=%s; long help follows', result.originalScroll.after.scrollTop, result.originalScroll.after.lastTopicBottom, result.originalScroll.after.bodyBottom)
   console.log(`[sheet-proof] PASS viewport=${result.viewport.width}x${result.viewport.height} scroll=${result.scroll.after.scrollTop}/${result.scroll.scrollHeight} Settings=${result.gestures.settings.finalPhase} Home=follow reset=${result.gestures.upwardReset.dragClear.action}`)
   console.log(`[sheet-proof] runtime=${result.runtime.status}/${result.runtime.cleanup} restore=${result.restore.storageMatches && result.restore.stubGone} result=${file}`)
 }
