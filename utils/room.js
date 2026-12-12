@@ -1,6 +1,7 @@
 const ROOM_CODE_KEY = 'roomCode'
 const roomAccessOutcome = require('./roomAccessOutcome')
 const roomPresence = require('./roomPresence')
+const { clearDepartedDrafts } = require('./recordDraft')
 
 // An uncached lookup can span a binding and leave, with an empty cache at both ends.
 let leaveGeneration = 0
@@ -18,6 +19,11 @@ function createRoomSession(options = {}) {
   const storage = options.storage || createWxStorage()
   const cloud = options.cloud || createWxCloud()
   const logger = options.logger || console
+
+  function cacheBinding(code) {
+    storage.set(ROOM_CODE_KEY, code)
+    clearDepartedDrafts(storage, { current: code })
+  }
 
   return {
     getRoomCode() {
@@ -39,7 +45,7 @@ function createRoomSession(options = {}) {
           return { kind: 'no-room', bound: false, roomCode: '' }
         }
         if (res.result?.code === 0 && roomCode) {
-          storage.set(ROOM_CODE_KEY, roomCode)
+          cacheBinding(roomCode)
           return withMembershipStatus({ kind: 'success', bound: true, roomCode }, res.result.room)
         }
       } catch (error) {
@@ -91,12 +97,13 @@ function createRoomSession(options = {}) {
         }
         const roomCode = normalizeRoomCode(res.result?.room?.roomCode)
         if (res.result?.code === 0 && roomCode) {
-          storage.set(ROOM_CODE_KEY, roomCode)
+          cacheBinding(roomCode)
           return withMembershipStatus({ kind: 'success', bound: true, roomCode }, res.result.room)
         }
 
         if (roomAccessOutcome.shouldClearCachedRoom(res.result, roomCode)) {
           storage.remove(ROOM_CODE_KEY)
+          clearDepartedDrafts(storage, { left: expectedRoom })
           return { kind: 'success', bound: false, roomCode: '' }
         }
 
@@ -128,7 +135,7 @@ function createRoomSession(options = {}) {
           return roomEntryFailure({ msg: '创建失败：房间码为空' }, logger)
         }
 
-        storage.set(ROOM_CODE_KEY, roomCode)
+        cacheBinding(roomCode)
         return { code: 0, roomCode, room: { ...room, roomCode } }
       } catch (error) {
         return roomEntryFailure({ msg: getErrorMessage(error) }, logger)
@@ -151,7 +158,7 @@ function createRoomSession(options = {}) {
         }
 
         const joinedRoomCode = normalizeRoomCode(res.result.roomCode) || roomCode
-        storage.set(ROOM_CODE_KEY, joinedRoomCode)
+        cacheBinding(joinedRoomCode)
         roomPresence.markPartnerWelcomePending(storage)
         return { code: 0, roomCode: joinedRoomCode }
       } catch (error) {
@@ -174,6 +181,7 @@ function createRoomSession(options = {}) {
 
         leaveGeneration += 1
         storage.remove(ROOM_CODE_KEY)
+        clearDepartedDrafts(storage, { left: leavingRoom })
         return { code: 0, archivedCount: res.result.archivedCount }
       } catch (error) {
         return { code: -1, msg: roomAccessOutcome.presentUserFailure(getErrorMessage(error), logger) }

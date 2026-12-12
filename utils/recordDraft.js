@@ -8,7 +8,21 @@ const DRAFT_STORAGE_PREFIX = 'recordDraft'
 function buildDraftKey(scope = {}) {
   const collection = scope.collection ? String(scope.collection) : ''
   const id = scope.id ? String(scope.id) : ''
-  return `${DRAFT_STORAGE_PREFIX}:${collection}:${id || 'new'}`
+  // 已有记录的文档 ID 在集合内唯一。旧 new 键没有房间信息，不能按当前房间认领。
+  return `${DRAFT_STORAGE_PREFIX}:${collection}:${id || 'new:bound'}`
+}
+
+// 仅在确认失去原房间或确认当前房间后调用。清本机草稿失败不改变云端绑定结果。
+function clearDepartedDrafts(storage, { left, current }) {
+  for (const collection of ['periods', 'memories']) {
+    const key = buildDraftKey({ collection })
+    try {
+      const draft = readDraft(storage, key)
+      if (draft && draft.roomCode && (left ? draft.roomCode === left : current && draft.roomCode !== current)) {
+        clearDraft(storage, key)
+      }
+    } catch (error) {}
+  }
 }
 
 function pickDraftFields(source, fields) {
@@ -83,6 +97,7 @@ function storageGet(storage, key) {
 
 module.exports = {
   buildDraftKey,
+  clearDepartedDrafts,
   pickDraftFields,
   readDraft,
   writeDraft,

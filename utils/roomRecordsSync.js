@@ -106,6 +106,14 @@ function createRoomRecordsSync() {
     return getState()
   }
 
+  // 新增核对只拿本房间已同步的身份，不触发加载或提前发布换房清空。
+  // null 表示没有可信快照，空 Set 才表示同步过且没有记录。
+  function getSyncedRecordIds(collection) {
+    const current = collections[collection]
+    if (!current.synced || failedCollections.includes(collection) || !roomCode || roomCode !== room.getRoomCode()) return null
+    return new Set(current.records.map(record => String(record._id)))
+  }
+
   function hasPending() {
     return COLLECTIONS.some(collection => collections[collection].pendingRevision !== null)
   }
@@ -386,7 +394,7 @@ function createRoomRecordsSync() {
     return consumed
   }
 
-  return { subscribe, load, discard, applyRecordChange, getState, readCurrentRoom, claimPrompt, consumeNewRecordIds }
+  return { subscribe, load, discard, applyRecordChange, getState, readCurrentRoom, getSyncedRecordIds, claimPrompt, consumeNewRecordIds }
 }
 
 function refreshingPill() {
@@ -459,6 +467,7 @@ module.exports = {
   applyRecordChange: shared.applyRecordChange,
   getState: shared.getState,
   readCurrentRoom: shared.readCurrentRoom,
+  getSyncedRecordIds: shared.getSyncedRecordIds,
   claimPrompt: shared.claimPrompt,
   consumeNewRecordIds: shared.consumeNewRecordIds,
   refreshRetryFields
