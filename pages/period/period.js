@@ -146,7 +146,7 @@ Page(withPageVisibility({
       update.segment = this._pendingSegment
       this._pendingSegment = ''
     }
-    if (drawRows) Object.assign(update, this.recordRows(state))
+    if (drawRows) Object.assign(update, this.recordRows(state, today))
     const patch = changedFields(this.data, update)
     if (Object.keys(patch).length) this.setData(patch)
     if (drawRows) {
@@ -157,8 +157,7 @@ Page(withPageVisibility({
     else this.hideSyncStatus()
   },
 
-  recordRows(state) {
-    const today = util.formatDate(new Date())
+  recordRows(state, today) {
     const quickEntry = buildPeriodQuickEntry(state.collections.periods.records, {
       today,
       periodsSynced: state.collections.periods.synced,
@@ -168,7 +167,9 @@ Page(withPageVisibility({
     return {
       ...(memoryContentMounts ? { memoryContentMounts } : {}),
       periodCount: state.collections.periods.records.length,
-      periodGroups: this.periodProjection(state),
+      periodGroups: buildPeriodGroups(state.collections.periods.records, {
+        today, paired: state.roomPaired, monthChoices: this.periodMonthChoices, yearChoices: this.periodYearChoices
+      }),
       periodQuickLabel: quickEntry.label,
       periodQuickMode: quickEntry.mode,
       periodQuickAriaLabel: quickEntry.ariaLabel,
@@ -177,14 +178,6 @@ Page(withPageVisibility({
       memoryYearCount: state.collections.memories.records.filter(record => record.date.slice(0, 4) === today.slice(0, 4)).length,
       memoryGroups: this.memoryProjection(state)
     }
-  },
-
-  periodProjection(state) {
-    const today = util.formatDate(new Date())
-    const periods = [...state.collections.periods.records]
-      .sort((a, b) => b.startDate.localeCompare(a.startDate))
-      .map(period => withAuthorLabel(cycle.decoratePeriod(period, { today }), state.roomPaired))
-    return buildPeriodGroups(periods, this.periodMonthChoices, this.periodYearChoices)
   },
 
   memoryProjection(state) {
@@ -218,41 +211,36 @@ Page(withPageVisibility({
   },
 
   togglePeriodYear(e) {
+    roomRecordsSync.readCurrentRoom()
     const key = e.currentTarget.dataset.key
     const yearIndex = this.data.periodGroups.findIndex(group => group.key === key)
     if (yearIndex < 0) return
     const year = this.data.periodGroups[yearIndex]
     this.periodYearChoices = { ...this.periodYearChoices, [key]: !year.expanded }
-    const next = this.periodProjection(roomRecordsSync.readCurrentRoom())[yearIndex]
-    const root = `periodGroups[${yearIndex}]`
-    const patch = {
-      [`${root}.expanded`]: next.expanded,
-      [`${root}.toggleLabel`]: next.toggleLabel,
-      [`${root}.ariaLabel`]: next.ariaLabel
-    }
-    this.setData(patch)
+    this.setData(periodFoldPatch(`periodGroups[${yearIndex}]`, year.title, !year.expanded))
   },
 
   togglePeriodMonth(e) {
+    roomRecordsSync.readCurrentRoom()
     const key = e.currentTarget.dataset.key
-    const yearIndex = this.data.periodGroups.findIndex(year => year.months.some(group => group.key === key))
+    const yearIndex = this.data.periodGroups.findIndex(year => year.expanded && year.months.some(group => group.key === key))
     if (yearIndex < 0) return
-    const monthIndex = this.data.periodGroups[yearIndex].months.findIndex(group => group.key === key)
-    const month = this.data.periodGroups[yearIndex].months[monthIndex]
+    const year = this.data.periodGroups[yearIndex]
+    const monthIndex = year.months.findIndex(group => group.key === key)
+    const month = year.months[monthIndex]
     this.periodMonthChoices = { ...this.periodMonthChoices, [key]: !month.expanded }
-    const next = this.periodProjection(roomRecordsSync.readCurrentRoom())[yearIndex].months[monthIndex]
     const root = `periodGroups[${yearIndex}].months[${monthIndex}]`
     this.setData({
       periodContentMounts: { ...this.data.periodContentMounts, [key]: true },
-      [`${root}.expanded`]: next.expanded,
-      [`${root}.toggleLabel`]: next.toggleLabel,
-      [`${root}.ariaLabel`]: next.ariaLabel
+      ...periodFoldPatch(root, year.title + month.title, !month.expanded)
     })
   },
 
   editPeriod(e) {
     const record = findRecordById('periods', e.currentTarget.dataset.id)
     if (!record) return
+    if (this.periodYearChoices[record.startDate.slice(0, 4)] === false ||
+        this.periodMonthChoices[record.startDate.slice(0, 7)] === false) return
     wx.navigateTo({ url: recordEditRoute.buildPeriodEditUrl(withAuthorLabel(record, roomRecordsSync.getState().roomPaired)) })
   },
 
@@ -345,40 +333,63 @@ function periodStats({ records, synced }) {
   }
 }
 
-// 列表已按开始日稳定倒序；跨月记录只按开始年月出现一次。
-function buildPeriodGroups(periods, choices, yearChoices) {
+function periodFold(title, expanded) {
+  const toggleLabel = expanded ? '收起' : '展开'
+  return { expanded, toggleLabel, ariaLabel: `${title}，${expanded ? '已展开' : '已收起'}，${toggleLabel}经期记录` }
+}
+
+// 收展只改命中的标题，不重新排序、装饰记录或计算月尺。
+function periodFoldPatch(root, title, expanded) {
+  return Object.fromEntries(Object.entries(periodFold(title, expanded)).map(([key, value]) => [`${root}.${key}`, value]))
+}
+
+// 按开始日稳定倒序；跨月记录只按开始年月出现一次。
+function buildPeriodGroups(records, { monthChoices, yearChoices, today, paired }) {
+  const periods = [...records].sort((a, b) => b.startDate.localeCompare(a.startDate))
   const years = []
   for (const record of periods) {
     const key = record.startDate.slice(0, 7)
     const yearKey = key.slice(0, 4)
     let year = years[years.length - 1]
     if (!year || year.key !== yearKey) {
-      const expanded = yearChoices[yearKey] !== false
-      const toggleLabel = expanded ? '收起' : '展开'
-      year = {
-        key: yearKey, title: `${yearKey}年`, expanded, toggleLabel,
-        ariaLabel: `${yearKey}年，${expanded ? '已展开' : '已收起'}，${toggleLabel}经期记录`,
-        months: []
-      }
+      const title = `${yearKey}年`
+      year = { key: yearKey, title, ...periodFold(title, yearChoices[yearKey] !== false), months: [] }
       years.push(year)
     }
     let month = year.months[year.months.length - 1]
     if (!month || month.key !== key) {
-      const title = `${Number(key.slice(5))}月`
-      const expanded = choices[key] !== false
-      const toggleLabel = expanded ? '收起' : '展开'
+      const monthNumber = Number(key.slice(5))
+      const title = `${monthNumber}月`
       month = {
-        key, title, expanded, toggleLabel, count: 0,
-        ariaLabel: `${yearKey}年${title}，${expanded ? '已展开' : '已收起'}，${toggleLabel}经期记录`,
+        key, title, ...periodFold(year.title + title, monthChoices[key] !== false), count: 0,
+        days: util.getDaysInMonth(Number(yearKey), monthNumber - 1),
         records: []
       }
       year.months.push(month)
     }
     month.count += 1
     month.countText = util.formatQuantity(month.count, '条')
-    month.records.push(record)
+    month.records.push(periodRow(record, month, today, paired))
   }
   return years
+}
+
+function periodRow(record, month, today, paired) {
+  const projectedRange = periodCoverage.projectPeriodRange(record, today)
+  const { status, dateLabel, durationText, rangeSummary, flowLabel, symptomLabels } =
+    cycle.decoratePeriod(record, { today, projectedRange })
+  const authorLabel = cycle.recordAuthorLabel(record, { paired })
+  return {
+    _id: record._id, status, dateLabel, durationText, flowLabel, symptomLabels,
+    rangeSummary: [rangeSummary, status === 'known-end' && durationText, authorLabel, cycle.recordNoteSummary(record.note)]
+      .filter(Boolean).join('，'),
+    note: record.note || '',
+    ...(authorLabel ? { authorLabel } : {}),
+    ruler: projectedRange && {
+      first: Number(projectedRange.startDate.slice(8)),
+      last: projectedRange.endDate.slice(0, 7) === month.key ? Number(projectedRange.endDate.slice(8)) : month.days
+    }
+  }
 }
 
 function findRecordById(collection, id) {

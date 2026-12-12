@@ -112,8 +112,9 @@
                             <view class="ui-icon ui-icon-right ui-icon-24 item-arrow" aria-hidden="true"></view>
                           </view>
                         </view>
+                        <view wx:if="{{item.ruler}}" class="period-ruler" aria-hidden="true" style="--month-days: {{group.days}}; --first-day: {{item.ruler.first}}; --last-day: {{item.ruler.last}}"></view>
                         <view wx:if="{{item.note}}" class="item-note">{{item.note}}</view>
-                        <view wx:if="{{item.flowLabel || item.symptomText}}" class="item-tags">
+                        <view wx:if="{{item.flowLabel || item.symptomLabels.length}}" class="item-tags">
                           <text wx:if="{{item.flowLabel}}" class="item-tag flow">{{item.flowLabel}}</text>
                           <text wx:for="{{item.symptomLabels}}" wx:for-item="tag" wx:key="*this" class="item-tag">{{tag}}</text>
                         </view>
