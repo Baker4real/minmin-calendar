@@ -306,6 +306,19 @@ test('shared fixed navbar has an opaque jade fallback and high-alpha jade stops 
   assert.equal(rule.decls['border-bottom'], undefined)
 })
 
+test('expanded bottom sheets use an opaque jade mask unless backdrop blur is supported', () => {
+  for (const page of ['index/index', 'settings/settings', 'bind/bind', 'memory/edit/edit', 'period/edit/edit']) {
+    const rules = parseRules(readSource(path.join(repoRoot, 'pages', page + '.wxss'), 'utf8'))
+    const fallback = rules.find(rule => rule.selector === '.day-sheet-mask')
+    assert.equal(resolveVars(fallback.decls.background, appTokens()), '#0A1B1B', page)
+    const blur = rules.find(rule => rule.selector.startsWith('@supports') && rule.selector.endsWith(' .day-sheet-mask'))
+    assert.ok(rules.indexOf(blur) > rules.indexOf(fallback), page)
+    assert.equal(blur.decls['backdrop-filter'], 'blur(8px)')
+    assert.equal(blur.decls['-webkit-backdrop-filter'], 'blur(8px)')
+    assert.equal(blur.decls.background, 'rgba(10,27,27,0.88)')
+  }
+})
+
 test('disabled backdrop filtering does not require a solid fallback', () => {
   assert.equal(ruleHasSolidFallback({ background: 'transparent', 'backdrop-filter': 'none' }, {}), true)
 })

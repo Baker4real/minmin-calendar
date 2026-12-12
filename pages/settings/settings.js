@@ -189,6 +189,7 @@ Page(withPageVisibility({
   },
 
   closeHelp() {
+    if (this.data.confirmationMounted) return
     settingsHelpSheet(this).leave(this)
   },
 
@@ -206,6 +207,7 @@ Page(withPageVisibility({
 
   onSheetDragRelease(detail) {
     if (detail && detail.sheet === 'help') {
+      if (this.data.confirmationMounted) return this.onSheetDragCancel(detail)
       settingsHelpSheet(this).dragRelease(this, detail)
       return
     }
