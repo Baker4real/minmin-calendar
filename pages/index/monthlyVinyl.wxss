@@ -35,7 +35,7 @@
   pointer-events: none;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--text-primary);
+  background-color: var(--text-primary);
   border-radius: var(--radius-full);
 }
 .vinyl-shaft {
