@@ -18,6 +18,7 @@ const {
 const { syncPill } = require('../../utils/syncPill')
 const { homepageSheetData, homepageSheets } = require('./homepageSheets')
 const { createDateDial } = require('./dateDial')
+const { vinylCursor } = require('./monthlyVinyl')
 
 // 与 pages/settings/settings.js 共享同一存储键；写入方在设置页
 const CALENDAR_DENSITY_STORAGE_KEY = 'calendarDensity'
@@ -504,7 +505,7 @@ const homePage = withPageVisibility({
       Object.assign(update, this.selectedDayState(state.selectedDate))
     }
     if (this.data.infoSheetVisible && this.data.infoSheetMode === 'recap') {
-      update.monthlyRecap = this.panelContent(state.monthlyRecap)
+      update.monthlyRecap = this.recapContent()
     }
     this.commitCalendar(this.withCalendarGeometry(update))
     if (update.monthlyRecap) homepageSheets(this).refreshVinyl()
@@ -671,8 +672,32 @@ const homePage = withPageVisibility({
     const revision = e.currentTarget.dataset.revision
     if (revision !== undefined && Number(revision) !== this.data.recapEntryRevision) return
     homepageSheets(this).open('infoSheet', infoSheetContent('recap', {
-      monthlyRecap: this.panelContent(this._monthlyRecap)
+      monthlyRecap: this.recapContent()
     }))
+  },
+
+  recapContent() {
+    const recap = this.panelContent(this._monthlyRecap)
+    recap.cursor = vinylCursor(recap, recap.highlightItems.length ? 0 : -1)
+    return recap
+  },
+
+  stepRecap(e) {
+    this.seekRecap(e.currentTarget.dataset)
+  },
+
+  seekRecap({ revision, step, day }) {
+    const { monthlyRecap: recap, infoSheetPhase } = this.data
+    if (infoSheetPhase !== 'open' || !recap || Number(revision) !== recap.revision || !this.isCurrentRecapRoom()) return
+    let index
+    if (day !== undefined) {
+      if (!recap.vinylReady || !Number.isInteger(day) || day < 1 || day > recap.vinyl.dayCount) return
+      index = recap.detailRanges.findIndex(range => range.startDay <= day && day <= range.endDay)
+    } else {
+      index = recap.cursor.index + Number(step)
+      if (!recap.highlightItems[index]) return
+    }
+    this.setData({ 'monthlyRecap.cursor': vinylCursor(recap, index, day) })
   },
 
   // 同日重开也要区分两次挂载，不能让上一版的点击编辑或复制当前内容。

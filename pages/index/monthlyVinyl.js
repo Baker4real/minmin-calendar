@@ -89,4 +89,19 @@ function drawMonthlyVinyl({ node, width }, pixelRatio, vinyl) {
   }
 }
 
-module.exports = { drawMonthlyVinyl }
+function vinylCursor(recap, index, day = recap.detailRanges[index]?.startDay || 1) {
+  const count = recap.highlightItems.length
+  const item = recap.highlightItems[index]
+  const status = item ? `${day}日 · ${index + 1} / ${count}` : `${day}日 · 无记录`
+  // 同一条长文滚走后，再点同一天仍要触发原生 scroll-into-view。
+  const sequence = (recap.cursor?.sequence || 0) + 1
+  return {
+    anchor: `vinyl-row-${recap.revision}-${sequence}`,
+    sequence, index, day, status,
+    label: item ? `${day}日，第${index + 1}条，共${count}条，${item.text}` : status,
+    prevDisabled: index <= 0,
+    nextDisabled: index >= count - 1
+  }
+}
+
+module.exports = { drawMonthlyVinyl, vinylCursor }

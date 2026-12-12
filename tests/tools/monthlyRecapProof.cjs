@@ -15,19 +15,20 @@ const lastLine = '行末的踏青故事'
 function markup(data) {
   const sheet = /<view wx:if="\{\{infoSheetMounted\}\}"[\s\S]*?<\/scroll-view>\s*<\/view>\s*<\/view>\s*<\/view>/.exec(source)
   assert.ok(sheet, 'expanded information sheet')
-  const [tree] = wxmlElementTree(sheet[0].replace(/>([^<>"\n]+)<\/(view|text)>/g, ' data-copy="$1"></$2>'))
+  const [tree] = wxmlElementTree(sheet[0].replace(/>([^<>"\n]+)<\/(view|text|button)>/g, ' data-copy="$1"></$2>'))
   const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
   function render(node, scope, listed = false) {
     const { tag, attrs, children } = node
     const value = expression => evaluateWxmlExpression(expression.slice(2, -2), scope)
-    if (attrs['wx:for'] && !listed) return value(attrs['wx:for']).map(item => render(node, { ...scope, item }, true)).join('')
+    if (attrs['wx:for'] && !listed) return value(attrs['wx:for']).map((item, index) => render(node, { ...scope, item, index }, true)).join('')
     const condition = attrs['wx:if'] || attrs['wx:elif']
     if (condition && !value(condition)) return ''
     if (tag === 'scroll-view') assert.equal(value(attrs['scroll-y']), true)
-    const element = tag === 'text' ? 'span' : tag === 'canvas' ? 'canvas' : 'div'
+    const element = tag === 'text' ? 'span' : ['button', 'canvas'].includes(tag) ? tag : 'div'
     const attr = name => escape(renderWxmlAttribute(attrs[name] || '', scope))
-    const bindings = ['class', 'aria-label', 'aria-hidden', 'style'].filter(name => attrs[name])
-      .map(name => `${name}="${attr(name)}"`).join(' ')
+    const bindings = Object.keys(attrs).filter(name => /^(class|id|style|scroll-into-view|bindtap|aria-.*|data-(?!copy).*)$/.test(name))
+      .map(name => `${name === 'aria-role' ? 'role' : name}="${attr(name)}"`).join(' ') +
+      (attr('disabled') === 'true' ? ' disabled' : '')
     return `<${element} ${bindings}>${attr('data-copy')}${children.map(child => render(child, scope)).join('')}</${element}>`
   }
   return render(tree, { ...data, sheetPhase: data.infoSheetPhase, sheetCovered: false })
@@ -84,10 +85,21 @@ async function main() {
       const head = page.locator('.sheet-drag-zone')
       const before = await head.boundingBox()
       const { x, y, width: w, height: h } = await body.boundingBox()
-      assert.ok((await copy.boundingBox()).y > y + h, `${width}px: the copy action starts below the scroll viewport`)
-      await page.mouse.move(x + w / 2, y + h / 2)
+      const details = page.locator('.vinyl-details')
+      const bounds = await details.boundingBox()
+      assert.ok(bounds.height < (await note.boundingBox()).height, `${width}px: long text requires independent scrolling`)
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 12)
       await page.mouse.wheel(0, 2000)
-      await page.waitForFunction(() => document.querySelector('.sheet-body').scrollTop > 0)
+      await page.waitForFunction(() => document.querySelector('.vinyl-details').scrollTop > 0)
+      const distance = await details.evaluate(el => el.scrollTop)
+      assert.equal(await body.evaluate(el => el.scrollTop), 0, 'reading the note must not move the summary')
+      const end = await note.boundingBox()
+      assert.ok(end.y + end.height <= bounds.y + bounds.height + 1, `${width}px: the last line fits the inner scroller`)
+      if ((await copy.boundingBox()).y + (await copy.boundingBox()).height > y + h + 1) {
+        await page.mouse.move(x + w / 2, y + 10)
+        await page.mouse.wheel(0, 2000)
+        await page.waitForFunction(() => document.querySelector('.sheet-body').scrollTop > 0)
+      }
       assert.deepEqual(await head.boundingBox(), before, `${width}px: title and close must stay put`)
       const { scrollTop, scrollWidth, clientWidth } = await body.evaluate(el => ({
         scrollTop: el.scrollTop, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth
@@ -102,7 +114,7 @@ async function main() {
         return el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
       }), true, `${width}px: the copy button receives the hit without needing extra scrolling`)
       assert.equal(await page.evaluate(() => window.scrollY), 0, `${width}px: the background does not scroll`)
-      console.log(`${width}px: recap body scrolled ${scrollTop}px; long note and copy reachable; title and background fixed`)
+      console.log(`${width}px: details scrolled ${distance}px; sheet body ${scrollTop}px; long note and copy reachable; title and background fixed`)
       await page.close()
     }
   } finally {
