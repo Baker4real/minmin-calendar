@@ -37,8 +37,6 @@ const EDIT_KINDS = {
         // 只有完成进行中记录才把空结束日默认为今天；其他切换保持为空。
         if (value === 'known-end' && !state.endDate && state.status === 'ongoing'
           && (!state.startDate || today >= state.startDate)) update.endDate = today
-      } else if (field === 'startDate' && state.status === 'known-end' && state.endDate && value > state.endDate) {
-        update.endDate = value
       } else if (field === 'flow') {
         update.flow = state.flow === value ? '' : value
       } else if (field === 'symptoms') {

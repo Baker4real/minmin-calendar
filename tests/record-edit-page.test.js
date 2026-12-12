@@ -215,6 +215,55 @@ test('period: status thumb follows public selection and flow degree dots preserv
   assert.equal(page.data.flow, '', 'the same checkbox tap cancels the flow without changing its role')
 })
 
+test('period: backfilling before an ongoing record keeps checks accessible and projects only the unknown-end start', async t => {
+  const app = setup(t)
+  const ongoing = { _id: 'current', ...period.payload, startDate: '2026-09-19' }
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [ongoing] })
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-02' }))
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  await app.dispatch(home, 'onDayActionTap', dataset({ action: 'period' }))
+  await app.advance(200)
+  const page = app.currentPage
+  assert.deepEqual(form(page, period), { ...period.fields, status: 'known-end', startDate: '2026-09-02' })
+  assert.equal(page.data.isEdit, false)
+  await app.dispatch(page, 'selectStatus', dataset({ value: 'unknown-end' }))
+
+  const chip = wxmlOpeningTags(readSource('pages/period/edit/edit.wxml')).find(node => node.attrs['aria-checked'] === '{{checked}}')
+  async function choose(handler, choice, selected) {
+    await app.dispatch(page, handler, dataset({ value: choice }))
+    await app.settle()
+    const data = app.rendered(page)
+    const options = handler === 'selectFlow' ? data.flowOptions : data.symptomGroups.flatMap(group => group.options)
+    for (const item of options) {
+      const props = sharedTemplateData(period, 'sharedChoiceChip', 'tapHandler', handler, { ...data, item })
+      const checked = selected.includes(item.value)
+      assert.equal(renderWxmlAttribute(chip.attrs['aria-checked'], props), String(checked), item.label)
+      assert.equal(renderWxmlClasses(chip.attrs.class, props).includes('active'), checked, item.label)
+    }
+  }
+  await choose('selectFlow', 'light', ['light'])
+  await choose('selectFlow', 'normal', ['normal'])
+  await choose('selectFlow', 'normal', [])
+  await choose('toggleSymptom', 'cramps', ['cramps'])
+  await choose('toggleSymptom', 'sleep', ['cramps', 'sleep'])
+  await choose('toggleSymptom', 'cramps', ['sleep'])
+  await choose('toggleSymptom', 'tired', ['sleep', 'tired'])
+  const payload = { ...period.payload, startDate: '2026-09-02', status: 'unknown-end', symptoms: ['sleep', 'tired'] }
+  const saved = { _id: 'earlier', ...payload }
+  cloudRoute(app, period, 'add').reply({ code: 0, record: saved })
+  await app.dispatch(page, 'save')
+  assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data]), [['add', '', payload]])
+  assert.equal(cell(home, payload.startDate).isPeriod, true)
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [ongoing, saved] })
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(app.rendered(home).days.filter(day => day.isPeriod).map(day => day.date), ['2026-09-02', '2026-09-19', '2026-09-20'])
+  assert.equal(cell(home).periodOpenEnd, true)
+})
+
 test('period: legacy draft restores its known dates, labels, flow and selected symptoms', async (t) => {
   const app = setup(t, { storage: { 'recordDraft:periods:legacy': JSON.stringify({ startDate: '2026-09-02', endDate: '2026-09-04', note: '旧草稿', flow: 'light', symptoms: ['cramps'] }) } })
   const { page } = await openEditor(app, period, { id: 'legacy', startDate: '2026-09-01', endDate: '2026-09-03' })
@@ -910,8 +959,11 @@ test('date fields read the same current and cross-year display dates, then appen
     assert.equal(datePickerName(period, 'openEndDatePicker', page.data), `结束日期，${page.data.endDateLabel}，点按修改`)
 
     page.onStartChange(value('2026-09-25'))
+    assert.equal(page.data.endDate, '2026-01-02')
+    page.onEndChange(value('2026-09-26'))
     await app.dispatch(page, 'save')
     assert.deepEqual(page.data.fieldErrors, { startDate: '开始日期不能晚于今天', endDate: '结束日期不能晚于今天' })
+    assert.equal(page.data.endDateLabel, '9月26⁠日')
     assert.equal(page.data.startDateLabel, '9月25⁠日')
     assert.equal(datePickerName(period, 'openStartDatePicker', page.data), `开始日期，${page.data.startDateLabel}，点按修改，${page.data.fieldErrors.startDate}`)
     assert.equal(datePickerName(period, 'openEndDatePicker', page.data), `结束日期，${page.data.endDateLabel}，点按修改，${page.data.fieldErrors.endDate}`)
@@ -1142,6 +1194,39 @@ test('period: errors stay beside their own dates, hide with the field and retain
   assert.equal(app.storage['recordDraft:periods:p1'], undefined)
 })
 
+test('period: moving the start past a confirmed end requires a correction before saving', async t => {
+  const app = setup(t)
+  const record = { _id: 'past', ...period.payload, startDate: '2026-09-03', endDate: '2026-09-06', duration: 4, status: 'known-end' }
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [record] })
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-05' }))
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  await app.dispatch(home, 'onDayRecordTap', dataset({ kind: 'period', id: record._id }))
+  await app.advance(200)
+  const page = app.currentPage
+  assert.equal(app.rendered(page).id, record._id)
+  await changeEditorDate(app, page, 'onStartChange', '2026-09-08')
+  assert.equal(app.rendered(page).endDate, '2026-09-06', 'changing the start is not consent to a one-day period')
+  await app.dispatch(page, 'save')
+  await app.settle()
+  assert.deepEqual(writes(app), [])
+  assert.deepEqual(app.rendered(page).fieldErrors, { endDate: '结束日期不能早于开始' })
+  assert.equal(app.platformCalls.pageScrollTo.at(-1).selector, '#field-endDate')
+  await changeEditorDate(app, page, 'onEndChange', '2026-09-10')
+  assert.deepEqual(app.rendered(page).fieldErrors, {})
+  const corrected = { ...period.payload, startDate: '2026-09-08', endDate: '2026-09-10', duration: 3, status: 'known-end' }
+  const saved = { _id: record._id, ...corrected }
+  cloudRoute(app, period, 'update').reply({ code: 0, record: saved })
+  await app.dispatch(page, 'save')
+  assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data]), [['update', record._id, corrected]])
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [saved] })
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(app.rendered(home).days.filter(day => day.isPeriod).map(day => day.date), ['2026-09-08', '2026-09-09', '2026-09-10'])
+})
+
 test('period: new start date shows its owning period inline only while covered', async (t) => {
   const app = setup(t)
   const existing = { _id: 'covered', startDate: '2026-09-01', endDate: '2026-09-05', status: 'known-end' }
@@ -1259,7 +1344,15 @@ for (const choice of [
       assert.deepEqual(JSON.parse(app.storage[draftKey(period)]), {
         startDate: '2026-09-03', endDate: '2026-09-04', status: 'known-end', note: '', flow: '', symptoms: []
       }, 'editing the owner keeps the unfinished new-record draft')
+      await app.dispatch(app.currentPage, 'goBack')
+      await app.settle()
+      assert.equal(app.currentPage, page)
+      assert.deepEqual(form(page, period), originalForm)
+      assert.equal(page.data.isEdit, false)
+      assert.equal(page.data.saving, false)
+      assert.deepEqual(writes(app), [])
     } else if (choice.action === 'create') {
+      assert.deepEqual(writes(app).map(call => [call.action, call.id]), [['add', '']])
       assert.deepEqual(writes(app).map(call => call.data), [{ ...period.payload, startDate: '2026-09-03', endDate: '2026-09-04', status: 'known-end', duration: 2 }])
       assert.equal(app.storage[draftKey(period)], undefined)
     } else {
@@ -1607,6 +1700,46 @@ test('period: fixed actions hide on note focus, restore on blur, and save only o
   await app.settle()
 })
 
+test('period: a long note tracks keyboard space and restores saving on return to the new record for today', async t => {
+  const app = setup(t)
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'quickPeriod')
+  await app.settle()
+  const page = app.currentPage
+  assert.deepEqual(form(page, period), period.fields)
+  const tags = wxmlOpeningTags(readSource('pages/period/edit/edit.wxml'))
+  const input = tags.find(tag => tag.tag === 'textarea')
+  const content = tags.find(tag => tag.classes.includes('content'))
+  const inset = () => renderWxmlAttribute(content.attrs.style || '', app.rendered(page))
+  const keyboard = height => app.dispatch(page, input.attrs.bindkeyboardheightchange, { detail: { height } })
+  const note = '今天早点休息一下。\n'.repeat(50)
+  await app.dispatch(page, 'onNoteFocus', { detail: { height: 260 } })
+  await app.dispatch(page, 'onNoteInput', value(note))
+  await app.settle()
+  assert.equal(app.rendered(page).noteCountText, '500 / 500')
+  assert.match(inset(), /--keyboard-inset: 260px/)
+  await keyboard(310)
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 310px/)
+  app.hide()
+  app.show()
+  await keyboard(310)
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 0px/)
+  assert.equal(app.rendered(page).noteFocused, false)
+  assert.equal(app.rendered(page).note, note)
+  assert.deepEqual(writes(app), [])
+  const saved = { _id: 'today', ...period.payload, note }
+  cloudRoute(app, period, 'add').reply({ code: 0, record: saved })
+  await app.dispatch(page, 'save')
+  assert.deepEqual(writes(app).map(call => [call.action, call.data]), [['add', { ...period.payload, note }]])
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [saved] })
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.equal(cell(home).periodOpenEnd, true)
+})
+
 test('memory letter reserves the save bar above the keyboard and retains the note through date changes', async t => {
   const app = setup(t, { windowInfo: { windowWidth: 430 } })
   const { page } = await openEditor(app, records[1])
@@ -1894,6 +2027,49 @@ test('new and genuinely edited record saves use the same iconless success capsul
       })
     }
   }
+})
+
+test('period: Home completion stays open through cancellation and ignores hidden save until note blur', async t => {
+  const app = setup(t)
+  const ongoing = { _id: 'open', ...period.payload, startDate: '2026-09-13' }
+  const completed = { ...ongoing, status: 'known-end', endDate: '2026-09-20', duration: 8, note: '今天好些了。\n'.repeat(70) }
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [ongoing] })
+  cloudRoute(app, period, 'update').reply({ code: 0, record: completed })
+  const home = app.launch(homeRoute)
+  await app.flush()
+  async function complete() {
+    await app.dispatch(home, 'quickPeriod')
+    await app.settle()
+    const current = app.rendered(app.currentPage)
+    assert.equal(current.id, ongoing._id)
+    assert.equal(current.pageTitle, '记结束')
+    assert.equal(current.status, 'known-end')
+    assert.equal(current.endDate, '2026-09-20')
+    assert.equal(current.periodDayCountText, '共 8 天')
+    assert.equal(current.periodLengthHint, '比你通常的 5 天长，确认一下结束日？')
+    return app.currentPage
+  }
+  await app.dispatch(await complete(), 'goBack')
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.equal(cell(home).periodOpenEnd, true)
+  assert.deepEqual(writes(app), [])
+  const page = await complete()
+  await app.dispatch(page, 'onNoteFocus', { detail: { height: 280 } })
+  await app.dispatch(page, 'onNoteInput', value(completed.note))
+  await app.dispatch(page, 'save')
+  assert.equal(writes(app).length, 0, 'a late tap on the exiting save bar must not complete the period')
+  await app.dispatch(page, 'onNoteBlur')
+  await app.dispatch(page, 'save')
+  assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data]), [
+    ['update', ongoing._id, { ...period.payload, startDate: '2026-09-13', endDate: '2026-09-20', status: 'known-end', duration: 8, note: completed.note }]
+  ])
+  assert.equal(cell(home).periodOpenEnd, false)
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [completed] })
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.equal(cell(home).isPeriod, true)
+  assert.equal(app.rendered(home).periodQuickLabel, '记经期')
 })
 
 test('period: completion intent keeps the confirmed update flow even when its routed fields match the baseline', async (t) => {
