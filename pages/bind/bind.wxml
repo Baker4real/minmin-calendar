@@ -32,7 +32,7 @@
         <text class="room-code-value">{{roomCode}}</text>
         <view class="copy-btn button-primary" bindtap="copyRoomCode" aria-role="button" aria-label="复制房间码" hover-start-time="20" hover-stay-time="70" hover-class="copy-btn-hover"><text class="copy-btn-surface">复制</text></view>
       </view>
-      <button wx:if="{{justCreated}}" class="btn-premium share-invite button-primary" open-type="share" hover-start-time="20" hover-stay-time="70" hover-class="share-invite-hover" aria-role="button" aria-label="发给 TA">发给 TA</button>
+      <button wx:if="{{justCreated}}" class="btn-premium share-invite button-primary" open-type="share" disabled="{{checkingRoom}}" aria-disabled="{{checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="share-invite-hover" aria-role="button" aria-label="发给 TA">发给 TA</button>
       <!-- 分享返回或跳转失败后仍可进入应用。只有可邀请的建房卡把它作为次操作。 -->
       <view wx:if="{{justCreated}}" class="btn-ghost button-outline" bindtap="goHome" aria-role="button" aria-label="进入应用" hover-start-time="20" hover-stay-time="70" hover-class="btn-ghost-hover">进入应用</view>
       <view wx:elif="{{homeJumpFailed || revealed}}" class="btn-premium button-primary" bindtap="goHome" aria-role="button" aria-label="进入应用" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">进入应用</view>

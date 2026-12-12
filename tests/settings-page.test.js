@@ -316,12 +316,16 @@ test('resync from the data card uses the shared sheet and announces only after r
   await app.advance(200)
   assert.equal(app.storage.roomCode, undefined)
   assert.equal(app.storage.calendarDensity, 'full')
+  assert.equal(settingsInviteVisible(page.data), false)
+  assert.equal(app.share(page).path, '/pages/bind/bind')
   assert.deepEqual(app.wx.toasts, [], 'resolution has not completed yet')
   verification.resolve({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
   await resyncing
   await app.settle()
   assert.equal(page.data.roomCodeDisplay, 'ROOM02')
   assert.equal(app.storage.roomCode, 'ROOM02')
+  assert.equal(settingsInviteVisible(page.data), true)
+  assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM02')
   assert.deepEqual(app.cloud.calls.map(call => call.name), ['getMyRoom', 'getMyRoom'])
   assert.deepEqual(app.wx.toasts, [{ title: '已重新同步' }])
 })
@@ -526,6 +530,25 @@ test('waiting settings shows a native reinvite button and shares the static room
     path: '/pages/bind/bind?roomCode=ROOM01',
     imageUrl: '/images/invite-card.png'
   })
+})
+
+test('settings retires the old invitation while rechecking and never offers malformed Room codes', async t => {
+  const app = settingsApp(t)
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM01')
+  const check = app.cloud.when('getMyRoom').defer()
+  app.hide()
+  app.show()
+  await app.settle()
+  assert.equal(settingsInviteVisible(page.data), false)
+  assert.equal(app.share(page).path, '/pages/bind/bind')
+  check.resolve({ code: 0, room: { roomCode: 'XX?123', status: 'waiting' } })
+  await app.settle()
+  assert.equal(settingsInviteVisible(page.data), false)
+  assert.equal(app.share(page).path, '/pages/bind/bind')
+  assert.equal(app.platformCalls.showShareMenu.length, 1)
+  assert.deepEqual(app.clipboard, [])
 })
 
 test('non-waiting settings hides capsule sharing and unexpected shares use the ordinary static card', async (t) => {
