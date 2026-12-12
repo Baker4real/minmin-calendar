@@ -1607,6 +1607,184 @@ test('period: fixed actions hide on note focus, restore on blur, and save only o
   await app.settle()
 })
 
+test('memory letter reserves the save bar above the keyboard and retains the note through date changes', async t => {
+  const app = setup(t, { windowInfo: { windowWidth: 430 } })
+  const { page } = await openEditor(app, records[1])
+  const template = readSource(path.join(__dirname, '../pages/memory/edit/edit.wxml'))
+  const tags = wxmlOpeningTags(template)
+  const input = tags.find(tag => tag.tag === 'textarea')
+  const content = tags.find(tag => tag.classes.includes('content'))
+  const inset = () => renderWxmlAttribute(content.attrs.style, app.rendered(page))
+  const keyboard = height => app.dispatch(page, input.attrs.bindkeyboardheightchange, { detail: { height } })
+  const note = '沿河走了很久\n'.repeat(40)
+  await app.dispatch(page, 'onNoteFocus', { detail: { height: 280 } })
+  await app.dispatch(page, 'onNoteInput', value(note))
+  await app.settle()
+  assert.ok(Number(renderWxmlAttribute(input.attrs['cursor-spacing'], app.rendered(page))) > 80, 'clear the 138rpx save bar at 430px')
+  assert.match(inset(), /--keyboard-inset: 280px/)
+  await keyboard(321)
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 321px/)
+  await app.dispatch(page, 'openMemoryDatePicker')
+  await app.dispatch(page, 'onDatePickerChange', value([126, 8, 18]))
+  await app.dispatch(page, 'onDatePickerClose')
+  await app.advance(200)
+  await keyboard(321)
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 0px/)
+  assert.equal(app.rendered(page).date, '2026-09-20')
+  assert.equal(app.rendered(page).note, note)
+  await app.dispatch(page, 'onNoteFocus')
+  await keyboard(298)
+  await app.dispatch(page, 'onNoteBlur')
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 0px/)
+  await changeEditorDate(app, page, 'onDateChange', '2026-09-19')
+  assert.equal(app.rendered(page).date, '2026-09-19')
+  assert.equal(app.rendered(page).note, note)
+  assert.deepEqual(writes(app), [])
+})
+
+test('memory letter restores two same-day drafts independently and discards each to its own original', async t => {
+  const app = setup(t)
+  const date = '2026-09-19'
+  const originals = [
+    { _id: 'a', date, note: '早晨的豆浆' },
+    { _id: 'b', date, note: '傍晚的落日' }
+  ]
+  cloudRoute(app, records[1], 'list').reply({ code: 0, data: originals })
+  const tab = app.launch(tabRoute)
+  await app.flush()
+  await app.dispatch(tab, 'selectSegment', dataset({ segment: 'memory' }))
+  async function open(id) {
+    await app.dispatch(tab, 'editMemory', dataset({ id }))
+    await app.settle()
+    const editor = app.currentPage
+    assert.equal(app.rendered(editor).id, id)
+    return editor
+  }
+  const drafts = ['第一条\n改了日期', '第二条\n没改日期']
+  for (const [i, record] of originals.entries()) {
+    const editor = await open(record._id)
+    assert.equal(app.rendered(editor).note, record.note)
+    assert.equal(app.rendered(editor).draftRestored, false)
+    if (!i) await changeEditorDate(app, editor, 'onDateChange', '2026-09-18')
+    await app.dispatch(editor, 'onNoteFocus', { detail: { height: 290 } })
+    await app.dispatch(editor, 'onNoteInput', value(drafts[i]))
+    app.hide()
+    app.show()
+    await app.settle()
+    assert.equal(app.rendered(editor).noteFocused, false, 'returning does not reserve a dismissed keyboard')
+    assert.equal(JSON.parse(app.storage[draftKey(records[1], record._id)]).note, drafts[i])
+    await app.dispatch(editor, 'goBack')
+    await app.flush()
+  }
+  for (const [i, record] of originals.entries()) {
+    const editor = await open(record._id)
+    assert.equal(app.rendered(editor).draftRestored, true)
+    assert.equal(app.rendered(editor).note, drafts[i])
+    assert.equal(app.rendered(editor).date, i ? date : '2026-09-18')
+    await app.dispatch(editor, 'discardDraft')
+    await app.settle()
+    assert.equal(app.rendered(editor).draftRestored, false)
+    assert.equal(app.rendered(editor).note, record.note)
+    assert.equal(app.rendered(editor).date, date)
+    await app.dispatch(editor, 'goBack')
+    await app.flush()
+    assert.equal(app.storage[draftKey(records[1], record._id)], undefined)
+  }
+  assert.deepEqual(writes(app), [])
+})
+
+test('memory letter saves from Home and Records without replacing a same-day entry or leaking drafts on Home', async t => {
+  const app = setup(t)
+  const memory = records[1]
+  const date = '2026-09-12'
+  const first = { _id: 'home', date, note: '松林里的脚步' }
+  const second = { _id: 'tab', date, note: '海边的晚风'.repeat(100) }
+  const draft = '没写完的明信片'
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'onDayTap', dataset({ date }))
+  async function startLetter() {
+    await app.dispatch(home, 'openSelectedDay')
+    await app.settle()
+    await app.dispatch(home, 'onDayActionTap', dataset({ action: 'memory' }))
+    await app.advance(200)
+    assert.equal(app.rendered(app.currentPage).date, date)
+    return app.currentPage
+  }
+  function privateHome(summary) {
+    const data = app.rendered(home)
+    assert.equal(data.selectedDate, date)
+    assert.equal(data.selectedDaySummary, summary)
+    assert.equal(data.dayActionsMounted, false)
+    assert.equal(data.selectedDayDetail, null)
+    assert.doesNotMatch(JSON.stringify(data), /松林|晚风|明信片/)
+  }
+  async function saveFrom(parent, saved, listed) {
+    const editor = app.currentPage
+    const pending = cloudRoute(app, memory, 'add').defer()
+    const saving = app.dispatch(editor, 'save')
+    await app.settle()
+    await app.dispatch(editor, 'save')
+    assert.equal(writes(app).length, listed.length)
+    assert.deepEqual(writes(app).at(-1), {
+      action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date, note: saved.note }
+    })
+    pending.resolve({ code: 0, record: saved })
+    await saving
+    cloudRoute(app, memory, 'list').reply({ code: 0, data: listed })
+    await app.flush()
+    assert.equal(app.currentPage, parent)
+    assert.equal(app.storage[draftKey(memory)], undefined)
+  }
+
+  const writing = await startLetter()
+  await app.dispatch(writing, 'onNoteInput', value(draft))
+  await app.dispatch(writing, 'goBack')
+  await app.flush()
+  privateHome('无记录')
+  const resumed = await startLetter()
+  assert.equal(app.rendered(resumed).note, draft)
+  await app.dispatch(resumed, 'onNoteInput', value(first.note))
+  await saveFrom(home, first, [first])
+  privateHome('欢乐时光 1 条')
+
+  app.wx.switchTab({ url: tabRoute })
+  await app.flush()
+  const tab = app.currentPage
+  assert.equal(app.rendered(tab).segment, 'memory')
+  await app.dispatch(tab, 'addMemory')
+  const editor = app.currentPage
+  await changeEditorDate(app, editor, 'onDateChange', date)
+  await app.dispatch(editor, 'onNoteFocus', { detail: { height: 300 } })
+  const prefix = second.note.slice(0, 499)
+  await app.dispatch(editor, 'onNoteInput', value(prefix + '𠮷'))
+  await app.settle()
+  assert.equal(app.rendered(editor).note, prefix, 'a partial surrogate pair must not enter a draft')
+  await app.dispatch(editor, 'onNoteInput', value(second.note + '溢出'))
+  await app.settle()
+  assert.equal(app.rendered(editor).noteCountText, '500 / 500')
+  await saveFrom(tab, second, [first, second])
+  const recordsView = app.rendered(tab)
+  assert.equal(recordsView.segment, 'memory')
+  const group = recordsView.memoryGroups.find(group => group.key === '2026-09')
+  assert.equal(group.expanded, true)
+  const expected = { home: first.note, tab: second.note }
+  assert.deepEqual(Object.fromEntries(group.records.map(row => [row._id, row.note])), expected)
+  app.wx.switchTab({ url: homeRoute })
+  await app.flush()
+  privateHome('欢乐时光 2 条')
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  const details = app.rendered(home).selectedDayDetail.memories
+  assert.deepEqual(Object.fromEntries(details.map(row => [row.recordId, row.note])), expected)
+  await app.dispatch(home, 'closeDayActions')
+  await app.flush()
+  privateHome('欢乐时光 2 条')
+})
+
 test('memory: note focus only toggles the focused class and never hides the fixed save bar', async (t) => {
   const app = setup(t)
   const memory = records[1]

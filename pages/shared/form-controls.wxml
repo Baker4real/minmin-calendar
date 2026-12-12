@@ -1,7 +1,8 @@
+<import src="/pages/shared/brand-hearts.wxml" />
 <template name="sharedDateField">
   <view class="form-picker form-control{{focused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}{{journal ? ' memory-date-letter' : ''}}" hover-start-time="20" hover-stay-time="70" hover-class="{{journal ? 'memory-date-letter-hover' : 'form-picker-hover'}}" bindtap="{{tapHandler}}" aria-role="button" aria-disabled="{{saving}}" aria-label="{{ariaLabel}}{{error ? '，' + error : ''}}">
     <block wx:if="{{journal}}">
-      <text class="memory-heart" aria-hidden="true">♥</text>
+      <template is="brandPairMark" data="{{showPairMark: true}}" />
       <view class="memory-date-copy">
         <text class="memory-date-value">{{value ? displayValue : placeholder}}</text>
       </view>
