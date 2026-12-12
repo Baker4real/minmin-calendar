@@ -1,0 +1,164 @@
+const assert = require('node:assert/strict')
+const test = require('node:test')
+const { readRaw, readSource } = require('./sourceFiles')
+const { parseWxssRules } = require('./designTokens')
+const { buildHomeCalendarState } = require('../utils/homeCalendarState')
+const { renderWxmlAttribute, evaluateWxmlExpression, wxmlElementTree } = require('./wxmlTemplate')
+const jadeCalendar = require('./fixtures/jade-calendar.cjs')
+const { gridMarkup } = require('./tools/calendarCells.cjs')
+
+const page = 'pages/index/index.wxml'
+const sheet = 'pages/shared/confirmation-sheet.wxml'
+const flatten = node => [node, ...node.children.flatMap(flatten)]
+const elements = wxmlElementTree(readSource(page)).flatMap(flatten)
+const grid = elements.find(node => node.attrs.bindtap === 'onDayTap')
+const legend = elements.find(node => node.classes.includes('legend-sample'))
+
+function square(state, day, calendarDensity) {
+  const item = state.days.find(value => value.day === day)
+  const data = { ...state, item, calendarDensity }
+  const marks = painted(grid, data)
+  assert.equal(marks.includes('day-lunar'), calendarDensity === 'full' && !!day)
+  return { marks, label: renderWxmlAttribute(grid.attrs['aria-label'], data) }
+}
+
+function painted(cell, data) {
+  const result = []
+  function visit(node) {
+    const condition = node.attrs['wx:if'] || node.attrs['wx:elif']
+    if (condition && !evaluateWxmlExpression(condition.slice(2, -2), data)) return
+    result.push(...renderWxmlAttribute(node.attrs.class || '', data).split(/\s+/).filter(Boolean))
+    node.children.forEach(visit)
+  }
+  visit(cell)
+  return result
+}
+
+test('Jade legend reuses the live day template and switches all seven silent samples with density', () => {
+  const call = /<template is="calendarCellContent" data="\{\{item: item, calendarDensity: calendarDensity\}\}" \/>/
+  assert.match(readRaw(page), call)
+  assert.match(readRaw(sheet), call)
+  assert.equal(legend.attrs['aria-hidden'], 'true')
+  assert.ok(flatten(legend).every(node => !node.attrs.bindtap && !node.attrs['aria-role']))
+  const { legendItems } = buildHomeCalendarState({ ...jadeCalendar(), year: 2026, month: 5 })
+  const marks = { today: 'today', selected: 'selected', period: 'period-band', memory: 'memory-mark',
+    predict: 'predict-mark', holiday: 'holiday-tag', workday: 'workday-tag' }
+  assert.deepEqual(legendItems.map(item => item.key), Object.keys(marks))
+  for (const calendarDensity of ['compact', 'full']) {
+    for (const item of legendItems) {
+      const classes = painted(legend, { item, calendarDensity })
+      assert.ok(classes.includes('calendar-density-' + calendarDensity))
+      assert.ok(classes.includes('day-num'))
+      assert.equal(classes.includes('day-lunar'), calendarDensity === 'full')
+      assert.deepEqual(classes.filter(name => Object.values(marks).includes(name)), [marks[item.key]])
+    }
+  }
+})
+
+test('Jade dates show one faceted heart alongside the ribbon, holiday or prediction and silence overlapped predictions', () => {
+  const june = buildHomeCalendarState({ ...jadeCalendar(), year: 2026, month: 5 })
+  const august = buildHomeCalendarState({
+    year: 2026, month: 7, today: '2026-08-20', targetDay: 10,
+    periods: [
+      { startDate: '2026-06-15', endDate: '2026-06-19' },
+      { startDate: '2026-07-13', endDate: '2026-08-10' }
+    ],
+    memories: [{ date: '2026-08-10' }, { date: '2026-08-11' }]
+  })
+  for (const density of ['compact', 'full']) {
+    for (const [state, day, expected, speech] of [
+      [june, 3, 'period-band', /经期第 3/], [june, 12, null, /欢乐时光/],
+      [june, 20, 'holiday-tag', /端午/], [august, 10, 'period-band', /^已选中，.*经期第 29/],
+      [august, 11, 'predict-mark', /下次可能开始的日子/]
+    ]) {
+      const { marks, label } = square(state, day, density)
+      for (const marker of ['memory-mark', 'memory-facet', 'period-band', 'holiday-tag', 'predict-mark']) {
+        const count = ['memory-mark', 'memory-facet', expected].includes(marker) ? 1 : 0
+        assert.equal(marks.filter(name => name === marker).length, count, day + ': ' + marker)
+      }
+      assert.match(label, speech)
+      assert.equal(label.match(/欢乐时光/g).length, 1)
+      if (day === 10) assert.doesNotMatch(label, /预|可能开始/)
+    }
+    const plain = square(june, 22, density)
+    assert.ok(!plain.marks.includes('memory-mark'))
+    assert.match(plain.label, /^已选中，.*今天/)
+  }
+  assert.ok(grid.children.every(node => node.attrs['aria-hidden'] === 'true'))
+})
+
+test('Jade distinguishes today from the selection and leaves non-month slots out of the hit and reading order', () => {
+  const may = targetDay => buildHomeCalendarState({ year: 2026, month: 4, today: '2026-05-09', targetDay })
+  for (const density of ['full', 'compact']) {
+    const todaySelected = square(may(9), 9, density)
+    assert.deepEqual(todaySelected.marks.filter(name => ['today', 'selected', 'workday-tag'].includes(name)),
+      ['today', 'selected', 'workday-tag'])
+    assert.match(todaySelected.label, /^已选中，.*今天 调休上班/)
+    const todayOnly = square(may(8), 9, density)
+    assert.ok(!todayOnly.marks.includes('selected'))
+    assert.doesNotMatch(todayOnly.label, /已选中/)
+    const selectedOnly = square(may(8), 8, density)
+    assert.ok(selectedOnly.marks.includes('selected'))
+    assert.doesNotMatch(selectedOnly.label, /今天/)
+  }
+  const rules = parseWxssRules(readSource('pages/index/index.wxss'))
+  const lens = Object.assign({}, ...rules.filter(rule => rule.selectors.includes('.day-cell.selected .day-num::before')).map(rule => rule.decls))
+  assert.match(lens['background-image'], /gradient/)
+  assert.match(lens['box-shadow'], /0 [1-9]\d*rpx [1-9]\d*rpx rgba\(0,0,0,/)
+  const empty = may(9).days[0]
+  assert.equal(empty.isEmpty, true)
+  assert.equal(renderWxmlAttribute(grid.attrs['wx:if'], { item: empty }), 'false')
+  const placeholder = grid.parent.children.find(node => node.classes.includes('empty'))
+  assert.equal(placeholder.attrs['aria-hidden'], 'true')
+  assert.equal(placeholder.attrs.bindtap, undefined)
+  assert.equal(placeholder.attrs['aria-role'], undefined)
+})
+
+test('Jade ribbon weaves the union by week, closes unknown starts and opens only ongoing today regardless of flow', () => {
+  const records = [
+    { startDate: '2026-05-01', status: 'unknown-end' },
+    { startDate: '2026-05-04', endDate: '2026-05-08' },
+    { startDate: '2026-05-06', endDate: '2026-05-10' },
+    { startDate: '2026-05-09', status: 'ongoing' }
+  ]
+  for (const flow of ['light', 'normal', 'heavy']) {
+    const state = buildHomeCalendarState({ year: 2026, month: 4, today: '2026-05-11',
+      periods: records.map(period => ({ ...period, flow })) })
+    for (const density of ['compact', 'full']) {
+      const rows = state.days.filter(item => item.isPeriod).map(item => {
+        const { marks } = square(state, item.day, density)
+        assert.equal(marks.filter(name => name === 'period-band').length, 1)
+        assert.equal(marks.some(name => name.includes(flow)), false)
+        return [item.day, ...marks.filter(name => /^period-(start|middle|end|single|open|wrap-in|wrap-out)$/.test(name))]
+      })
+      assert.deepEqual(rows, [
+        [1, 'period-single'], [4, 'period-start'], [5, 'period-middle'], [6, 'period-middle'],
+        [7, 'period-middle'], [8, 'period-middle'], [9, 'period-end', 'period-wrap-out'],
+        [10, 'period-start', 'period-wrap-in'], [11, 'period-end', 'period-open']
+      ])
+      assert.match(square(state, 1, density).label, /结束日期不详/)
+      assert.match(square(state, 11, density).label, /今天.*进行中/)
+    }
+  }
+  const css = readSource('pages/index/index.wxss')
+  assert.match(css, /\.period-slot \.period-band::before\s*\{[^}]+background-image:/)
+  assert.match(css, /\.day-cell\.period-single \.period-slot \.period-band\s*\{[^}]+left:\s*[1-9]\d*rpx;[^}]+right:\s*[1-9]\d*rpx;/)
+})
+
+test('Jade shortens only exceptional historical holiday labels while readers and detail retain the full name', () => {
+  for (const [date, short, full] of [
+    ['2020-10-01', '双节', '国庆/中秋'],
+    ['2015-09-03', '胜利日', '抗日战争暨世界反法西斯战争胜利70周年纪念日']
+  ]) {
+    const [year, month, day] = date.split('-').map(Number)
+    const state = buildHomeCalendarState({ year, month: month - 1, today: date })
+    for (const calendarDensity of ['full', 'compact']) {
+      const cell = gridMarkup({ ...state, calendarDensity, calendarRowHeightPx: 80 })
+      const tags = [...cell.matchAll(/holiday-tag[^>]*>([^<]+)/g)].map(match => match[1])
+      assert.ok(tags.includes(short))
+      assert.ok(!tags.includes(full))
+      assert.ok(square(state, day, calendarDensity).label.endsWith(full))
+      assert.ok(state.dayDetailsByDate[date].subtitle.endsWith(full))
+    }
+  }
+})

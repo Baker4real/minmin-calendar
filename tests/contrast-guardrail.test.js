@@ -280,17 +280,25 @@ test('the in-cell 预 stays at least 4.5:1 on the grid, outside the today capsul
   assert.ok(ratio >= 4.5, `预 on the grid ${toHex(surface)} is ${ratio.toFixed(2)}:1`)
 })
 
-// issue #162：今天胶囊是浅玫瑰底 + 薰衣草细描边 + 玫瑰数字。数字在胶囊合成面上 ≥4.5:1；
-// 胶囊底和网格只差约 1.3:1，形状靠描边：描边叠在胶囊底上，对胶囊外的面 ≥3:1
+// #306：今天保持玫瑰字，独立细圈不染底；选中才铺珠母贝。
 const TODAY_CAPSULE = '.day-cell.today .day-num::before'
 
-test('today capsule keeps the rose date at 4.5:1 and its lavender edge at 3:1 on the grid, the workday wash and the legend sample', () => {
+test('today ring and selection lens meet contrast on the grid, workday wash, and legend sample', () => {
   const file = 'pages/index/index.wxss'
   const fill = cssColor(exactDeclaration(file, TODAY_CAPSULE, 'background'))
-  assert.deepEqual([fill.r, fill.g, fill.b].map(channel => Math.round(channel * 255)), [255, 171, 159], 'the capsule fill is a rose wash')
+  assert.equal(fill.a, 0, 'today alone never fills the date')
   const stroke = strokeColor(exactDeclaration(file, TODAY_CAPSULE, 'border'))
   assert.deepEqual([stroke.r, stroke.g, stroke.b].map(channel => Math.round(channel * 255)), [196, 160, 210], 'the capsule edge is lavender')
   const date = resolvePaint(exactDeclaration(file, '.day-cell.today .day-num', 'color'))
+  const lens = '.day-cell.selected .day-num::before'
+  const lensFill = layerPaint(exactDeclaration(file, lens, 'background-color'))
+  const lensStops = gradientStops(exactDeclaration(file, lens, 'background-image'))
+  assert.ok(lensStops.length >= 2, 'measure the pearl reflection at every colored stop')
+  const selectedDate = layerPaint(exactDeclaration(file, '.day-cell.selected .day-num', 'color'))
+  const combined = '.day-cell.today.selected .day-num::before'
+  const combinedStroke = strokeColor(exactDeclaration(file, combined, 'border'))
+  assert.equal(exactDeclaration(file, combined, 'padding'), '1px')
+  assert.equal(exactDeclaration(file, combined, 'background-clip'), 'content-box', 'the ring borders a dark gap')
   // 今天是调休日时，胶囊叠在调休格的低对比底上
   const wash = cssColor(exactDeclaration(file, '.day-cell.workday', 'background'))
   const workdaySurface = composite(gridSurface(), wash, wash.a)
@@ -307,6 +315,11 @@ test('today capsule keeps the rose date at 4.5:1 and its lavender edge at 3:1 on
     const dateRatio = contrastRatio(date, toHex(capsule))
     assert.ok(dateRatio >= 4.5, `today's date on the capsule over the ${name} ${toHex(capsule)} is ${dateRatio.toFixed(2)}:1`)
     const edgeRatio = contrastRatio(toHex(edge), toHex(outside))
+    assert.ok(contrastOn(combinedStroke, outside) >= 3, name + ': the combined ring remains distinct')
+    for (const reflection of [lensFill, ...lensStops.map(stop => composite(lensFill, stop, stop.a))]) {
+      assert.ok(contrastOn(selectedDate, reflection) >= 4.5, name + ': ink on the lens')
+      assert.ok(contrastRatio(toHex(reflection), toHex(outside)) >= 3, name + ': the lens remains distinct')
+    }
     assert.ok(edgeRatio >= 3, `the capsule edge ${toHex(edge)} on the ${name} ${toHex(outside)} is ${edgeRatio.toFixed(2)}:1`)
   }
 })

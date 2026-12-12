@@ -2,17 +2,16 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { readSource } = require('../sourceFiles')
-const { evaluateWxmlExpression, renderWxmlAttribute, wxmlElementTree } = require('../wxmlTemplate')
+const { renderWxmlAttribute } = require('../wxmlTemplate')
+const { gridMarkup } = require('./calendarCells.cjs')
 const { buildHomeCalendarState } = require('../../utils/homeCalendarState')
+const { computeCalendarRowHeight } = require('../../utils/calendarRowHeight')
 const { dateDialSurface, dialMarkup } = require('./dateDialSurface.cjs')
 const { checkReview } = require('./reviewDialProof.cjs')
+const { checkJadeCalendar } = require('./calendarJadeProof.cjs')
 
-function grids() {
+function grids(width) {
   const wxml = readSource(path.resolve(__dirname, '../../pages/index/index.wxml'))
-  const tree = wxmlElementTree(wxml)
-  const walk = node => [node, ...node.children.flatMap(walk)]
-  const loops = tree.flatMap(walk).filter(node => node.attrs['wx:for'] === '{{days}}')
-  assert.equal(loops.length, 2, 'expected the skeleton and real calendar')
   const { days, dayDetailsByDate } = buildHomeCalendarState({
     year: 2026, month: 5, today: '2026-06-22',
     periods: [{ startDate: '2026-06-18', status: 'ongoing' }],
@@ -26,22 +25,9 @@ function grids() {
   const summary = wxml.slice(start, end)
   const header = renderWxmlAttribute(summary, { selectedDateLabel: selected.title, selectedDaySummary: selected.summary })
     .replaceAll('<view', '<div').replaceAll('</view>', '</div>').replaceAll('<text', '<span').replaceAll('</text>', '</span>')
-  // The fixed fixture has no adjusted workdays.
-  function render(node, item) {
-    const data = { ...attrs, item }
-    const condition = node.attrs['wx:if'] || node.attrs['wx:elif']
-    if (condition && !evaluateWxmlExpression(condition.slice(2, -2), data)) return ''
-    const classes = renderWxmlAttribute(node.attrs.class, data)
-    const content = node.classes.includes('day-num') ? item.day : node.classes.includes('holiday-tag') ? item.holidayName :
-      node.classes.includes('memory-mark') ? '♥' : node.children.map(child => render(child, item)).join('')
-    return `<div class="${classes}">${content ?? ''}</div>`
-  }
-  return header + loops.map(cell => {
-    const row = cell.parent
-    const grid = renderWxmlAttribute(row.parent.attrs.class, attrs)
-    const body = days.map(day => render(cell, day)).join('')
-    return `<div class="${grid}"><div class="${renderWxmlAttribute(row.attrs.class, attrs)}">${body}</div></div>`
-  }).join('')
+  const row = computeCalendarRowHeight({ viewportWidth: width, viewportHeight: 932, days })
+  const data = { ...attrs, days, calendarRowHeightPx: row.heightPx, calendarInfoMerged: row.infoMerged }
+  return header + gridMarkup(data, true) + gridMarkup(data)
 }
 
 function measureCalendar() {
@@ -69,7 +55,7 @@ function measureCalendar() {
 async function checkCalendarLayout(page, width) {
   const css = ['app.wxss', 'pages/index/index.wxss'].map(file => readSource(path.resolve(__dirname, '../..', file)))
     .join('\n').replace(/^page\s*\{/gm, 'body {').replace(/(\d+(?:\.\d+)?)rpx/g, (_, n) => `${n * width / 750}px`)
-  await page.setContent(`<style>body{margin:0}${css}</style><div class="content">${grids()}</div>`)
+  await page.setContent(`<style>body{margin:0}${css}</style><div class="content">${grids(width)}</div>`)
   const surface = await dateDialSurface({ width })
   let dial
   try {
@@ -114,7 +100,7 @@ async function checkCalendarLayout(page, width) {
   assert.equal(await summary.getAttribute('data-hit'), 'yes', width + 'px: detail link reaches the summary button')
   assert.deepEqual(result, { weeks: 5, dates: 30, bands: 5, tagged: 3, dateDrift: 0, bandDrift: 0, clip: 'content-box' }, `${width}px calendar: ${JSON.stringify(result)}`)
   if (width === 390) {
-    const fault = await page.addStyleTag({ content: '.calendar-density-compact .day-info { height:auto } .skeleton-cell { background: gray } .day-cell.selected .day-num::before { background:transparent }' })
+    const fault = await page.addStyleTag({ content: '.calendar-density-compact .day-info { height:auto } .skeleton-cell { background: gray } .day-cell.selected .day-num::before { background:transparent; box-shadow:none }' })
     const fill = await page.locator('.calendar-days .selected .day-num').evaluate(marker => getComputedStyle(marker, '::before').backgroundColor)
     assert.equal(fill, 'rgba(0, 0, 0, 0)', 'must detect a lost selection mark')
     const broken = await page.evaluate(measureCalendar)
@@ -123,7 +109,9 @@ async function checkCalendarLayout(page, width) {
     await fault.evaluate(element => element.remove())
     assert.deepEqual(await page.evaluate(measureCalendar), result)
   }
-  return { ...result, summary: measured, review: await checkReview(page, width, css) }
+  const review = await checkReview(page, width, css)
+  const jade = await checkJadeCalendar(page, width, css)
+  return { ...result, summary: measured, review, jade }
 }
 
 module.exports = { checkCalendarLayout }

@@ -4,6 +4,10 @@ const periodCoverage = require('./periodCoverage')
 const calendarInsights = require('./calendarInsights')
 const recordEditRoute = require('./recordEditRoute')
 const { hasPublishedHolidayYear } = require('./chinaHolidays')
+const HOLIDAY_CELL_LABELS = {
+  '国庆/中秋': '双节',
+  '抗日战争暨世界反法西斯战争胜利70周年纪念日': '胜利日'
+}
 
 // 单日经期色带样本：图例「经期记录」和首页「记经期」、当日弹层的经期动作画的是同一段色带（issue #159）
 const PERIOD_BAND_SAMPLE = {
@@ -11,49 +15,58 @@ const PERIOD_BAND_SAMPLE = {
   parts: [{ kind: 'band', className: 'period-band', text: '' }]
 }
 
+// 样本不取房间数据。日期与正文使用相同的槽位，密度只在模板里切换。
 const CALENDAR_LEGEND_ITEMS = [
   {
     key: 'today',
     title: '今天',
     text: '圈起来的日期是今天。经期中，圈下方还会有色带。',
     cellClass: 'today',
-    parts: [{ kind: 'num', className: 'day-num', text: '8' }]
+    day: 8, lunarCellText: '廿三'
+  },
+  {
+    key: 'selected',
+    title: '选中日',
+    text: '浅色底标出选中的日期。选到今天时，细圈也会保留。',
+    cellClass: 'selected',
+    day: 12, lunarCellText: '廿七'
   },
   {
     key: 'period',
     title: '经期记录',
-    text: '珊瑚色带连起经期的每一天。',
+    text: '色带连起经期，右端开口表示进行中。结束日期不详时只标起点。',
+    day: 3, lunarCellText: '十八', periodSegment: 'single',
     ...PERIOD_BAND_SAMPLE
   },
   {
     key: 'memory',
     title: '欢乐时光',
-    text: '薄荷色爱心标出有欢乐时光的日子。',
-    cellClass: '',
-    parts: [{ kind: 'mark', className: 'mark memory-mark', text: '♥' }]
+    text: '有欢乐时光的日子会有一颗心，同一天记几条也只显示一颗。',
+    cellClass: 'memory',
+    day: 16, lunarCellText: '初二', isMemory: true
   },
   {
     key: 'predict',
     title: '下次可能开始的日子',
     text: '「预」标出估算的下次可能开始的日子，不是经期记录。',
-    cellClass: '',
-    parts: [{ kind: 'mark', className: 'mark predict-mark', text: '预' }]
+    cellClass: 'predict',
+    day: 29, lunarCellText: '十五', isPredict: true
   },
   {
     key: 'holiday',
     title: '节日',
     text: '金色文字是节日名称，比如「中秋」。',
-    cellClass: '',
-    parts: [{ kind: 'tag', className: 'day-tag holiday-tag', text: '中秋' }]
+    cellClass: 'holiday',
+    day: 25, lunarCellText: '十五', holidayName: '中秋'
   },
   {
     key: 'workday',
     title: '调休上班',
     text: '「班」表示这一天是调休上班日。',
-    cellClass: '',
-    parts: [{ kind: 'tag', className: 'day-tag workday-tag', text: '班' }]
+    cellClass: 'workday',
+    day: 4, lunarCellText: '十六', isWorkday: true
   }
-]
+].map(sample => ({ periodSegment: 'none', ...sample }))
 
 const UNSYNCED_PERIODS_TEXT = '经期未同步，暂不预测'
 const JUMP_YEAR_MIN = 2001
@@ -304,27 +317,30 @@ function buildHomeCalendarDays({ year, month, periods, memories, predictionWindo
       isMemory: memoryDates.has(day.date),
       isPredict: predictDates.has(day.date) && !isPeriod,
       lunarCellText: lunarCellLabel(day.lunarText),
+      ...(HOLIDAY_CELL_LABELS[day.holidayName] ? { holidayShortName: HOLIDAY_CELL_LABELS[day.holidayName] } : {}),
       periodDayCount: periodsSynced && owner ? owner.day : 0
     }
     return { ...marked, ariaLabel: buildDayAriaLabel(marked, today) }
   })
-  return applyPeriodSegments(days, today)
+  return applyPeriodSegments(days, today, {
+    covered: date => Boolean(periodCoverage.getPeriodOnDate(periods, date, today)),
+    monthStartIndex: util.getFirstDayOfMonth(year, month),
+    previousDate: util.formatDate(new Date(year, month, 0)),
+    nextDate: util.formatDate(new Date(year, month + 1, 1))
+  })
 }
 
 // 同一行里相邻的经期日连成一段；换行处不跨行相连，行首行尾因此收口。
 // 开放端只打在进行中经期投影到今天的那一格。
-function applyPeriodSegments(days, today) {
-  const periodSlots = new Set()
-  days.forEach((day, index) => {
-    if (day && !day.isEmpty && day.isPeriod) periodSlots.add(index)
-  })
+function applyPeriodSegments(days, today, { covered, monthStartIndex, previousDate, nextDate }) {
   return days.map((day, index) => {
     if (!day || day.isEmpty || !day.isPeriod) {
       return { ...day, periodSegment: 'none', periodOpenEnd: false }
     }
-    const row = Math.floor(index / 7)
-    const prevContinues = index > 0 && periodSlots.has(index - 1) && Math.floor((index - 1) / 7) === row
-    const nextContinues = periodSlots.has(index + 1) && Math.floor((index + 1) / 7) === row
+    const prevCovered = index === monthStartIndex ? covered(previousDate) : !!days[index - 1].isPeriod
+    const nextCovered = index === days.length - 1 ? covered(nextDate) : !!days[index + 1].isPeriod
+    const prevContinues = prevCovered && index !== monthStartIndex && index % 7 !== 0
+    const nextContinues = nextCovered && index !== days.length - 1 && index % 7 !== 6
     let periodSegment = 'single'
     if (prevContinues && nextContinues) periodSegment = 'middle'
     else if (nextContinues) periodSegment = 'start'
@@ -332,6 +348,8 @@ function applyPeriodSegments(days, today) {
     return {
       ...day,
       periodSegment,
+      periodWrapIn: prevCovered && !prevContinues,
+      periodWrapOut: nextCovered && !nextContinues,
       periodOpenEnd: Boolean(day.isOngoingPeriod && day.date === today)
     }
   })

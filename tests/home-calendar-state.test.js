@@ -509,9 +509,9 @@ test('buildHomeCalendarState returns fallback prediction state and explicit day 
   assert.deepEqual(state.predictionExplanation, insights.buildPredictionExplanation(prediction, periods, { today: '2026-08-03' }))
   assert.deepEqual(
     state.legendItems.map(item => item.key),
-    ['today', 'period', 'memory', 'predict', 'holiday', 'workday']
+    ['today', 'selected', 'period', 'memory', 'predict', 'holiday', 'workday']
   )
-  assert.equal(new Set(state.legendItems.map(item => item.key)).size, 6)
+  assert.equal(new Set(state.legendItems.map(item => item.key)).size, 7)
   assert.match(state.legendItems.find(item => item.key === 'predict').text, /下次可能开始的日子/)
   assert.doesNotMatch(state.legendItems.find(item => item.key === 'predict').text, /预测区间/)
   assert.match(state.legendItems.find(item => item.key === 'memory').text, /欢乐时光/)
@@ -570,7 +570,7 @@ test('buildHomeCalendarState reuses cycle and insight helpers for predictable re
   assert.deepEqual(state.predictionExplanation, insights.buildPredictionExplanation(prediction, periods, { today: '2026-08-10' }))
   assert.deepEqual(
     state.legendItems.map(item => item.key),
-    ['today', 'period', 'memory', 'predict', 'holiday', 'workday']
+    ['today', 'selected', 'period', 'memory', 'predict', 'holiday', 'workday']
   )
   assert.equal(Object.hasOwn(state, 'cycleReminders'), false)
   assert.deepEqual(
@@ -1364,9 +1364,16 @@ test('legend items use the same marker description the calendar cells draw', () 
   const state = buildHomeCalendarState({ year: 2026, month: 7, today: '2026-08-10' })
   const legend = Object.fromEntries(state.legendItems.map(item => [item.key, item]))
 
-  // issue #188：今天始终是日期外的一枚小胶囊，经期色带独立表示经期
+  for (const sample of state.legendItems) {
+    assert.ok(sample.day >= 1 && sample.day <= 31, sample.key)
+    assert.ok(sample.lunarCellText, sample.key)
+    assert.equal(sample.periodSegment, sample.key === 'period' ? 'single' : 'none')
+  }
   assert.equal(legend.today.cellClass, 'today')
-  assert.deepEqual(legend.today.parts, [{ kind: 'num', className: 'day-num', text: '8' }])
+  assert.equal(legend.today.day, 8)
+  assert.equal(legend.selected.cellClass, 'selected')
+  assert.equal(legend.selected.title, '选中日')
+  assert.match(legend.selected.text, /选中.*今天/)
   assert.match(legend.today.text, /圈.*日期.*今天/)
   assert.match(legend.today.text, /经期.*下方.*色带/)
   assert.doesNotMatch(legend.today.text, /光圈|玫瑰底|整格/)
@@ -1374,17 +1381,19 @@ test('legend items use the same marker description the calendar cells draw', () 
   assert.equal(legend.period.cellClass, 'period period-single')
   assert.deepEqual(legend.period.parts, [{ kind: 'band', className: 'period-band', text: '' }])
   assert.doesNotMatch(legend.period.text, /圆点|●/)
+  assert.match(legend.period.text, /开口.*进行中/)
+  assert.match(legend.period.text, /不详.*起点/)
 
-  assert.deepEqual(legend.memory.parts, [{ kind: 'mark', className: 'mark memory-mark', text: '♥' }])
-  assert.deepEqual(legend.predict.parts, [{ kind: 'mark', className: 'mark predict-mark', text: '预' }])
+  assert.equal(legend.memory.isMemory, true)
+  assert.equal(legend.predict.isPredict, true)
   assert.equal(legend.predict.title, '下次可能开始的日子')
   assert.match(legend.predict.text, /估算.*不是经期记录/)
   assert.doesNotMatch(legend.predict.text, /预测区间/)
 
-  assert.deepEqual(legend.holiday.parts, [{ kind: 'tag', className: 'day-tag holiday-tag', text: '中秋' }])
+  assert.equal(legend.holiday.holidayName, '中秋')
   assert.match(legend.holiday.text, /金色.*节日名称/)
   assert.doesNotMatch(legend.holiday.text, /金底/)
-  assert.deepEqual(legend.workday.parts, [{ kind: 'tag', className: 'day-tag workday-tag', text: '班' }])
+  assert.equal(legend.workday.isWorkday, true)
 })
 
 // issue #159：首页「记经期」和当日弹层的经期动作画的就是图例里那段单日色带，不再另有一个圆点
