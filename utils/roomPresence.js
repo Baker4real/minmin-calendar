@@ -8,22 +8,37 @@ function acceptedPairingStatus(status) {
   return PAIRING_STATUSES.includes(status) ? status : ''
 }
 
+// 旧版只记了状态字符串。新标记限定在同一房间，不能把换房当成配对。
 function rememberRoomStatus(status, storage = createWxStorage()) {
   const current = acceptedPairingStatus(status)
   if (!current) return false
-  const previous = storage.get(ROOM_STATUS_SEEN_KEY) || ''
-  if (previous === current) return false
-  storage.set(ROOM_STATUS_SEEN_KEY, current)
-  return previous === 'waiting' && current === 'paired'
+  const roomCode = storage.get('roomCode')
+  if (!roomCode) return false
+  const previous = storage.get(ROOM_STATUS_SEEN_KEY)
+  const changedRoom = previous && typeof previous === 'object' && previous.roomCode !== roomCode
+  const last = typeof previous === 'string' ? previous : previous && previous.status
+  if (!changedRoom && last === current && typeof previous === 'object') return false
+  if (!changedRoom && last === 'waiting' && current === 'paired') {
+    markPartnerWelcomePending(storage, roomCode)
+    return true
+  }
+  if ((changedRoom || current === 'waiting') && storage.get(PARTNER_WELCOME_KEY) === 'pending') {
+    storage.set(PARTNER_WELCOME_KEY, '')
+  }
+  storage.set(ROOM_STATUS_SEEN_KEY, { roomCode, status: current })
+  return false
 }
 
-function markPartnerWelcomePending(storage = createWxStorage()) {
+function markPartnerWelcomePending(storage = createWxStorage(), roomCode = storage.get('roomCode')) {
+  storage.set(ROOM_STATUS_SEEN_KEY, { roomCode, status: 'paired' })
   storage.set(PARTNER_WELCOME_KEY, 'pending')
 }
 
 // 待显示的欢迎只在首页确认欢迎条已渲染后才记为看过（issue #149）
 function isPartnerWelcomePending(storage = createWxStorage()) {
-  return (storage.get(PARTNER_WELCOME_KEY) || '') === 'pending'
+  if (storage.get(PARTNER_WELCOME_KEY) !== 'pending') return false
+  const previous = storage.get(ROOM_STATUS_SEEN_KEY)
+  return !previous || typeof previous === 'string' || previous.roomCode === storage.get('roomCode')
 }
 
 function markPartnerWelcomeSeen(storage = createWxStorage()) {

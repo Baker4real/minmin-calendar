@@ -266,7 +266,41 @@
   line-height: var(--line-height-assist);
   color: rgba(255,255,255,0.85);
 }
+.welcome-slot {
+  position: relative;
+}
+.welcome-pair {
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  left: 16rpx;
+  transform: translateY(-50%);
+  width: 76rpx;
+  height: 56rpx;
+}
+.welcome-pair .brand-heart {
+  width: 54rpx;
+  height: 56rpx;
+  top: 0;
+}
+.welcome-heart-rose {
+  left: 0;
+  animation: welcomeRose var(--duration-emphasis) var(--ease-out) both;
+}
+.welcome-heart-mint {
+  right: 0;
+  animation: welcomeMint var(--duration-emphasis) var(--ease-out) both;
+}
+@keyframes welcomeRose {
+  from { transform: translateX(-12rpx); }
+  to { transform: translateX(0); }
+}
+@keyframes welcomeMint {
+  from { transform: translateX(12rpx); }
+  to { transform: translateX(0); }
+}
 .partner-welcome {
+  padding-left: 104rpx;
   color: rgba(255,255,255,0.85);
   transition: transform var(--duration-press) var(--ease-out);
 }
@@ -1948,6 +1982,8 @@ button.home-share-invite {
   .calendar-days.calendar-flip-next-b,
   .calendar-days.calendar-flip-prev-a,
   .calendar-days.calendar-flip-prev-b,
+  .welcome-heart-rose,
+  .welcome-heart-mint,
   .partner-welcome,
   .home-share-invite,
   .back-today-inline-surface,
