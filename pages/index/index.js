@@ -161,6 +161,7 @@ const homePage = withPageVisibility({
     infoSheetMode: '',
     infoSheetName: '',
     monthlyRecap: null,
+    recapEntryRevision: 0,
     daySheetMode: 'actions',
     dayDetailFade: false,
     selectedDate: '',
@@ -484,6 +485,7 @@ const homePage = withPageVisibility({
       ...monthNavState(year, month),
       year,
       month,
+      recapEntryRevision: this.data.recapEntryRevision + 1,
       ...(fields.hasLoadedHomeData === false ? this._clearedCalendarMarks() : this._calendarMarks({ flip, emphasis }))
     }
     // A remote arrival queued before an editor save must not erase that later save's feedback on return.
@@ -650,8 +652,18 @@ const homePage = withPageVisibility({
     homepageSheets(this).open('infoSheet', infoSheetContent('prediction'))
   },
 
-  openMonthlyRecap() {
-    if (this.data.noRoom || !this.data.hasLoadedHomeData) return
+  isCurrentRecapRoom() {
+    if (this.data.pageHidden || !this.data.hasLoadedHomeData || this.data.noRoom) return false
+    // 校验当前 Room，但不发列表请求，也不要求两类集合已经同步（可能只有本机已确认记录）。
+    const projectedRoom = this._calendarRoomCode
+    roomRecordsSync.readCurrentRoom()
+    return Boolean(projectedRoom) && projectedRoom === this._calendarRoomCode && this.data.hasLoadedHomeData && !this.data.noRoom
+  },
+
+  openMonthlyRecap(e) {
+    if (!this.isCurrentRecapRoom()) return
+    const revision = e.currentTarget.dataset.revision
+    if (revision !== undefined && Number(revision) !== this.data.recapEntryRevision) return
     homepageSheets(this).open('infoSheet', infoSheetContent('recap', {
       monthlyRecap: this.panelContent(this._monthlyRecap)
     }))
@@ -676,13 +688,23 @@ const homePage = withPageVisibility({
   },
 
   copyMonthlyRecap(e) {
+    if (!this.isCurrentRecapRoom()) return
     const recap = this.data.monthlyRecap
     if (!acceptsPanelTap(this.data.infoSheetPhase, recap, e) || !recap.shareText) return
-    wx.setClipboardData({
-      data: recap.shareText,
-      success: () => wx.showToast({ title: '已复制小结', icon: 'none' }),
-      fail: () => wx.showToast({ title: '复制失败', icon: 'error' })
-    })
+    const feedback = options => {
+      if (this.isCurrentRecapRoom() && this.data.monthlyRecap?.revision === recap.revision) wx.showToast(options)
+    }
+    const fail = () => feedback({ title: '复制失败', icon: 'error' })
+    if (typeof wx.setClipboardData !== 'function') return fail()
+    try {
+      wx.setClipboardData({
+        data: recap.shareText,
+        success: () => feedback({ title: '已复制小结', icon: 'none' }),
+        fail
+      })
+    } catch (error) {
+      fail()
+    }
   },
 
   onCalendarCancel(detail) {
