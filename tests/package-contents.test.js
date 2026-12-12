@@ -56,6 +56,13 @@ function packagedFiles() {
 
 const packaged = packagedFiles()
 
+test('design tool state stays outside uploads and the DevTools watcher even on a clean checkout', () => {
+  assert.ok(ignoredByPackOptions('.impeccable/questions/roll.json'))
+  assert.ok(ignoredByPackOptions('.impeccable/questions/seeds/example.json'))
+  assert.ok(config.watchOptions.ignore.includes('.impeccable'))
+  assert.ok(config.watchOptions.ignore.includes('.impeccable/**/*'))
+})
+
 test('temporary compile challenges cannot remain in a release package', () => {
   assert.ok(!fs.existsSync(path.join(repoRoot, 'utils/__captureProbe.js')), 'Clean the runtime proof before verification or release')
 })

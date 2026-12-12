@@ -44,9 +44,16 @@ This shape is for standalone bugs and requests. A spec (epic parent) follows the
 
 ## Spec 发现约定
 
+先查 `gh issue view <父票号> --json 'number,state,subIssues' --jq '{number,state,total:.subIssues.totalCount,children:[.subIssues.nodes[]|{number,state}]}'`。`subIssues` 是连接对象，PowerShell 的 `.Count` 不是子票数。若返回条目不足总数，用 `gh api --paginate 'repos/Baker4real/minmin-calendar/issues/<父票号>/sub_issues?per_page=100' --jq '.[] | [.number,.state,.title]'` 补齐，再判断是否拆过票或全部关闭。写入前另核实目标仓库、可见性、所有者和写权限，不以搜索无命中代替核验。
+
 implement-spec 等技能无参数调用时，spec 默认取当前开放的 epic 父票：有子票以 `## Parent` 指向它、整组标记 `ready-for-agent`。只开放一个 epic 时直接采用；多个 epic 同时开放时先与用户确认目标再开工。发现阶段先取父票 `number,title,url,labels` 概要，再取各父票的子票 `number,state,title`。**至少一张子票未关闭**时才进入实施发现：把父票与所需子票正文写入仓库外 JSON 快照并记录 SHA-256，不把整组 `body` 直接输出到会话，再按改动面读取领域与设计文档。**全部子票均关闭**的 epic 是完成态，不进入实施 frontier；不要因为它仍开放或保留 `ready-for-agent` 而重新实现，也不要加载整组正文和领域／设计长文档，只读取关闭核验所需的父票、最终整合子票与验收评论，按「完成态父票关闭」处理。
 
 spec 发布为 epic 父票后，在 `docs/specs/<发布日期>-<slug>.md` 留一份同源副本：frontmatter 照同目录最近一份填写（`title` 与 `# ` 一级标题一致，带 `label: ready-for-agent`），H1 之后一行 `**Issue:** [#<n>](<issue URL>)`，其余正文与父票一致；子票批量发布后，仅在仓库副本末尾追加 `## 拆分记录（仓库副本独有，不在父票正文里）` 记录子票编号范围与起跑顺序。父票是事实源，改父票正文时同步改副本；`to-spec` 与 `to-tickets` 发布前依次运行 `glossary_hits.py --glossary CONTEXT.md --glossary GLOSSARY.md`、`pending_hits.py`，以及公开仓库隐私与内容门禁（`scan-issue-privacy.ps1` 或 `publish-github-tickets.ps1 -DryRun`，读取本机环境变量 `TO_TICKETS_SENSITIVE_TERMS_FILE` 指向的仓库外敏感词清单，无需全文检索配置目录）。新的拆分记录默认在最终整合验收后关闭父票，让完成态退出开放 spec 发现；历史副本中的「父票保持开放」只记录当时约定，不妨碍维护者之后明确授权关闭。
+
+### 子票发布与回填
+
+1. 先将票稿写入 `docs/specs/<发布日期>-<slug>.tickets.txt`，运行 `node --test tests/docs-index.test.js` 校验父票、编号、依赖和文件末尾唯一换行。通过后原样复制票稿到仓库外的独立目录，用该副本完成术语、定案、隐私预检与实发，避免发布状态和逐票正文混入交付。改稿后从仓库版本重新检查。
+2. 原生关系回读通过后，按实际子票号在仓库副本的拆分表记录「顺序、Issue、标题、Blocked by」。无阻塞写「无」，多项用「、」分隔，连续编号可写成 `#100–#103`。再跑同一测试，比对票稿的直接依赖与表格；本地对账不替代逐张回读 GitHub 的 parent、blockedBy、标签和正文。
 
 ## 完成态父票关闭
 

@@ -5,6 +5,20 @@ const cycle = require('../utils/cycle')
 const insights = require('../utils/calendarInsights')
 const { buildHomeCalendarState } = require('../utils/homeCalendarState')
 
+test('Jade calendar example keeps the full prediction window and counts notes separately from hearts', () => {
+  const example = require('./fixtures/jade-calendar.cjs')
+  const june = buildHomeCalendarState({ ...example(), year: 2026, month: 5 })
+  const july = buildHomeCalendarState({ ...example(), year: 2026, month: 6 })
+  const predicted = [...june.days, ...july.days].filter(day => day.isPredict)
+  assert.deepEqual(predicted.map(day => day.date), [
+    '2026-06-26', '2026-06-27', '2026-06-28', '2026-06-29', '2026-06-30', '2026-07-01', '2026-07-02'
+  ])
+  assert.equal(june.monthlyRecap.periodDays, 5)
+  assert.deepEqual(june.days.filter(day => day.isMemory).map(day => day.date), ['2026-06-03', '2026-06-12', '2026-06-20'])
+  assert.equal(june.dayDetailsByDate['2026-06-12'].memories.length, 2)
+  assert.equal(june.monthlyRecap.memoryCount, 4)
+})
+
 test('F2: unsynced local ongoing records keep their band and details without day counts or reminders', () => {
   const state = buildHomeCalendarState({
     year: 2026, month: 5, today: '2026-06-26', periodsSynced: false,

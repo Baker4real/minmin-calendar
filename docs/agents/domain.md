@@ -35,6 +35,8 @@ This repository uses a single-context documentation layout.
 
 ## Current Domain Boundaries
 
+- [月刻 · 墨玉规格与拆分记录](../specs/2026-12-12-jade-calendar-redesign.md) 是改版目标，不是当前微信运行证据。按该规格做原型或核对样图时，先运行 `node tests/fixtures/jade-calendar.cjs` 获取合成数据在五月、六月和七月的实际投影。日期标记按天，欢乐时光按条，跨月预测看相邻两月，不从截图反推窗口。实施与否以当前代码、工单状态和验收记录为准。
+
 - The app is a private two-person calendar, not a public social product.
 - "Happy time" is represented by memory records and should not share marker semantics with "today."
 - Period prediction is a lightweight calendar estimate, not medical advice.

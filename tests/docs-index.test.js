@@ -86,6 +86,18 @@ test('every spec in docs/specs aligns frontmatter title with H1 and links ready-
   assert.deepEqual(violations, [])
 })
 
+function breakdownBlockers(cell, maxCount) {
+  if (cell === '无') return []
+  return cell.split('、').flatMap(ref => {
+    // 历史拆分表用 #100–#103 表示连续的直接依赖。
+    const range = /^#(\d+)–#(\d+)$/.exec(ref)
+    if (!range) return [ref]
+    const length = Number(range[2]) - Number(range[1]) + 1
+    if (length < 1 || length > maxCount) return [ref]
+    return Array.from({ length }, (_, i) => `#${Number(range[1]) + i}`)
+  }).sort()
+}
+
 test('every committed docs/specs/*.tickets.txt satisfies ticket hygiene and matches its companion spec replica', () => {
   const specsDir = path.join(repoRoot, 'docs', 'specs')
   const ticketFiles = fs.readdirSync(specsDir).filter(name => name.endsWith('.tickets.txt')).sort()
@@ -150,12 +162,13 @@ test('every committed docs/specs/*.tickets.txt satisfies ticket hygiene and matc
       if (!headers.get('labels')) {
         violations.push(`${name}#${id}: labels header must be non-empty`)
       }
+      const refs = (headers.get('blocked-by') || '').split(',').map(item => item.trim()).filter(Boolean)
       if (!headers.has('blocked-by')) {
         violations.push(`${name}#${id}: missing blocked-by header`)
       } else if (headers.get('blocked-by')) {
-        const refs = headers.get('blocked-by').split(',').map(item => item.trim()).filter(Boolean)
+        if (new Set(refs).size !== refs.length) violations.push(`${name}#${id}: duplicate blocked-by token`)
         for (const ref of refs) {
-          if (/^\d{2,}$/.test(ref)) {
+          if (/^\d{2}$/.test(ref)) {
             if (Number(ref) < 1 || Number(ref) >= index + 1) {
               violations.push(`${name}#${id}: blocked-by "${ref}" must reference an earlier ticket id`)
             }
@@ -194,21 +207,30 @@ test('every committed docs/specs/*.tickets.txt satisfies ticket hygiene and matc
         }
       }
 
-      parsedTickets.push({ id, summary: title.slice(id.length + 1).trim() })
+      parsedTickets.push({ id, summary: title.slice(id.length + 1).trim(), refs })
     }
 
     const breakdownHeading = '\n## 拆分记录（仓库副本独有，不在父票正文里）\n'
     const breakdownIndex = companion.indexOf(breakdownHeading)
     if (breakdownIndex >= 0) {
       const breakdown = companion.slice(breakdownIndex + breakdownHeading.length)
-      const tableRows = [...breakdown.matchAll(/^\|\s*(\d{2,})\s*\|\s*\[#(\d+)\]\(https:\/\/github\.com\/Baker4real\/minmin-calendar\/issues\/\2\)\s*\|\s*([^|]+?)\s*\|/gm)]
+      const tableRows = [...breakdown.matchAll(/^\|\s*(\d{2,})\s*\|\s*\[#(\d+)\]\(https:\/\/github\.com\/Baker4real\/minmin-calendar\/issues\/\2\)\s*\|\s*([^|\n]+?)\s*\|[ \t]*([^|\n]*)\|/gm)]
       if (tableRows.length !== parsedTickets.length) {
         violations.push(`${name}: ticket count (${parsedTickets.length}) does not match ${companionName} 拆分记录 rows (${tableRows.length})`)
       } else {
+        const issues = new Map(tableRows.map(row => [row[1], `#${row[2]}`]))
+        if (new Set(issues.values()).size !== tableRows.length || [...issues.values()].includes(expectedParent)) {
+          violations.push(`${name}: each sub-issue must have a distinct number different from the parent`)
+        }
         tableRows.forEach((row, idx) => {
           const ticket = parsedTickets[idx]
           if (row[1] !== ticket.id || row[3].trim() !== ticket.summary) {
             violations.push(`${name}#${ticket.id}: "${ticket.summary}" diverges from ${companionName} 拆分记录 row "${row[1]} ${row[3].trim()}"`)
+          }
+          const expected = ticket.refs.map(ref => ref.startsWith('#') ? ref : issues.get(ref)).sort()
+          const actual = breakdownBlockers(row[4].trim(), expected.length)
+          if (actual.length !== expected.length || actual.some((ref, i) => ref !== expected[i])) {
+            violations.push(`${companionName} row ${ticket.id}: Blocked by should be ${expected.join('、') || '无'}, got ${row[4]}`)
           }
         })
       }

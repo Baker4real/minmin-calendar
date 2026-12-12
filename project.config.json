@@ -17,6 +17,8 @@
       ".codegraph/**/*",
       ".codex",
       ".codex/**/*",
+      ".impeccable",
+      ".impeccable/**/*",
       ".scratch",
       ".scratch/**/*",
       ".serena",
@@ -77,6 +79,10 @@
       },
       {
         "value": ".codex",
+        "type": "folder"
+      },
+      {
+        "value": ".impeccable",
         "type": "folder"
       },
       {
