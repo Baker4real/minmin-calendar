@@ -166,6 +166,8 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   }
   // 新建表单共用一个存储键，只有本次恢复或写入的草稿才属于当前会话。
   let ownedDraft = restoredDraft
+  // 新建空表单允许在换房后才开始输入；原稿、已有记录和首次输入都归属其来源房间。
+  let formRoom = routeState.isEdit || restoredDraft || routeState.note ? draftRoom : ''
   const pending = pendingDraftAdds.get(draftKey)
   let restoredAdd = pending && JSON.stringify(restoredDraft) === pending.draft ? pending : null
   let savingAdd = null
@@ -218,8 +220,12 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     return unloaded || savePreparing || state.saving || state.deleting || state.submitted
   }
 
+  function matchesRestoredAdd() {
+    return restoredAdd && !state.isEdit && sameDraftFields(config.buildPayload(state), restoredAdd.payload)
+  }
+
   function persistDraft() {
-    if (draftDiscarded || restoredAdd?.saved) return
+    if (draftDiscarded || (restoredAdd?.saved && matchesRestoredAdd())) return
     const values = recordDraft.pickDraftFields(state, config.draftFields)
     if (!state.isEdit) {
       if (!draftRoom || room.getRoomCode() !== draftRoom) return
@@ -251,6 +257,18 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     clearOwnedDraft()
   }
 
+  function changedRoom() {
+    const current = room.getRoomCode()
+    return formRoom && current && current !== formRoom
+  }
+
+  function leaveStaleForm() {
+    draftDiscarded = true
+    if (!state.isEdit) resetForm()
+    wx.navigateBack()
+    return { kind: 'superseded' }
+  }
+
   function resetForm() {
     restoredAdd = null
     const form = config.normalizeForm ? config.normalizeForm({ ...routeState }) : { ...routeState }
@@ -263,6 +281,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     if (unloaded) return { kind: 'cancelled' }
     const owner = config.overlapOwner(heldPeriods(), state.startDate, today())
     if (!owner) return 'save'
+    const ownerRoom = room.getRoomCode()
     const choice = await confirm({
       name: '经期开始日归属确认',
       title: '这一天已有经期',
@@ -273,6 +292,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         { id: 'cancel', text: '取消', kind: 'secondary' }
       ]
     })
+    if (unloaded || ownerRoom !== room.getRoomCode()) return { kind: 'cancelled' }
     if (choice === 'create') return 'save'
     if (choice !== 'edit') return { kind: 'cancelled' }
     return openPeriodOwner(owner)
@@ -301,6 +321,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
       isEdit: true,
       ...(authorLabel ? { authorLabel } : {})
     })
+    formRoom = room.getRoomCode()
     draftKey = recordDraft.buildDraftKey({ collection: config.collection, id: form.id })
     baseline = normalizedDraftFields(form)
     recordDraft.clearDraft(storage, draftKey)
@@ -322,7 +343,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
       const update = config.changeField ? config.changeField(state, field, value, today()) : { [field]: value }
       if (!update) return
       const next = { ...state, ...update }
-      if (restoredAdd && !sameDraftFields(next, normalizedDraftFields(state))) restoredAdd = null
+      if (!formRoom) formRoom = room.getRoomCode()
       publish({
         ...update,
         fieldErrors: recordFieldErrors.retainShownFieldErrors(state.fieldErrors, config.validate(next, today()))
@@ -343,13 +364,9 @@ function openRecordEditSession({ kind, route, render, confirm }) {
 
     async save() {
       if (busy() || deleteConfirming) return
-      // 房间修复可能让原编辑页仍在前台，不能把已恢复的正文重试到另一个房间。
-      if (!state.isEdit && state.draftRestored && draftRoom !== room.getRoomCode()) {
-        resetForm()
-        wx.navigateBack()
-        return { kind: 'superseded' }
-      }
-      if (restoredAdd?.saved || (state.isEdit && route.intent !== 'complete'
+      if (changedRoom()) return leaveStaleForm()
+      const originalAdd = matchesRestoredAdd() ? restoredAdd : null
+      if (originalAdd?.saved || (state.isEdit && route.intent !== 'complete'
         && sameDraftFields(normalizedDraftFields(state), baseline))) {
         clearDraftAndStopPersistence()
         wx.navigateBack()
@@ -358,19 +375,21 @@ function openRecordEditSession({ kind, route, render, confirm }) {
       savePreparing = true
       publish({ saving: true })
       try {
-        if (restoredAdd && restoredAdd.saved === undefined) {
-          const original = await restoredAdd.request
+        if (originalAdd && originalAdd.saved === undefined) {
+          const original = await originalAdd.request
           if (unloaded) return { kind: 'cancelled' }
-          if (restoredAdd.saved) {
+          if (changedRoom()) return leaveStaleForm()
+          if (original.kind === 'superseded') return original
+          if (originalAdd.saved) {
             clearDraftAndStopPersistence()
             wx.navigateBack()
             return { kind: 'unchanged' }
           }
-          if (original.kind === 'superseded') return original
           return handleFailureOutcome({ outcome: original, operation: 'save', wxApi: wx, navigateToBind: createNavigateToBind(wx) })
         }
         const overlap = await resolveNewPeriodOverlap()
         if (unloaded) return { kind: 'cancelled' }
+        if (changedRoom()) return leaveStaleForm()
         if (overlap !== 'save') return overlap
         const fieldErrors = config.validate(state, today())
         if (fieldErrors) {
@@ -382,7 +401,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         const payload = config.buildPayload(state)
         // 只在新增前留本房间的身份快照。未同步时无法排除同日同内容的历史记录。
         const knownIds = isEdit ? null : roomRecordsSync.getSyncedRecordIds(config.collection)
-        const { client, isCurrentRoom } = createMutationClient()
+        const { client, isCurrentRoom } = createMutationClient(formRoom)
         const request = runCommand({
           wxApi: wx,
           isActive: () => !unloaded,
@@ -398,11 +417,12 @@ function openRecordEditSession({ kind, route, render, confirm }) {
           mergedContent: config.mergedContent,
           successDelay: 1000
         })
-        if (!isEdit) savingAdd = { request }
+        if (!isEdit) savingAdd = { request, payload }
         const outcome = await request
         // 合并说明弹窗也可能跨过换房，交回共享记录前再核实一次。
-        if (!isCurrentRoom()) return outcome
-        if (savingAdd) savingAdd.saved = outcome.kind === 'success' || outcome.kind === 'merged'
+        const current = isCurrentRoom()
+        if (savingAdd) savingAdd.saved = current && (outcome.kind === 'success' || outcome.kind === 'merged')
+        if (!current) return outcome
         if (outcome.kind === 'merged') {
           const record = recordPageSync.getSavedRecord(outcome)
           if (record) applyReopenedRecord(record)
@@ -423,6 +443,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
 
     async delete() {
       if (busy() || deleteConfirming) return
+      if (changedRoom()) return leaveStaleForm()
       deleteConfirming = true
       try {
         const confirmed = await confirm({
@@ -433,7 +454,8 @@ function openRecordEditSession({ kind, route, render, confirm }) {
           actions: DELETE_ACTIONS
         })
         if (unloaded || confirmed !== 'confirm') return { kind: 'cancelled' }
-        const { client, isCurrentRoom } = createMutationClient()
+        if (changedRoom()) return leaveStaleForm()
+        const { client, isCurrentRoom } = createMutationClient(formRoom)
         publish({ deleting: true })
         const outcome = await runCommand({
           wxApi: wx,
@@ -464,21 +486,28 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   }
 }
 
-// 房间可能在打开编辑器后才解析出来。以本次写入实际使用的房间为准，核对复用同一次解析。
-function createMutationClient() {
+// 缓存缺失时可能异步解析到另一房间。发送前核对来源，回读复用同一次解析。
+function createMutationClient(formRoom) {
   const resolver = createRoomResolver()
   let resolution
   const client = cloud.createRoomDataClient({
     resolver: {
       async resolveActiveRoom() {
         if (!resolution) resolution = await resolver.resolveActiveRoom()
+        if (resolution.kind === 'resolved' && formRoom && formRoom !== resolution.roomCode) return { kind: 'no-room' }
         return resolution
       }
     }
   })
   return {
     client,
-    isCurrentRoom: () => !resolution || resolution.kind !== 'resolved' || resolution.roomCode === room.getRoomCode()
+    isCurrentRoom() {
+      if (!resolution || resolution.kind !== 'resolved') return true
+      if ((!formRoom || formRoom === resolution.roomCode) && resolution.roomCode === room.getRoomCode()) return true
+      // 旧页可能已经卸载，换房回执也要立即通知仍显示旧记录的页面。
+      roomRecordsSync.readCurrentRoom()
+      return false
+    }
   }
 }
 
