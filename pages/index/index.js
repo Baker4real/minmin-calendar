@@ -96,6 +96,11 @@ function infoSheetContent(mode, extra = {}) {
   return { monthlyRecap: null, ...extra, infoSheetMode: mode, infoSheetName: INFO_SHEET_NAMES[mode] }
 }
 
+// 旧首页帧的事件可能与小结挂载同拍到达。离场已撤去正文，直到卸载仍要挡住背景。
+function recapMounted(data) {
+  return data.infoSheetMounted && data.infoSheetMode === 'recap'
+}
+
 function acceptsPanelTap(phase, content, event) {
   if (phase !== 'open' || !content) return false
   const revision = event.currentTarget.dataset.revision
@@ -506,18 +511,14 @@ const homePage = withPageVisibility({
     if (update.monthlyRecap) homepageSheets(this).refreshVinyl()
   },
 
-  prevMonth() {
-    let { year, month } = this.data
-    if (monthNavState(year, month).prevMonthDisabled) return
-    month--; if (month < 0) { month = 11; year-- }
-    this.applyHomeCalendarState({ year, month }, { flip: 'prev' })
-  },
+  prevMonth() { this.turnMonth('prev') },
+  nextMonth() { this.turnMonth('next') },
 
-  nextMonth() {
-    let { year, month } = this.data
-    if (monthNavState(year, month).nextMonthDisabled) return
-    month++; if (month > 11) { month = 0; year++ }
-    this.applyHomeCalendarState({ year, month }, { flip: 'next' })
+  turnMonth(direction) {
+    const { year, month } = this.data
+    if (recapMounted(this.data) || monthNavState(year, month)[`${direction}MonthDisabled`]) return
+    const target = new Date(year, month + (direction === 'next' ? 1 : -1), 1)
+    this.applyHomeCalendarState({ year: target.getFullYear(), month: target.getMonth() }, { flip: direction })
   },
 
   // 日历提交带的三个一次性记号（issue #165、#167）：翻月方向 calendarFlip、状态强调 calendarEmphasis、
@@ -559,6 +560,7 @@ const homePage = withPageVisibility({
   },
 
   openMonthPicker() {
+    if (recapMounted(this.data)) return
     const { year, month } = this.data
     homepageSheets(this).open('monthPicker', {
       jumpMonth: month,
@@ -589,6 +591,7 @@ const homePage = withPageVisibility({
   },
 
   shiftJumpYear(e) {
+    if (recapMounted(this.data)) return
     const delta = Number(e.currentTarget.dataset.delta)
     if (Number.isNaN(delta)) return
     this.setData(buildJumpYearState(this.data.jumpYear + delta))
@@ -596,7 +599,7 @@ const homePage = withPageVisibility({
 
   // 选月与回到今天：月标题和那个月的格子同一次提交（issue #165），不在渲染回调里补排格子
   selectJumpMonth(e) {
-    if (!this.data.monthPickerVisible) return
+    if (recapMounted(this.data) || !this.data.monthPickerVisible) return
     const month = Number(e.currentTarget.dataset.month)
     if (!Number.isInteger(month) || month < 0 || month > 11) return
     this.applyHomeCalendarState({ year: this.data.jumpYear, month }, {
@@ -608,6 +611,7 @@ const homePage = withPageVisibility({
 
   // 回到今天就点亮今天一次（issue #165）；已在当月再点也换记号重播
   jumpToToday() {
+    if (recapMounted(this.data)) return
     const today = new Date()
     const year = today.getFullYear()
     const month = today.getMonth()
@@ -772,7 +776,7 @@ const homePage = withPageVisibility({
   },
 
   openSelectedDay() {
-    if (!this.isCurrentHomeRoom()) return
+    if (recapMounted(this.data) || !this.isCurrentHomeRoom()) return
     const date = this.data.selectedDate
     if (!this._dayDetailsByDate[date] || this.data.dayActionsVisible) return
     homepageSheets(this).open('dayActions', this.selectedDayState(date))

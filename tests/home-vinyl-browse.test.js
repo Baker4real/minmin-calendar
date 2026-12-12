@@ -5,10 +5,26 @@ const selectors = { '.vinyl-frame': { left: 50, top: 140, width: 200, height: 20
 const { renderWxmlAttribute } = require('./wxmlTemplate')
 const { vinylSurface, tag } = require('./tools/monthlyVinylSurface.cjs')
 
+function recapEntry(frame) {
+  assert.ok(frame.hasLoadedHomeData && !frame.noRoom && !frame.pageHidden && !frame.pageObscured)
+  const entry = attributes('month-summary', frame)
+  assert.equal(entry['wx:if'], 'true', 'recap must be reachable through the rendered Home entry')
+  assert.equal(attributes('empty-guide', frame)['wx:if'], 'false')
+  return entry
+}
+
+function dispatchRecap(surface, frame) {
+  const entry = recapEntry(frame)
+  surface.app.dispatch(surface.home, entry.bindtap, { currentTarget: { dataset: { revision: entry['data-revision'] } } })
+}
+
 async function openRecap(t, options) {
   const surface = await vinylSurface(options)
   t.after(() => surface.app.teardown())
-  await surface.open()
+  dispatchRecap(surface, surface.data())
+  await surface.app.settle()
+  assert.equal(surface.data().infoSheetMode, 'recap')
+  assert.equal(surface.data().infoSheetPhase, 'open')
   return surface
 }
 
@@ -60,6 +76,120 @@ function assertCurrent(data, expectedIndex, day) {
   assert.equal(selected[0]['aria-label'], rows[expectedIndex].text)
   assert.ok(status['aria-label'].endsWith(rows[expectedIndex].text))
 }
+
+const calendarTargets = {
+  nextMonth: '2026-07-12', prevMonth: '2026-05-12', jumpToToday: '2026-06-22',
+  previous: '2026-06-03', next: '2026-06-20', swipeLeft: '2026-07-12', swipeRight: '2026-05-12'
+}
+
+function backgroundAction({ app, home }, frame, handler) {
+  if (handler === 'previous' || handler === 'next') {
+    const entry = attributes('review-entry', frame, { side: handler })
+    const dataset = { side: entry['data-side'], date: entry['data-date'] }
+    return () => app.dispatch(home, entry.bindtap, { currentTarget: { dataset } })
+  }
+  if (handler === 'swipeLeft' || handler === 'swipeRight') {
+    const start = { identifier: 1, pageX: 150, pageY: 200 }
+    const end = { ...start, pageX: handler === 'swipeLeft' ? 50 : 250 }
+    return () => {
+      app.dispatch(home, 'monthSwipe.touchStart', { touches: [start] })
+      app.dispatch(home, 'monthSwipe.touchMove', { touches: [end] })
+      app.dispatch(home, 'monthSwipe.touchEnd', { changedTouches: [end] })
+    }
+  }
+  return () => app.dispatch(home, handler)
+}
+
+for (const handler of ['openSelectedDay', 'openMonthPicker', ...Object.keys(calendarTargets)]) {
+  test(`a queued ${handler} cannot pass through a newly mounted or leaving recap`, async t => {
+    const surface = await vinylSurface()
+    const { app, home, data, tap } = surface
+    t.after(() => app.teardown())
+    await tap('onDayTap', { date: '2026-06-12' })
+    const before = data()
+    assert.equal(before.selectedDate, '2026-06-12')
+    const send = backgroundAction(surface, before, handler)
+    dispatchRecap(surface, before)
+    assert.equal(data().pageObscured, false, 'the previous view can still dispatch a tap')
+    send()
+    await app.settle()
+    const open = data()
+    assert.equal(open.infoSheetPhase, 'open')
+    assert.equal(open.monthlyRecap.subtitle, '2026年6月')
+    assert.equal(open.selectedDate, before.selectedDate)
+    assert.equal(open.dayActionsMounted, false)
+    assert.equal(open.monthPickerMounted, false)
+    assert.equal(open.selectedDayDetail, null)
+    app.dispatch(home, 'closeInfoSheet')
+    send()
+    await app.settle()
+    assert.equal(data().infoSheetPhase, 'leaving')
+    assert.equal(data().monthlyRecap, null)
+    assert.equal(data().selectedDayDetail, null)
+    await app.advance(199)
+    send()
+    await app.advance(1)
+    assert.equal(data().pageObscured, false)
+    assert.equal(data().selectedDate, before.selectedDate)
+    assert.equal(data().selectedDayDetail, null)
+    assert.equal(data().monthlyRecap, null)
+    assert.equal(app.cloud.calls.length, 2)
+    send()
+    await app.settle()
+    if (handler === 'openSelectedDay') assert.equal(data().selectedDayDetail.memories.length, 2)
+    else if (handler === 'openMonthPicker') assert.equal(data().monthPickerPhase, 'open')
+    else assert.equal(data().selectedDate, calendarTargets[handler])
+  })
+}
+
+test('a recap covering a same-frame month picker shields year and month until it unmounts', async t => {
+  const surface = await vinylSurface()
+  const { app, home, data, tap } = surface
+  t.after(() => app.teardown())
+  const before = data()
+  app.dispatch(home, 'openMonthPicker')
+  dispatchRecap(surface, before)
+  await app.settle()
+  assert.equal(data().monthPickerPhase, 'open')
+  assert.equal(data().infoSheetPhase, 'open')
+  await tap('shiftJumpYear', { delta: 1 })
+  await tap('selectJumpMonth', { month: 7 })
+  assert.equal(data().jumpYear, 2026)
+  assert.equal(data().monthPickerPhase, 'open')
+  assert.equal(data().monthlyRecap.subtitle, '2026年6月')
+  await tap('closeInfoSheet')
+  await app.advance(200)
+  await tap('shiftJumpYear', { delta: 1 })
+  await tap('selectJumpMonth', { month: 7 })
+  assert.equal(data().selectedDate, '2027-08-22')
+})
+
+test('a recap cancels the pending turn and restores the Home dial only after final unmount', async t => {
+  const { dateDialSurface } = require('./tools/dateDialSurface.cjs')
+  const surface = await dateDialSurface()
+  const { app, home, data, frames } = surface
+  t.after(() => app.teardown())
+  app.dispatch(home, 'prevMonth')
+  await app.settle()
+  assert.equal(data().dialPainted, true)
+  assert.notEqual(app.viewStyle(home, '.calendar-turn').transform, 'translateX(0px)')
+  dispatchRecap(surface, data())
+  await app.advance(32)
+  assert.equal(data().infoSheetPhase, 'open')
+  assert.equal(data().dialPainted, false)
+  assert.equal(frames.size, 0)
+  for (const selector of ['.calendar-turn', '.month-turn']) {
+    const layer = app.viewStyle(home, selector)
+    assert.equal(layer.transform, 'translateX(0px)')
+    assert.equal(layer.transition, 'none')
+  }
+  app.dispatch(home, 'closeInfoSheet')
+  await app.advance(199)
+  assert.equal(data().dialPainted, false)
+  await app.advance(1)
+  assert.equal(data().dialPainted, true)
+  assert.equal(data().selectedDate, '2026-05-22')
+})
 
 test('tapping a tick selects the first covering row, keeps its actual day and clears selection on empty dates', async t => {
   const records = jadeCalendar()
@@ -168,9 +298,41 @@ test('reopening while dragging discards the old preview, release and queued step
   assert.deepEqual(app.clipboard, [])
 })
 
-test('a whole month without rows still names an empty tick without claiming missing data is empty', async t => {
-  const records = { ...jadeCalendar(), periods: [], memories: [] }
+test('a fully synced empty Room shows the first-record guide instead of a recap entry', async t => {
+  const surface = await vinylSurface({ records: { ...jadeCalendar(), periods: [], memories: [] } })
+  t.after(() => surface.app.teardown())
+  const frame = surface.data()
+  assert.ok(frame.hasLoadedHomeData && !frame.noRoom && !frame.pageObscured)
+  assert.equal(attributes('empty-guide', frame)['wx:if'], 'true')
+  assert.equal(attributes('month-summary', frame)['wx:if'], 'false')
+  assert.equal(frame.monthlyRecap, null)
+})
+
+for (const missing of ['periods', 'memories']) {
+  test(`an empty synced collection with ${missing} unavailable shows incomplete text and no empty-day controls`, async t => {
+    const records = { ...jadeCalendar(), periods: [], memories: [], [missing]: null }
+    const { data, queries, app } = await openRecap(t, { records })
+    const frame = data()
+    const recap = frame.monthlyRecap
+    assert.equal(recap.subtitle, '2026年6月')
+    assert.equal(recap.periodDays, missing === 'periods' ? null : 0)
+    assert.equal(recap.memoryCount, missing === 'memories' ? null : 0)
+    assert.match(recap.shareText, missing === 'periods' ? /本月经期未同步/ : /本月欢乐时光未同步/)
+    assert.doesNotMatch(recap.shareText, /无记录/)
+    assert.equal(recap.vinyl, null)
+    assert.equal(queries.length, 0)
+    assert.deepEqual(recap.highlightItems, [])
+    assert.equal(attributes('vinyl-nav', frame)['wx:if'], '')
+    assert.equal(app.cloud.calls.length, 2)
+  })
+}
+
+test('a June without rows still names an empty tick when the Room has a May record', async t => {
+  const records = { ...jadeCalendar(), periods: [], memories: [{ _id: 'may', date: '2026-05-01', note: '五月散步' }] }
   const surface = await openRecap(t, { records, selectors })
+  assert.equal(surface.data().monthlyRecap.subtitle, '2026年6月')
+  assert.equal(surface.data().monthlyRecap.vinylReady, true)
+  assert.doesNotMatch(surface.data().monthlyRecap.shareText, /五月散步/)
   touch(surface, 'start', [150, 330])
   touch(surface, 'end', [150, 330])
   await surface.app.settle()
