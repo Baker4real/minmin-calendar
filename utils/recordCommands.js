@@ -228,10 +228,10 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     if (draftDiscarded || (restoredAdd?.saved && matchesRestoredAdd())) return
     const values = recordDraft.pickDraftFields(state, config.draftFields)
     if (!state.isEdit) {
-      if (!draftRoom || room.getRoomCode() !== draftRoom) return
-      values.roomCode = draftRoom
+      if (!formRoom || room.getRoomCode() !== formRoom) return
+      values.roomCode = formRoom
     }
-    const initial = state.isEdit ? baseline : { ...baseline, roomCode: draftRoom }
+    const initial = state.isEdit ? baseline : { ...baseline, roomCode: formRoom }
     if (recordDraft.syncDraft(storage, draftKey, values, initial) !== 'written') return
     ownedDraft = values
     if (savingAdd) {
