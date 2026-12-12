@@ -681,8 +681,27 @@ test('create resolving an already paired Room goes straight Home without inventi
   assert.equal(app.cloud.calls.filter(call => call.name === 'dataOp').length, 0)
 })
 
+test('creation needs confirmed waiting and a six-character Room code to offer an invitation', async t => {
+  for (const room of [
+    { roomCode: 'ROOM05' },
+    { roomCode: 'ROOM05', status: 'unknown' },
+    { roomCode: 'AB', status: 'waiting' },
+    { roomCode: 'AB&123', status: 'waiting' }
+  ]) {
+    await t.test(JSON.stringify(room), async t => {
+      const app = bindPlatform(t, { failHome: true, createRoom: { code: 0, room } })
+      const page = app.launch('/pages/bind/bind')
+      await app.settle()
+      await app.dispatch(page, 'createRoom')
+      assert.equal(app.share(page).path, '/pages/bind/bind')
+      assert.deepEqual(boundCardActions(page.data), [{ tier: 'primary', label: '进入应用', action: 'goHome' }])
+      assert.deepEqual(app.clipboard, [])
+    })
+  }
+})
+
 test('created room shows the room-ready title and its next-step explanation before the code', async (t) => {
-  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05' } } })
+  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } })
   const page = app.launch('/pages/bind/bind')
   await app.settle()
   await app.dispatch(page, 'createRoom')
@@ -699,7 +718,7 @@ test('created room shows the room-ready title and its next-step explanation befo
 })
 
 test('creating a room leaves its code ready to copy and share, with sharing the only main action', async (t) => {
-  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05' } }, failHome: true })
+  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } }, failHome: true })
   const page = app.launch('/pages/bind/bind')
   await app.settle()
   await app.dispatch(page, 'createRoom')
@@ -727,7 +746,7 @@ test('creating a room leaves its code ready to copy and share, with sharing the 
 })
 
 test('bind page shares a fixed invite card carrying only the room code to the launch screen', async (t) => {
-  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05' } } })
+  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } })
   const page = app.launch('/pages/bind/bind')
   await app.settle()
   await app.dispatch(page, 'createRoom')
@@ -895,8 +914,57 @@ test('sharing then revalidating a paired or different Room retires the invitatio
   }
 })
 
+test('a creator sees one welcome even when TA joins before the first Home visit', async t => {
+  const room = { roomCode: 'JADE23', status: 'waiting' }
+  const app = bindPlatform(t, { createRoom: { code: 0, room } })
+  const bind = app.launch('/pages/bind/bind')
+  await app.settle()
+  await app.dispatch(bind, 'createRoom')
+  const invite = app.share(bind)
+  assert.equal(invite.path, '/pages/bind/bind?roomCode=JADE23')
+  app.hide()
+  const verification = app.cloud.when('getMyRoom').defer()
+  app.show()
+  assert.equal(app.share(bind).path, '/pages/bind/bind', 'revalidation cannot forward the earlier waiting answer')
+  verification.resolve({ code: 0, room: { ...room, status: 'paired' } })
+  await app.settle()
+  assert.equal(app.currentPage, bind)
+  assert.equal(bind.data.justCreated, false)
+  assert.equal(app.share(bind).path, '/pages/bind/bind')
+  assert.deepEqual(app.clipboard, [])
+  app.cloud.when('dataOp').reply({ code: 0, data: [], roomStatus: 'paired' })
+  const before = app.cloud.calls.length
+  await app.dispatch(bind, 'goHome')
+  await app.settle()
+  const home = app.currentPage
+  assert.equal(home.route, 'pages/index/index')
+  assert.deepEqual(app.cloud.calls.slice(before).map(call => call.data.roomCode), ['JADE23', 'JADE23'])
+  assert.equal(app.rendered(home).partnerWelcome, true)
+  app.hide()
+  app.show()
+  await app.settle()
+  assert.equal(app.rendered(home).partnerWelcome, false)
+  app.teardown()
+
+  // An independent device opens the actual path. No ambient room cache or manual code transfer.
+  const paired = { code: 0, data: [], roomStatus: 'paired' }
+  const guest = bindPlatform(t, { joinRoom: { code: 0 }, periods: paired, memories: paired })
+  const landing = guest.launch(invite.path)
+  await guest.settle()
+  assert.equal(landing.data.joinCode, 'JADE23')
+  await guest.dispatch(landing, 'joinRoom')
+  await guest.settle()
+  assert.equal(guest.currentPage.route, 'pages/index/index')
+  assert.deepEqual(guest.cloud.calls.filter(call => call.name === 'dataOp').map(call => call.data.roomCode), ['JADE23', 'JADE23'])
+  assert.equal(guest.currentPage.data.partnerWelcome, true)
+  guest.hide()
+  guest.show()
+  await guest.settle()
+  assert.equal(guest.currentPage.data.partnerWelcome, false)
+})
+
 test('cancelling invite share skips home navigation on that return show only', async (t) => {
-  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05' } } })
+  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } })
   const page = app.launch('/pages/bind/bind')
   await app.settle()
   await app.dispatch(page, 'createRoom')
@@ -908,6 +976,8 @@ test('cancelling invite share skips home navigation on that return show only', a
   app.show()
   await app.settle()
   assert.equal(homeJumps(app).length, 0, 'the show that closes the share panel stays on Bind')
+  assert.deepEqual(app.clipboard, [])
+  assert.equal(app.storage.partnerWelcome || '', '')
   assert.equal(app.currentPage.route, 'pages/bind/bind')
   assert.equal(page.data.bound, true)
   assert.equal(page.data.justCreated, true)
@@ -1266,7 +1336,7 @@ test('created room ripples the secondary heart and outer ring once, failed creat
   await app.dispatch(page, 'createRoom')
   assert.equal(page.data.errorMsg, '创建失败')
   assert.deepEqual(renderedClasses('hero', page.data), ['hero'])
-  app.cloud.when('createRoom').reply({ code: 0, room: { roomCode: 'ROOM05' } })
+  app.cloud.when('createRoom').reply({ code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } })
   await app.dispatch(page, 'createRoom')
   assert.deepEqual(renderedClasses('hero', page.data), ['hero', 'hero-bloom'])
   assert.deepEqual(renderedClasses('premium-card', page.data, boundCard), ['premium-card', 'glass-surface', 'bound-reveal'])
@@ -1351,7 +1421,7 @@ test('bind shows archived and rejoin recovery lines after settings leave using o
       await app.settle()
       assert.equal(page.data.leaveRecoveryNotice, recoveryText)
       assert.equal(app.wx.toasts.length, 1)
-      app.cloud.when('createRoom').reply({ code: 0, room: { roomCode: 'ROOM05' } })
+      app.cloud.when('createRoom').reply({ code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } })
       await app.dispatch(page, 'createRoom')
       assert.equal(page.data.leaveRecoveryNotice, '', 'rebinding consumes the explanation')
     })
@@ -1471,7 +1541,7 @@ test('bind page reports restored records only after both collections load succes
     ['incomplete', new Error('network down'), { code: 0, data: [{ _id: 'm1' }] }, '']
   ]) {
     await t.test(label, async (t) => {
-      const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05' } }, periods, memories })
+      const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } }, periods, memories })
       const page = app.launch('/pages/bind/bind')
       await app.settle()
       await app.dispatch(page, 'createRoom')
@@ -1489,7 +1559,7 @@ test('create and join each commit their result and loading false together exactl
         const success = outcome === 'success'
         const app = bindPlatform(t, {
           [action]: success
-            ? action === 'createRoom' ? { code: 0, room: { roomCode: 'ROOM05' } } : { code: 0, roomCode: 'ROOM05' }
+            ? action === 'createRoom' ? { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } : { code: 0, roomCode: 'ROOM05' }
             : { code: -1, msg: '这次没有完成，请重试' }
         })
         const page = app.launch(action === 'joinRoom' ? '/pages/bind/bind?roomCode=ROOM05' : '/pages/bind/bind')
@@ -1517,7 +1587,7 @@ test('create and join each commit their result and loading false together exactl
 })
 
 test('restored room notice reads periods and memories in parallel without delaying the create result', async (t) => {
-  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05' } } })
+  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } })
   const page = app.launch('/pages/bind/bind')
   await app.settle()
   const periods = app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'periods' } }).defer()

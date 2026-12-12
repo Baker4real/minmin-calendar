@@ -1,6 +1,7 @@
 const util = require('../../utils/util')
 const roomSession = require('../../utils/room')
-const { buildRoomShareCard } = require('../../utils/roomShare')
+const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
+const roomPresence = require('../../utils/roomPresence')
 const settingsFlow = require('../../utils/settingsFlow')
 const cloud = require('../../utils/cloud')
 const roomRecordsSync = require('../../utils/roomRecordsSync')
@@ -190,14 +191,13 @@ Page(withPageVisibility({
     this.setData({ loading: true, errorMsg: '', checkFailed: false, needUnbind: false })
     const res = await roomSession.createRoom()
     if (res.code === 0) {
-      // 创建接口也可能返回已有成员的房间，不能把已配对结果当作新邀请。
-      if (res.room.status === 'paired') {
-        this.setData({ bound: true, roomCode: res.roomCode, roomStatus: 'paired', leaveRecoveryNotice: '', loading: false })
-        this.goHome()
-        return
-      }
-      // issue #102：创建后引导——本次会话内在房间码区域提示「把房间码发给 TA」（onShow 重校验后清除）
-      this.setData({ bound: true, roomCode: res.roomCode, roomStatus: 'waiting', needUnbind: false, justCreated: true, leaveRecoveryNotice: '', loading: false })
+      // 创建也可能返回已有房间。只有确认仍在等待时才显示建房邀请卡。
+      const roomStatus = roomPresence.acceptedPairingStatus(res.room.status)
+      const justCreated = canInviteToRoom({ roomStatus, roomCode: res.roomCode })
+      this.setData({ bound: true, roomCode: res.roomCode, roomStatus, needUnbind: false, justCreated, leaveRecoveryNotice: '', loading: false })
+      if (roomStatus === 'paired') return this.goHome()
+      if (!justCreated) return
+      roomPresence.rememberRoomStatus(roomStatus)
       wx.vibrateShort({ type: 'light' })
       const restoredNotice = await restoredRoomNotice()
       if (restoredNotice && this.data.justCreated && this.data.roomCode === res.roomCode) {
@@ -231,6 +231,7 @@ Page(withPageVisibility({
   // issue #140 / #218：静态邀请图不含页面内容；只有等待中的有效 Room 在路径里带房间码
   onShareAppMessage() {
     // R8：分享返回后的那次 onShow 仍校验房间，但保留建房卡，不自动离开；下一次显示恢复正常。
+    if (this.data.checkingRoom || !canInviteToRoom(this.data)) return buildRoomShareCard()
     this.inviteSharePending = true
     return buildRoomShareCard(this.data)
   },
