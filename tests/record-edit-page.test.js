@@ -2498,6 +2498,62 @@ for (const spec of records) {
     }
   }
 
+  for (const candidates of [[], ['new-id'], ['new-id', 'another-id']]) {
+    test(`${spec.kind}: identical add excludes the known id (new identities: ${candidates.length})`, async t => {
+      const app = setup(t)
+      const options = spec.kind === 'period' ? { status: 'unknown-end' } : {}
+      const existing = { _id: 'known', ...spec.payload, ...options, note: '同日同内容', createdByMe: true }
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [existing] })
+      const { page, home } = await openEditor(app, spec, options)
+      assert.equal(cell(home)[spec.marker], true)
+      await app.dispatch(page, 'onNoteInput', value(existing.note))
+      app.hide()
+      app.show()
+      const before = app.cloud.calls.length
+      cloudRoute(app, spec, 'add').reject(new Error('response lost'))
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [existing, ...candidates.map(_id => ({ ...existing, _id }))] })
+      const saving = app.dispatch(page, 'save')
+      await app.settle()
+      if (spec.kind === 'period') {
+        assert.equal(page.data.confirmationTitle, '这一天已有经期')
+        await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'create' }))
+        await app.advance(200)
+      }
+      assert.deepEqual(app.cloud.calls.slice(before).map(call => call.data.action), ['add', 'list'])
+      if (candidates.length === 1) {
+        await saving
+        assert.equal(page.data.submitted, true)
+        assert.equal(app.storage[draftKey(spec)], undefined)
+        assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['已保存'])
+        const refresh = cloudRoute(app, spec, 'list').defer()
+        await app.advance(1000)
+        assert.equal(app.currentPage, home)
+        await app.dispatch(home, 'openSelectedDay')
+        await app.settle()
+        const rows = app.rendered(home).selectedDayDetail[spec.collection]
+        assert.deepEqual(rows.map(row => row.recordId).sort(), ['known', 'new-id'])
+        refresh.resolve({ code: 0, data: [existing, { ...existing, _id: 'new-id' }] })
+      } else {
+        assert.deepEqual(app.wx.toasts, [], 'old or ambiguous matches cannot prove this add succeeded')
+        assert.equal(app.wx.modals.at(-1).title, '保存失败')
+        assert.equal(app.wx.modals.at(-1).content, candidates.length > 1
+          ? '还不确定有没有存上。回到列表刷新看看，已经有了就不用再记'
+          : '没有保存成功，请重试')
+        app.respond('showModal', 0, { confirm: true })
+        await saving
+        await app.advance(1000)
+        assert.equal(app.currentPage, page)
+        assert.equal(page.data.submitted, false)
+        assert.equal(page.data.saving, false)
+        assert.equal(page.data.note, existing.note)
+        assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, existing.note)
+        assert.equal(app.storage.recordTabSegment, undefined)
+        assert.equal(app.platformCalls.vibrateShort, undefined)
+      }
+      assert.equal(writes(app).length, 1)
+    })
+  }
+
   test(`${spec.kind}: a timed-out add confirmed by read-back ignores the late response and returns only once`, async t => {
     const app = setup(t)
     const { home, page } = await openEditor(app, spec)
@@ -2526,6 +2582,48 @@ for (const spec of records) {
     assert.equal(app.currentPage, home)
     assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
   })
+
+  for (const response of ['success', 'read-back', 'network failure']) {
+    test(`${spec.kind}: an old Room add with a late ${response} never lands in the new Room`, async t => {
+      const app = setup(t)
+      const { home, page } = await openEditor(app, spec)
+      const saved = { _id: 'room-a', ...spec.payload, note: '原房间内容' }
+      await app.dispatch(page, 'onNoteInput', value(saved.note))
+      const pending = cloudRoute(app, spec, 'add').defer()
+      const saving = app.dispatch(page, 'save')
+      await app.settle()
+      assert.deepEqual(writes(app).map(call => call.roomCode), ['ROOM01'])
+      let check
+      if (response === 'read-back') {
+        check = cloudRoute(app, spec, 'list').defer()
+        pending.reject(new Error('response lost'))
+        await app.settle()
+        assert.equal(app.cloud.calls.at(-1).data.action, 'list')
+        assert.equal(app.cloud.calls.at(-1).data.roomCode, 'ROOM01')
+      }
+
+      app.wx.setStorageSync('roomCode', 'ROOM02')
+      const other = { ...spec.payload, [spec.dateField]: '2026-09-19', _id: 'room-b',
+        ...(spec.kind === 'period' ? { status: 'unknown-end' } : {}) }
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [other] })
+      await app.dispatch(page, 'goBack')
+      await app.settle()
+      assert.equal(cell(home, '2026-09-19')[spec.marker], true)
+      assert.equal(cell(home)[spec.marker], false)
+      const before = app.cloud.calls.length
+      if (check) check.resolve({ code: 0, data: [saved] })
+      else if (response === 'success') pending.resolve({ code: 0, record: saved })
+      else pending.reject(new Error('response lost'))
+      await saving
+      await app.advance(1000)
+      assert.equal(app.cloud.calls.length, before, 'never check an old write against the new Room')
+      assert.equal(cell(home)[spec.marker], false, 'the old record is not a change in the new Room')
+      assert.equal(cell(home, '2026-09-19')[spec.marker], true)
+      assert.equal(app.storage.recordTabSegment, undefined)
+      assert.deepEqual(app.wx.toasts, [])
+      assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
+    })
+  }
 
   test(`${spec.kind}: a late save updates the calendar without clearing or closing the next editor`, async t => {
     const app = setup(t)

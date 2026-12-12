@@ -11,6 +11,8 @@ const recordEditRoute = require('./recordEditRoute')
 const recordFieldErrors = require('./recordFieldErrors')
 const recordPageSync = require('./recordPageSync')
 const roomAccessOutcome = require('./roomAccessOutcome')
+const room = require('./room')
+const { createRoomResolver } = require('./roomResolver')
 const roomRecordsSync = require('./roomRecordsSync')
 const wxPrompts = require('./wxPrompts')
 
@@ -332,14 +334,18 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         }
         const { id, isEdit } = state
         const payload = config.buildPayload(state)
-        const client = cloud.createRoomDataClient()
+        // 只取集合内唯一的文档 ID 排除旧记录，不触发加载或提前发布换房清空。
+        const knownIds = isEdit ? null : new Set(roomRecordsSync.getState()
+          .collections[config.collection].records.map(record => String(record._id)))
+        const { client, isCurrentRoom } = createMutationClient()
         const outcome = await runCommand({
           wxApi: wx,
           isActive: () => !unloaded,
+          isCurrentRoom,
           render: publish,
           action: () => isEdit ? client.update(config.collection, id, payload) : client.add(config.collection, payload),
           refetch: () => client.list(config.collection),
-          reconcile: { id: isEdit ? id : '', fields: payload },
+          reconcile: { id: isEdit ? id : '', fields: payload, knownIds },
           operation: 'save',
           successTitle: config.successTitle,
           successIcon: config.successIcon,
@@ -347,6 +353,8 @@ function openRecordEditSession({ kind, route, render, confirm }) {
           mergedContent: config.mergedContent,
           successDelay: 1000
         })
+        // 合并说明弹窗也可能跨过换房，交回共享记录前再核实一次。
+        if (!isCurrentRoom()) return outcome
         if (outcome.kind === 'merged') {
           const record = recordPageSync.getSavedRecord(outcome)
           if (record) applyReopenedRecord(record)
@@ -375,18 +383,19 @@ function openRecordEditSession({ kind, route, render, confirm }) {
           actions: DELETE_ACTIONS
         })
         if (unloaded || confirmed !== 'confirm') return { kind: 'cancelled' }
-        const client = cloud.createRoomDataClient()
+        const { client, isCurrentRoom } = createMutationClient()
         publish({ deleting: true })
         const outcome = await runCommand({
           wxApi: wx,
           isActive: () => !unloaded,
+          isCurrentRoom,
           render: publish,
           action: () => client.remove(config.collection, state.id),
           loadingKey: 'deleting',
           successTitle: '已删除',
           operation: 'delete'
         })
-        if (outcome.kind === 'success') {
+        if (outcome.kind === 'success' && isCurrentRoom()) {
           clearDraftAndStopPersistence()
           roomRecordsSync.applyRecordChange(recordPageSync.deletedRecordChange({ collection: config.collection, id: state.id }))
         }
@@ -405,11 +414,30 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   }
 }
 
+// 房间可能在打开编辑器后才解析出来。以本次写入实际使用的房间为准，核对复用同一次解析。
+function createMutationClient() {
+  const resolver = createRoomResolver()
+  let resolution
+  const client = cloud.createRoomDataClient({
+    resolver: {
+      async resolveActiveRoom() {
+        if (!resolution) resolution = await resolver.resolveActiveRoom()
+        return resolution
+      }
+    }
+  })
+  return {
+    client,
+    isCurrentRoom: () => !resolution || resolution.kind !== 'resolved' || resolution.roomCode === room.getRoomCode()
+  }
+}
+
 async function runCommand(options) {
   const {
     render,
     wxApi,
     isActive,
+    isCurrentRoom,
     action,
     loadingKey = 'saving',
     successTitle,
@@ -433,7 +461,7 @@ async function runCommand(options) {
   }
 
   let title = successTitle
-  if (outcome.kind === 'retryable-failure' && operation === 'save' && typeof refetch === 'function') {
+  if (outcome.kind === 'retryable-failure' && operation === 'save' && typeof refetch === 'function' && isCurrentRoom()) {
     if (outcome.message) roomAccessOutcome.presentUserFailure(outcome.message)
     const reconciled = await confirmUnconfirmedSave({
       refetch,
@@ -451,6 +479,10 @@ async function runCommand(options) {
     }
   }
 
+  if (outcome.kind !== 'room-repair' && !isCurrentRoom()) {
+    render({ [loadingKey]: false })
+    return { kind: 'superseded' }
+  }
   // 离页后仍交回已确认的记录变化，但不再打扰或退出当前页面。
   if (outcome.kind === 'success' && outcome.result && outcome.result.reopened === true) {
     const merged = { kind: 'merged', result: outcome.result }
@@ -496,26 +528,22 @@ async function confirmUnconfirmedSave({ refetch, reconcile }) {
   if (!listed || listed.kind !== 'success') {
     return { confirmed: false, record: null, refetchFailed: true, error: listed }
   }
-  return {
-    confirmed: true,
-    record: findReconciledRecord(listed.data, reconcile),
-    refetchFailed: false
+  const { id, fields, knownIds } = reconcile
+  const list = Array.isArray(listed.data) ? listed.data : []
+  if (!Object.keys(fields).length) return { confirmed: true, record: null }
+  if (id) {
+    const record = list.find(item => item && String(item._id) === String(id))
+    return { confirmed: true, record: record && fieldsMatch(record, fields) ? record : null }
   }
-}
-
-function findReconciledRecord(records, reconcile) {
-  const spec = reconcile && typeof reconcile === 'object' ? reconcile : {}
-  const fields = spec.fields && typeof spec.fields === 'object' ? spec.fields : {}
-  const keys = Object.keys(fields)
-  if (keys.length === 0) return null
-  const list = Array.isArray(records) ? records : []
-  if (spec.id) {
-    const record = list.find(item => item && String(item._id) === String(spec.id))
-    if (!record || !fieldsMatch(record, fields)) return null
-    return record
+  // 旧版列表可能没有作者标记。若多个新身份都匹配，不能猜测哪条属于这次提交。
+  let candidate = null
+  for (const record of list) {
+    if (!record || !record._id || record.createdByMe === false || knownIds.has(String(record._id))) continue
+    if (!fieldsMatch(record, fields)) continue
+    if (candidate && String(candidate._id) !== String(record._id)) return { confirmed: false }
+    candidate = record
   }
-  // 新增不能拿对方的同内容记录抵账；旧版列表可能没有作者标记。
-  return list.find(item => item && item._id && item.createdByMe !== false && fieldsMatch(item, fields)) || null
+  return { confirmed: true, record: candidate }
 }
 
 function fieldsMatch(record, fields) {
