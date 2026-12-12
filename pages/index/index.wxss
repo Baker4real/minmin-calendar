@@ -23,6 +23,116 @@
 }
 /* 同步胶囊样式与共享顶栏同源；首页只保留自己的页面状态。 */
 
+.dial-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.skeleton-dial {
+  margin: 0 auto;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-circle);
+  box-sizing: border-box;
+}
+.date-dial {
+  position: relative;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: var(--radius-circle);
+  transition: transform var(--duration-press) var(--ease-out);
+}
+.date-dial::after {
+  border: 0;
+}
+.date-dial:active,
+.date-dial.date-dial-hover {
+  transform: scale(0.97);
+  transition: transform var(--duration-press-in) var(--ease-out);
+}
+.date-dial::before {
+  content: '';
+  position: absolute;
+  inset: 8%;
+  border-radius: var(--radius-circle);
+  border: 1px solid rgba(255,255,255,0.2);
+}
+.dial-tick,
+.dial-light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dial-tick::before,
+.dial-light::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 4.5%;
+  transform: translateX(-50%);
+  height: 2.5%;
+  width: 1px;
+  background: var(--text-secondary);
+  opacity: 0.65;
+  border-radius: var(--radius-full);
+}
+.dial-tick.lit::before {
+  width: 4rpx;
+  top: 2%;
+  height: 5%;
+  background: var(--text-primary);
+  opacity: 1;
+}
+.dial-light {
+  inset: 5% auto auto 50%;
+  height: 45%;
+  width: 0;
+  transform-origin: center bottom;
+}
+.dial-light::before {
+  top: 0;
+  left: 0;
+  width: 14rpx;
+  height: 14rpx;
+  transform: translate(-50%, -50%);
+  background: var(--text-primary);
+  border: 4rpx solid rgba(255,255,255,0.2);
+  background-clip: padding-box;
+  opacity: 1;
+}
+.dial-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+}
+.dial-canvas.painted {
+  opacity: 1;
+}
+.dial-weekday,
+.date-dial .dial-number {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  top: 70%;
+  transform: translate(-50%, -50%);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-title);
+  white-space: nowrap;
+}
+.date-dial .dial-number {
+  top: 42%;
+  transform: translate(-50%, -50%) scale(2);
+  font-size: var(--font-size-month-title);
+}
+
 .day-summary {
   display: flex;
   align-items: center;
@@ -1765,6 +1875,7 @@ button.home-share-invite {
   .partner-welcome,
   .home-share-invite,
   .back-today-inline-surface,
+  .date-dial,
   .day-summary,
   .home-status,
   .month-summary,
@@ -1794,6 +1905,8 @@ button.home-share-invite {
   .nav-btn.nav-btn-hover.disabled::before,
   .back-today-inline:active .back-today-inline-surface,
   .back-today-inline.back-today-inline-hover .back-today-inline-surface,
+  .date-dial:active,
+  .date-dial.date-dial-hover,
   .day-summary:active,
   .day-summary.day-summary-hover,
   .home-status:active,

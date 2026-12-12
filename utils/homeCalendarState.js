@@ -154,9 +154,19 @@ function buildHomeCalendarState({
 
 function buildDaySelection(date, dayDetailsByDate, today) {
   const detail = dayDetailsByDate[date]
+  const selected = util.parseDate(date)
+  const year = selected.getFullYear()
+  const month = selected.getMonth()
+  const day = selected.getDate()
+  const weekday = util.getChineseDateMeta(date).weekday
   return {
     selectedDate: date,
     selectedDateLabel: detail.title,
+    dateDial: {
+      digits: date.slice(-2), day, weekday,
+      monthLength: util.getDaysInMonth(year, month),
+      label: year + '年' + (month + 1) + '月' + day + '日 ' + weekday
+    },
     selectedDaySummary: detail.summary,
     showBackToToday: date !== today
   }
