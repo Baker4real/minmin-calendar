@@ -2,6 +2,9 @@ const ROOM_CODE_KEY = 'roomCode'
 const roomAccessOutcome = require('./roomAccessOutcome')
 const roomPresence = require('./roomPresence')
 
+// An uncached lookup can span a binding and leave, with an empty cache at both ends.
+let leaveGeneration = 0
+
 // Only create/join code -5 means membership in another Room; copy is independently filtered.
 function roomEntryFailure(result, logger) {
   return {
@@ -28,8 +31,13 @@ function createRoomSession(options = {}) {
       }
 
       try {
+        const generation = leaveGeneration
         const res = await cloud.callFunction({ name: 'getMyRoom' })
+        const currentRoomCode = normalizeRoomCode(storage.get(ROOM_CODE_KEY))
         const roomCode = normalizeRoomCode(res.result?.room?.roomCode)
+        if (generation !== leaveGeneration || (currentRoomCode && currentRoomCode !== roomCode)) {
+          return { kind: 'no-room', bound: false, roomCode: '' }
+        }
         if (res.result?.code === 0 && roomCode) {
           storage.set(ROOM_CODE_KEY, roomCode)
           return withMembershipStatus({ kind: 'success', bound: true, roomCode }, res.result.room)
@@ -72,9 +80,15 @@ function createRoomSession(options = {}) {
 
     async repairCachedRoom(expectedRoomCode) {
       const expectedRoom = normalizeRoomCode(expectedRoomCode)
+      const generation = leaveGeneration
 
       try {
         const res = await cloud.callFunction({ name: 'getMyRoom' })
+        const currentRoomCode = normalizeRoomCode(storage.get(ROOM_CODE_KEY))
+        // An earlier lookup must neither replace a newer binding nor undo a leave.
+        if (generation !== leaveGeneration || currentRoomCode !== expectedRoom) {
+          return { kind: 'success', bound: !!currentRoomCode, roomCode: currentRoomCode }
+        }
         const roomCode = normalizeRoomCode(res.result?.room?.roomCode)
         if (res.result?.code === 0 && roomCode) {
           storage.set(ROOM_CODE_KEY, roomCode)
@@ -82,17 +96,8 @@ function createRoomSession(options = {}) {
         }
 
         if (roomAccessOutcome.shouldClearCachedRoom(res.result, roomCode)) {
-          const currentRoomCode = normalizeRoomCode(storage.get(ROOM_CODE_KEY))
-          if (!expectedRoom || currentRoomCode === expectedRoom) {
-            storage.remove(ROOM_CODE_KEY)
-            return { kind: 'success', bound: false, roomCode: '' }
-          }
-
-          return {
-            kind: 'success',
-            bound: !!currentRoomCode,
-            roomCode: currentRoomCode
-          }
+          storage.remove(ROOM_CODE_KEY)
+          return { kind: 'success', bound: false, roomCode: '' }
         }
 
         return {
@@ -160,11 +165,14 @@ function createRoomSession(options = {}) {
 
     async leaveRoom() {
       try {
+        const leavingRoom = normalizeRoomCode(storage.get(ROOM_CODE_KEY))
         const res = await cloud.callFunction({ name: 'leaveRoom' })
+        if (normalizeRoomCode(storage.get(ROOM_CODE_KEY)) !== leavingRoom) return { kind: 'superseded' }
         if (res.result?.code !== 0) {
           return { code: -1, msg: roomAccessOutcome.presentUserFailure(res.result?.msg, logger) }
         }
 
+        leaveGeneration += 1
         storage.remove(ROOM_CODE_KEY)
         return { code: 0, archivedCount: res.result.archivedCount }
       } catch (error) {

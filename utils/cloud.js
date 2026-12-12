@@ -46,6 +46,9 @@ function createRoomDataClient(options = {}) {
       )
       const result = res.result || {}
       if (result.code === 0) {
+        if (action === 'list' && options.requireListData && !Array.isArray(result.data)) {
+          return { kind: 'malformed-failure' }
+        }
         return buildSuccessOutcome(action, result, roomCode)
       }
       if (roomAccessOutcome.isStaleRoomFailure(result)) {
