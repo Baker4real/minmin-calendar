@@ -5,7 +5,7 @@ const { readSource } = require('./sourceFiles')
 
 const { meetsContrast } = require('./contrast')
 
-const CANVAS_NAVY = '#15141A'
+const CANVAS_JADE = '#0A1B1B'
 const WARM_ROSE = '#FFAB9F'
 
 function customProperties(css) {
@@ -51,30 +51,30 @@ function normalizeHex(value) {
   return `#${hex.toUpperCase()}`
 }
 
-function assertRoseFillNavyLabel(css, selector) {
+function assertRoseFillJadeLabel(css, selector) {
   const block = ruleDeclarations(css, selector)
   const color = normalizeHex(resolveToken(declarationValue(block, 'color')))
   const background = normalizeHex(resolveToken(declarationValue(block, 'background')))
   assert.equal(meetsContrast(color, background), true)
-  assert.equal(color, CANVAS_NAVY)
+  assert.equal(color, CANVAS_JADE)
   assert.equal(background, WARM_ROSE)
 }
 
-test('.btn-premium rose fill uses canvas-navy label at 4.5:1', () => {
-  assertRoseFillNavyLabel(readStylesheet('app.wxss'), '.btn-premium')
+test('.btn-premium rose fill uses jade label at 4.5:1', () => {
+  assertRoseFillJadeLabel(readStylesheet('app.wxss'), '.btn-premium')
 })
 
-// issue #55：首页主操作统一玫瑰填充 + 画布海军字（快速记录、月份选中态、复制小结）
+// issue #55：首页主操作统一玫瑰填充 + 墨玉字（快速记录、月份选中态、复制小结）
 const INDEX_WXSS = 'pages/index/index.wxss'
 
-test('.quick-btn rose fill uses canvas-navy label at 4.5:1', () => {
-  assertRoseFillNavyLabel(readStylesheet(INDEX_WXSS), '.quick-btn')
+test('.quick-btn rose fill uses jade label at 4.5:1', () => {
+  assertRoseFillJadeLabel(readStylesheet(INDEX_WXSS), '.quick-btn')
 })
 
-test('.jump-option.active rose fill uses canvas-navy label at 4.5:1', () => {
-  assertRoseFillNavyLabel(readStylesheet(INDEX_WXSS), '.jump-option.active')
+test('.jump-option.active rose fill uses jade label at 4.5:1', () => {
+  assertRoseFillJadeLabel(readStylesheet(INDEX_WXSS), '.jump-option.active')
 })
 
-test('.copy-recap rose fill uses canvas-navy label at 4.5:1', () => {
-  assertRoseFillNavyLabel(readStylesheet(INDEX_WXSS), '.copy-recap')
+test('.copy-recap rose fill uses jade label at 4.5:1', () => {
+  assertRoseFillJadeLabel(readStylesheet(INDEX_WXSS), '.copy-recap')
 })

@@ -71,7 +71,7 @@ function analyzeFile(css) {
   const keyframes = {}
 
   for (const block of topLevelBlocks(css)) {
-    if (block.header.startsWith('@media')) {
+    if (block.header.startsWith('@media') || block.header.startsWith('@supports')) {
       const isReducedMotion = /prefers-reduced-motion\s*:\s*reduce/.test(block.header)
       for (const inner of topLevelBlocks(block.body)) {
         const rule = {
@@ -268,15 +268,12 @@ test('press tokens use a 90ms touch-in beat and a 180ms release beat', () => {
 // functional：状态指示，只在对应状态期间存在，可以快于 6s，遮挡和隐藏时照常；
 // reduced-motion：减弱动效下的无位移替代。
 const CONTINUOUS_ANIMATIONS = {
-  auroraViolet: 'decorative',
-  auroraRose: 'decorative',
-  auroraLavender: 'decorative',
-  float: 'decorative',
   pulse: 'decorative',
   syncDotPulse: 'functional',
   skeletonPulse: 'functional'
 }
-const RETIRED_ANIMATIONS = ['orbRotate', 'bounceIn', 'auroraPulse', 'orbFloat', 'spin', 'loadingPulse']
+const RETIRED_ANIMATIONS = ['orbRotate', 'bounceIn', 'auroraPulse', 'orbFloat', 'spin', 'loadingPulse',
+  'auroraViolet', 'auroraRose', 'auroraLavender', '@keyframes float']
 const DECORATIVE_CYCLE_SEC = [6, 12]
 
 // 共享极光标记里和每个类同在一个元素上的类。色团元素都带 aurora-bloom 和自己的色名类，
@@ -918,6 +915,23 @@ test('a press moves every channel it changes on the press beat, and never swaps 
   assert.deepEqual(violations, [])
 })
 
+test('loading and disabled primary and danger actions cancel press scaling immediately', () => {
+  const app = analyzeFile(readRepo('app.wxss'))
+  for (const button of ['.btn-premium', '.btn-danger']) {
+    for (const state of ['.loading', '.disabled']) {
+      const inert = declsOf(app, button + state)
+      assert.equal(inert.transition, 'none', button + state)
+      assert.equal(inert.transform, 'none', button + state)
+      for (const trigger of [':active', button + '-hover']) {
+        const pressed = declsOf(app, button + trigger + state)
+        assert.equal(pressed.transform, 'none', button + trigger + state)
+        assert.equal(pressed.transition, 'none', button + trigger + state)
+      }
+    }
+    assert.equal(declsOf(app, button + '.loading').opacity, '1')
+  }
+})
+
 test('every pressed and hover rule applies its changed channels on the 90ms press-in shorthand', () => {
   const violations = []
   let checked = 0
@@ -1096,40 +1110,20 @@ test('obscured or hidden pages pause every decorative continuous animation on th
   }
 })
 
-// @keyframes 的逐帧声明，按源码顺序；at 是 from / to / 百分比
-function keyframeFrames(css, name) {
-  const block = topLevelBlocks(css).find((item) => item.header === `@keyframes ${name}`)
-  assert.ok(block, `expected @keyframes ${name}`)
-  return topLevelBlocks(block.body).map((frame) => ({ at: frame.header, decls: parseDecls(frame.body) }))
-}
-
-// issue #163：每个极光色团只有一层动画，只动位移、0.94–1.08 的轻微缩放和透明度（DESIGN.md「极光」）
-const AURORA_SCALE_BAND = [0.94, 1.08]
-
-test('aurora blooms breathe inside the registered motion budget', () => {
+test('jade canvas and fixed navbar stay still and never intercept taps with decorative layers', () => {
   const css = readRepo('app.wxss')
-  const blooms = analyzeFile(css).rules.filter((rule) =>
-    !rule.inReducedMotion && rule.selectors.some((selector) => /^\.aurora-bloom\b/.test(selector)))
-  const violations = []
-  let checked = 0
-  for (const rule of blooms) {
-    const where = rule.selectors.join(', ')
-    const animations = ruleAnimations(rule)
-    if (animations.length > 1) violations.push(`${where} runs ${animations.length} animation layers`)
-    for (const { name } of animations) {
-      for (const frame of keyframeFrames(css, name)) {
-        checked += 1
-        const extra = Object.keys(frame.decls).filter((prop) => prop !== 'opacity' && prop !== 'transform')
-        if (extra.length) violations.push(`${name} ${frame.at} animates ${extra.join(', ')}`)
-        for (const match of (frame.decls.transform || '').matchAll(/scale\(\s*([\d.]+)\s*\)/g)) {
-          const scale = Number(match[1])
-          if (scale < AURORA_SCALE_BAND[0] || scale > AURORA_SCALE_BAND[1]) {
-            violations.push(`${name} ${frame.at} scales to ${scale}, outside ${AURORA_SCALE_BAND.join('-')}`)
-          }
-        }
-      }
+  const rules = analyzeFile(css).rules
+  assert.doesNotMatch(readRepo(AURORA_SHARED_MARKUP), /aurora-bloom/)
+  for (const selector of ['.page::before', '.aurora', '.aurora-bloom', '.header-gradient::before', '.header-gradient::after']) {
+    const matches = rules.filter(rule => rule.selectors.includes(selector))
+    assert.ok(matches.some(rule => rule.decls['pointer-events'] === 'none'), selector)
+    for (const rule of matches) {
+      assert.deepEqual(ruleAnimations(rule), [], selector)
+      assert.equal(rule.decls.transform, undefined, selector)
+      assert.doesNotMatch(rule.decls.background || '', /radial-gradient/, selector)
     }
   }
-  assert.ok(checked > 0, 'the survey reaches the aurora blooms')
-  assert.deepEqual(violations, [])
+  const canvas = rules.find(rule => rule.selectors.includes('.page::before'))
+  assert.equal(canvas.decls.position, 'fixed')
+  for (const edge of ['top', 'right', 'bottom', 'left']) assert.equal(canvas.decls[edge], '0')
 })

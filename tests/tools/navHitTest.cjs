@@ -140,9 +140,11 @@ async function main() {
       assert.equal(visible, true, `${width}px: coordinate click must reach the legend (hit ${hit})`)
       evidence.push({ viewport: page.viewportSize(), titleCenter, pair, box, surfaceBox, hit, legendVisible: visible, sync: null })
       await screenshotWithRetry(page, { path: path.join(out, `nav-${width}.png`) })
-      // Reintroduce the actual failure without changing repository files.
+      // The jade navbar has no ambient layer. Recreate the entire obstruction in this fixture only.
       await page.evaluate(() => { document.querySelector('#legend').hidden = true })
-      await page.addStyleTag({ content: '.header-gradient::after{pointer-events:auto;z-index:20}' })
+      await page.addStyleTag({ content: '.header-gradient::after{content:"";display:block;position:absolute;inset:0;pointer-events:auto;z-index:20}' })
+      assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).matches('.nav-bar'), point), true,
+        width + 'px: the injected overlay must take the hit before the negative click')
       await page.mouse.click(point.x, point.y)
       assert.equal(await page.locator('#legend').isVisible(), false, `${width}px: negative control must detect the overlay`)
       console.log(`PASS ${width}x932 title center and unclipped legend; coordinate click and negative control`)

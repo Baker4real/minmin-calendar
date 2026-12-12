@@ -17,11 +17,11 @@ const COMPONENTS = {
     routes: ['pages/index/index']
   },
   atmosphere: {
-    label: '极光、玻璃与色彩材质',
+    label: '墨玉画布、吸顶与色彩材质',
     sources: ['app.wxss', 'pages/index/index.wxml', 'pages/index/index.wxss'],
-    terms: ['.premium-card', '.quiet-card', '.aurora-bloom', '--glass', '--aurora-pink', '极光', '玻璃', 'Colors'],
-    selectors: ['premium-card', 'quiet-card', 'aurora-bloom', 'header-gradient'],
-    motion: ['page', 'aurora-bloom', 'aurora', 'header-gradient', 'premium-card'],
+    terms: ['.premium-card', '.quiet-card', '.page::before', '--glass', '--aurora-pink', '墨玉', '玻璃', 'Colors'],
+    selectors: ['premium-card', 'quiet-card', 'page', 'header-gradient'],
+    motion: ['page', 'header-gradient', 'premium-card'],
     routes: ['pages/index/index']
   },
   typography: {
@@ -51,8 +51,8 @@ const COMPONENTS = {
   motion: {
     label: '动效注册表与减弱动效',
     sources: ['app.wxss', 'pages/index/index.wxss', 'pages/bind/bind.wxss', 'pages/settings/settings.wxss', 'pages/period/period.wxss', 'pages/memory/memory.wxss', 'pages/memory/edit/edit.wxss'],
-    terms: ['--duration-', '--ease-', '@keyframes', 'prefers-reduced-motion', 'auroraViolet', 'skeletonPulse', 'heroIn', '动效与性能边界'],
-    selectors: ['aurora-bloom', 'sync-pill', 'sheet-slide', 'hero-title'],
+    terms: ['--duration-', '--ease-', '@keyframes', 'prefers-reduced-motion', 'syncDotPulse', 'skeletonPulse', 'heroIn', '动效与性能边界'],
+    selectors: ['page', 'sync-pill', 'sheet-slide', 'hero-title'],
     motion: null,
     routes: []
   }

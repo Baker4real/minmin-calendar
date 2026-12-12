@@ -29,7 +29,7 @@ function assertEveryInstanceHasBase(baseClass, modifierClasses, excludedClasses 
   assert.ok(matches.length > 0, `expected instances of ${modifierClasses.join(', ')}`)
 }
 
-test('glass surfaces share one structural base while modifiers keep their tint and stroke values', () => {
+test('matte reading rows and calendar share one structural base while retaining their own paint', () => {
   assert.ok(fs.existsSync(path.join(repoRoot, SHARED)), 'the shared glass/button stylesheet must exist')
   assert.match(readRaw('app.wxss'), /@import '\.\/pages\/shared\/glass-buttons\.wxss';/)
   assert.deepEqual(rawDeclarations(SHARED, '.glass-surface'), {
@@ -38,10 +38,10 @@ test('glass surfaces share one structural base while modifiers keep their tint a
   })
 
   const modifiers = [
-    ['app.wxss', '.premium-card', 'linear-gradient(rgba(255,255,255,0.095), rgba(255,255,255,0.035)), var(--glass-fallback)', undefined],
+    ['app.wxss', '.premium-card', 'transparent', undefined],
     ['pages/index/index.wxss', '.calendar-swipe', 'linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback)', '1px solid rgba(255,255,255,0.1)'],
-    ['pages/period/period.wxss', '.cycle-card', 'linear-gradient(135deg, rgba(255,171,159,0.18), rgba(196,160,210,0.12)), var(--glass-fallback)', '1px solid rgba(255,255,255,0.12)'],
-    ['pages/period/period.wxss', '.skeleton-card', 'linear-gradient(var(--glass-bg), var(--glass-bg)), var(--glass-fallback)', '1px solid rgba(255,255,255,0.12)']
+    ['pages/period/period.wxss', '.cycle-card', 'transparent', undefined],
+    ['pages/period/period.wxss', '.skeleton-card', 'transparent', undefined]
   ]
   for (const [file, selector, background, border] of modifiers) {
     const decls = rawDeclarations(file, selector)
@@ -56,7 +56,7 @@ test('glass surfaces share one structural base while modifiers keep their tint a
     assert.equal(
       decls.overflow,
       selfContainedPremiumCard ? 'hidden' : undefined,
-      selfContainedPremiumCard ? '.premium-card clips its own prism hairline' : `${selector} leaves clipping to the shared base`
+      selfContainedPremiumCard ? '.premium-card clips its own contents' : `${selector} leaves clipping to the shared base`
     )
   }
   assertEveryInstanceHasBase('glass-surface', ['premium-card', 'cycle-card', 'skeleton-card'])
@@ -66,13 +66,9 @@ test('glass surfaces share one structural base while modifiers keep their tint a
   assert.equal(monthNav['box-shadow'], 'none')
 })
 
-test('quiet cards keep the glass base while removing decorative emphasis from record containers', () => {
-  assert.deepEqual(rawDeclarations(SHARED, '.quiet-card'), {
-    background: 'linear-gradient(var(--glass-bg), var(--glass-bg)), var(--glass-fallback)',
-    border: '1px solid rgba(255,255,255,0.08)',
-    'box-shadow': '0 8rpx 32rpx rgba(0,0,0,0.14)'
-  })
-  assert.deepEqual(rawDeclarations(SHARED, '.quiet-card::after'), { content: 'none' })
+test('quiet record groups share clipping but never draw a second surface or prism', () => {
+  assert.deepEqual(rawDeclarations(SHARED, '.quiet-card'), { background: 'transparent' })
+  assert.doesNotMatch(readRaw(SHARED), /\.quiet-card::after/)
   assert.match(readRaw('pages/period/period.wxml'), /class="premium-card glass-surface month-card quiet-card" wx:for="\{\{yearGroup\.months\}\}"/)
   assertEveryInstanceHasBase('glass-surface', ['quiet-card'])
 })
@@ -147,7 +143,7 @@ test('warning buttons share one overlay structure while button and menu modifier
     ['pages/settings/settings.wxss', '.menu-item.danger']
   ]) {
     const decls = rawDeclarations(file, selector)
-    assert.equal(decls.background, 'var(--glass-fallback)', `${selector} keeps its navy fallback`)
+    assert.equal(decls.background, 'var(--glass-fallback)', `${selector} keeps its jade fallback`)
     assert.equal(decls.border, '1px solid rgba(249,115,115,0.28)', `${selector} keeps its red stroke`)
     assert.equal(decls.position, undefined, `${selector} leaves position to the shared base`)
     assert.equal(decls['z-index'], undefined, `${selector} leaves stacking to the shared base`)
