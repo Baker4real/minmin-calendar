@@ -176,14 +176,12 @@ Page(withPageVisibility({
       predictionThresholdText: cycle.buildPredictionThresholdText(state.collections.periods.records),
       memoryCount: state.collections.memories.records.length,
       memoryYearCount: state.collections.memories.records.filter(record => record.date.slice(0, 4) === today.slice(0, 4)).length,
-      memoryGroups: this.memoryProjection(state)
+      memoryGroups: this.memoryProjection(state, today)
     }
   },
 
-  memoryProjection(state) {
-    const today = util.formatDate(new Date())
-    const memories = [...state.collections.memories.records]
-      .sort((a, b) => b.date.localeCompare(a.date))
+  memoryProjection(state, today) {
+    const memories = state.collections.memories.records
       .map(memory => withAuthorLabel(memory, state.roomPaired))
     // 欢乐时光月份分组：展开状态由页面内存选择推导；外层 0fr / 1fr 网格常驻，
     // 默认展开或首次点开的月份挂载记录行，访问过的月份由页面稀疏映射保留（#286）。
@@ -250,15 +248,20 @@ Page(withPageVisibility({
   },
 
   editMemory(e) {
+    if (this.data.segment !== 'memory' || this.data.pageHidden) return
     // 页面不持有记录副本：按行里的 id 从共享记录取被点的那条（#224）。
     const record = findRecordById('memories', e.currentTarget.dataset.id)
     if (!record) return
+    const key = memoryMonthGroups.monthKey(record.date)
+    if (!this.data.memoryGroups.some(group => group.key === key && group.expanded)) return
     wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl(withAuthorLabel(record, roomRecordsSync.getState().roomPaired)) })
   },
 
   // 点月份卡头：切换该月展开/收起，不跳转；网格过渡由模板类与共享时长驱动。
   // 手动选择记进页面内存，重载/切分段后仍保留；不写本地存储
   toggleMonth(e) {
+    if (this.data.segment !== 'memory' || this.data.pageHidden) return
+    roomRecordsSync.readCurrentRoom()
     const key = e.currentTarget.dataset.key
     const index = this.data.memoryGroups.findIndex(group => group.key === key)
     if (index < 0) return
@@ -267,7 +270,7 @@ Page(withPageVisibility({
       ...this.memoryMonthChoices,
       [key]: target.expanded ? memoryMonthGroups.COLLAPSED : memoryMonthGroups.EXPANDED
     }
-    const nextGroups = this.memoryProjection(roomRecordsSync.readCurrentRoom())
+    const nextGroups = memoryMonthGroups.applyMemoryMonthExpansion(this.data.memoryGroups, this.memoryMonthChoices)
     const memoryContentMounts = { ...this.data.memoryContentMounts, [key]: true }
     for (const group of this.data.memoryGroups) {
       if (group.expanded) memoryContentMounts[group.key] = true

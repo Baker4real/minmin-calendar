@@ -558,6 +558,41 @@ for (const spec of segments) {
   })
 }
 
+test('unsynced memory retry keeps local rows readable above the fold without claiming a complete count', async (t) => {
+  const app = setup(t, { segment: 'memory' })
+  list(app, 'memories').reject(new Error('offline'))
+  const page = app.launch(route)
+  await app.flush()
+  await app.dispatch(page, 'addMemory')
+  const saved = { _id: 'local', date: '2026-10-20', note: '海边晚餐' }
+  await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: saved.note } })
+  app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reply({ code: 0, record: saved })
+  await app.dispatch(app.currentPage, 'save')
+  await app.flush()
+  const nodes = allElements(tabTemplate)
+  const listNode = nodes.find(node => node.classes.includes('memory-month-list'))
+  const retries = nodes.filter(node => node.attrs.bindtap === 'loadMemoryData')
+  assert.equal(retries.length, 2)
+  for (const retry of retries) assert.ok(nodes.indexOf(retry) < nodes.indexOf(listNode))
+  assert.ok(draws(page.data, node => node === retries[0]))
+  const pending = list(app, 'memories').defer()
+  const retry = app.dispatch(page, 'loadMemoryData')
+  await app.settle()
+  const view = app.rendered(page)
+  assert.equal(view.memoryLoading, true)
+  assert.equal(view.memoryHasLoaded, false)
+  assert.ok(draws(view, node => node === listNode))
+  assert.ok(draws(view, node => node.attrs['aria-label'] === '正在同步欢乐时光'))
+  assert.equal(draws(view, node => node.attrs['aria-label'] === '正在加载欢乐时光'), false)
+  assert.deepEqual(memoryRowIds(view), ['local'])
+  pending.resolve({ code: 0, data: [saved, { _id: 'older', date: '2026-09-20' }] })
+  await retry
+  await app.flush()
+  assert.equal(page.data.memoryHasLoaded, true)
+  assert.deepEqual(expansion(page), [['2026-10', true], ['2026-09', false]])
+  assert.equal(page.data.memoryCount, 2)
+})
+
 test('segment intent is consumed once, a show reads both lists once, switching segments sends no request, and failure states stay independent', async (t) => {
   const app = setup(t, { segment: 'memory' })
   list(app, 'periods').reject(new Error('network down'))
@@ -601,6 +636,41 @@ test('legacy memory route redirects to the real record tab and opens its memory 
   assert.equal(app.storage.recordTabSegment, undefined)
   assert.deepEqual(listCalls(app).map(call => call.data.collection), bothLists(1))
   assert.ok(app.navigation.some(item => item.method === 'switchTab' && item.url === route))
+})
+
+test('legacy memory navigation mounts its title only on failure and retries into the same-day editor', async (t) => {
+  const app = setup(t)
+  const memories = [
+    { _id: 'morning', date: '2026-06-12', note: '看海' },
+    { _id: 'evening', date: '2026-06-12', note: '晚餐' }
+  ]
+  list(app, 'memories').reply({ code: 0, data: memories })
+  const legacyTemplate = wxmlElementTree(readSource(path.join(__dirname, '../pages/memory/memory.wxml'), 'utf8'))
+  const title = allElements(legacyTemplate).find(node => node.classes.includes('nav-bar'))
+  const mounted = (node, data) => holds(node, data) && (!node.parent || mounted(node.parent, data))
+  let beforeRedirect
+  app.failNavigation('switchTab', () => {
+    beforeRedirect = app.rendered(app.currentPage)
+    return true
+  })
+  const legacy = app.launch('/pages/memory/memory')
+  await app.flush()
+  assert.equal(mounted(title, beforeRedirect), false)
+  assert.equal(mounted(title, legacy.data), true)
+  assert.equal(app.storage.recordTabSegment, undefined, 'a rejected redirect must not hijack a later visit')
+  assert.deepEqual(listCalls(app), [])
+  const retry = allElements(legacyTemplate).find(node => node.attrs['aria-label'] === '打开记录失败，点按重试')
+  assert.ok(mounted(retry, legacy.data))
+  app.failNavigation('switchTab', false)
+  await app.dispatch(legacy, retry.attrs.bindtap)
+  await app.flush()
+  assert.equal(mounted(title, legacy.data), false)
+  const tab = app.currentPage
+  assert.equal(tab.data.segment, 'memory')
+  assert.deepEqual(listCalls(app).map(call => call.data.collection), bothLists(1))
+  assert.equal(app.storage.recordTabSegment, undefined)
+  await app.dispatch(tab, 'editMemory', dataset({ id: 'evening' }))
+  assert.deepEqual([app.currentPage.data.id, app.currentPage.data.note], ['evening', '晚餐'])
 })
 
 test('record tab restores the tab bar and resumes decorations before a delayed list settles', async (t) => {
@@ -748,6 +818,59 @@ test('without a new status the tab keeps the Room\'s last pairing, while another
   await app.flush()
   assert.deepEqual(groupAuthors(page.data.memoryGroups), ['我记的'])
   assert.equal(roomLookups(app), 0)
+})
+
+test('June 12 keeps both Friday memories, authors and editor identities in the six-entry journal', async (t) => {
+  const app = setup(t, { now: '2026-06-22T12:00:00+08:00' })
+  list(app, 'memories').reply({ code: 0, roomStatus: 'paired', data: [
+    { _id: 'may16', date: '2026-05-16' },
+    { _id: 'may28', date: '2026-05-28' },
+    { _id: 'jun03', date: '2026-06-03' },
+    { _id: 'morning', date: '2026-06-12', note: '看海', createdByMe: true },
+    { _id: 'evening', date: '2026-06-12', note: '晚餐', createdByMe: false },
+    { _id: 'jun20', date: '2026-06-20', note: '散步' }
+  ] })
+  const page = app.launch(route)
+  await app.flush()
+  await app.dispatch(page, 'selectSegment', dataset({ segment: 'memory' }))
+  assert.deepEqual([page.data.memoryCount, page.data.memoryYearCount], [6, 6])
+  const [june, may] = page.data.memoryGroups
+  assert.deepEqual([june.count, may.count], [4, 2])
+  assert.deepEqual(june.records.map(row => [row._id, row.weekday, row.authorLabel]), [
+    ['jun20', '周六', undefined], ['morning', '周五', '我记的'], ['evening', '周五', 'TA 记的'], ['jun03', '周三', undefined]
+  ])
+  const row = allElements(tabTemplate).find(node => node.attrs.bindtap === 'editMemory')
+  for (const [item, id, note] of [[june.records[1], 'morning', '看海'], [june.records[2], 'evening', '晚餐']]) {
+    await app.dispatch(page, 'editMemory', dataset({ id: renderWxmlAttribute(row.attrs['data-id'], { item }) }))
+    const editor = app.currentPage
+    assert.deepEqual([editor.data.id, editor.data.date, editor.data.note], [id, '2026-06-12', note])
+    await app.dispatch(editor, 'goBack')
+    await app.flush()
+    assert.equal(app.currentPage, page)
+  }
+})
+
+test('500-character memory text keeps line breaks while blank rows show a fallback without changing the editor', async (t) => {
+  const app = setup(t, { segment: 'memory' })
+  const note = '第一行\n' + 'x'.repeat(496)
+  list(app, 'memories').reply({ code: 0, data: [
+    { _id: 'long', date: '2025-12-31', note },
+    { _id: 'blank', date: '2025-12-30', note: '  \n ' },
+    { _id: 'empty', date: '2025-12-29' }
+  ] })
+  const page = app.launch(route)
+  await app.flush()
+  const [group] = page.data.memoryGroups
+  const [long, blank, empty] = group.records
+  assert.deepEqual([long.dayLabel, long.weekday, long.note], ['2025年12月31⁠日', '周三', note])
+  for (const item of [long, blank, empty]) {
+    const data = { ...page.data, group, item }
+    assert.equal(draws(data, node => node.classes.includes('memory-note')), item === long)
+    assert.equal(draws(data, node => node.classes.includes('memory-no-note')), item !== long)
+  }
+  assert.match(tabWxml, /class="memory-no-note">未写正文</)
+  await app.dispatch(page, 'editMemory', dataset({ id: 'empty' }))
+  assert.equal(app.currentPage.data.note, '')
 })
 
 test('memory month cards sort across years, preserve same-day records and match the calendar recap count', async (t) => {
@@ -1163,6 +1286,21 @@ const monthRecords = [
 ]
 const expansion = page => page.data.memoryGroups.map(group => [group.key, group.expanded])
 
+test('a late memory month tap after a Room change clears old rows and cannot fold the new journal', async (t) => {
+  const app = setup(t, { segment: 'memory' })
+  list(app, 'memories').reply({ code: 0, data: [{ _id: 'old', date: '2026-06-12', note: '海边' }] })
+  const page = app.launch(route)
+  await app.flush()
+  assert.deepEqual(memoryRowIds(page), ['old'])
+  app.wx.setStorageSync('roomCode', 'ROOM02')
+  await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-06' }))
+  assert.deepEqual(page.data.memoryGroups, [])
+  list(app, 'memories').reply({ code: 0, data: [{ _id: 'new', date: '2026-06-20', note: '小路' }] })
+  await page.onPullDownRefresh()
+  assert.deepEqual(expansion(page), [['2026-06', true]])
+  assert.deepEqual(memoryRowIds(page), ['new'])
+})
+
 test('memory months open only the newest by default, then preserve manual choices and collapse newly arriving months', async (t) => {
   const app = setup(t, { segment: 'memory' })
   list(app, 'memories').reply({ code: 0, data: monthRecords })
@@ -1362,6 +1500,25 @@ test('record tab chooses the latest ongoing record, then creates today even when
   assert.equal(app.wx.toasts.length, 0)
 })
 
+test('hidden memory rows ignore late taps after folding or switching segments and reopen by id', async (t) => {
+  const app = setup(t, { segment: 'memory' })
+  list(app, 'memories').reply({ code: 0, data: monthRecords })
+  const page = app.launch(route)
+  await app.flush()
+  const tap = () => app.dispatch(page, 'editMemory', dataset({ id: 'sep' }))
+  const toggle = () => app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
+  await toggle()
+  await tap()
+  assert.equal(app.currentPage.route, 'pages/period/period')
+  await toggle()
+  await app.dispatch(page, 'selectSegment', dataset({ segment: 'period' }))
+  await tap()
+  assert.equal(app.currentPage.route, 'pages/period/period')
+  await app.dispatch(page, 'selectSegment', dataset({ segment: 'memory' }))
+  await tap()
+  assert.equal(app.currentPage.data.id, 'sep')
+})
+
 test('memory rows open the chosen same-day or older record by id, while missing ids do nothing', async (t) => {
   const app = setup(t, { segment: 'memory' })
   list(app, 'memories').reply({ code: 0, data: [
@@ -1375,6 +1532,7 @@ test('memory rows open the chosen same-day or older record by id, while missing 
     ['m2', '/pages/memory/edit/edit?id=m2&date=2026-10-08&note=hotpot'],
     ['m3', '/pages/memory/edit/edit?id=m3&date=2025-12-31&note=newyear%20eve']
   ]) {
+    if (id === 'm3') await app.dispatch(page, 'toggleMonth', dataset({ key: '2025-12' }))
     await app.dispatch(page, 'editMemory', dataset({ id }))
     assert.equal(app.navigation.at(-1).url, url)
     await app.dispatch(app.currentPage, 'goBack')
@@ -1435,6 +1593,38 @@ for (const spec of segments) {
   }
 }
 
+for (const attempt of ['cancel', 'failure']) {
+  test('memory month and short folded excerpt survive an edit ' + attempt, async (t) => {
+    const app = setup(t, { segment: 'memory' })
+    const note = '沿海小路'.repeat(125)
+    const records = [{ _id: 'oct', date: '2026-10-01', note }, monthRecords[0]]
+    list(app, 'memories').reply({ code: 0, data: records })
+    const page = app.launch(route)
+    await app.flush()
+    await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
+    const before = structuredClone(page.data.memoryGroups)
+    assert.deepEqual(expansion(page), [['2026-10', false], ['2026-09', true]])
+    await app.dispatch(page, 'editMemory', dataset({ id: 'sep' }))
+    await changeEditorDate(app, app.currentPage, 'onDateChange', '2026-10-02')
+    if (attempt === 'failure') {
+      app.cloud.when({ name: 'dataOp', data: { action: 'update', collection: 'memories', id: 'sep' } }).reply({ code: 400, msg: '保存失败' })
+      app.respondNext('showModal', { confirm: true })
+      await app.dispatch(app.currentPage, 'save')
+      assert.equal(app.currentPage.route, 'pages/memory/edit/edit')
+    }
+    await app.dispatch(app.currentPage, 'goBack')
+    await app.flush()
+    assert.equal(app.currentPage, page)
+    assert.equal(page.data.segment, 'memory')
+    assert.deepEqual(page.data.memoryGroups, before)
+    assert.equal(app.cloud.calls.filter(call => call.data.action === 'update').length, attempt === 'failure' ? 1 : 0)
+    const folded = page.data.memoryGroups[0]
+    assert.equal(folded.records[0].note, note)
+    assert.equal(folded.excerpt, '沿海小路沿海小路沿海小路沿海小路沿海小路…')
+    assert.equal(folded.ariaLabel, '2026年10月，1 条欢乐时光，' + folded.excerpt + '，已收起')
+  })
+}
+
 test('memory add and move expand the saved older month after returning from the real editor', async (t) => {
   const app = setup(t, { segment: 'memory' })
   let records = monthRecords.slice(0, 5)
@@ -1454,6 +1644,7 @@ test('memory add and move expand the saved older month after returning from the 
   assert.equal(app.currentPage, page)
   assert.equal(page.data.memoryGroups.at(-1).expanded, true)
   assert.equal(page.data.memoryGroups.at(-1).records[0].note, '补记的六月')
+  await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
   await app.dispatch(page, 'editMemory', dataset({ id: 'sep' }))
   await changeEditorDate(app, app.currentPage, 'onDateChange', '2026-05-09')
   const moved = { _id: 'sep', date: '2026-05-09', note: '九月晚餐' }
@@ -1478,7 +1669,10 @@ test('deleting rows through the editor removes an emptied month and retains othe
   await app.flush()
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-10' }))
   for (const id of ['sep2', 'sep1']) {
-    await app.dispatch(page, 'editMemory', dataset({ id }))
+    // 从其他入口编辑收起月的记录，不模拟点按不可见的列表行。
+    const record = records.find(item => item._id === id)
+    app.wx.navigateTo({ url: '/pages/memory/edit/edit?id=' + id + '&date=' + record.date })
+    assert.equal(app.currentPage.data.id, id)
     app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories', id } }).reply({ code: 0 })
     records = records.filter(record => record._id !== id)
     list(app, 'memories').reply({ code: 0, data: records })
@@ -1533,9 +1727,9 @@ function memoriesForYears(years, count, longNote) {
 // #224: same deterministic records and cumulative UTF-8 JSON byte rule as the ticket's before/after measurement.
 // #317: only display fields and two day numbers per period; all three totals decrease even with rulers.
 const byteScenarios = [
-  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 17532, ticketBaselineKiB: 46 },
-  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 54435, ticketBaselineKiB: 141 },
-  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 196724, ticketBaselineKiB: 386 }
+  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 17482, ticketBaselineKiB: 46 },
+  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 54285, ticketBaselineKiB: 141 },
+  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 179597, ticketBaselineKiB: 386 }
 ]
 
 for (const scenario of byteScenarios) {
