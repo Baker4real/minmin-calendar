@@ -336,6 +336,7 @@ module.exports = {
       class="month-summary"
       hover-start-time="20" hover-stay-time="70" hover-class="month-summary-hover"
       bindtap="openMonthlyRecap"
+      data-revision="{{recapEntryRevision}}"
       aria-role="button"
       aria-label="查看本月小结，{{monthSummaryLine}}"
     >

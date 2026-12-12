@@ -73,6 +73,8 @@ function buildMonthlyRecap({
   month,
   periods = [],
   memories = [],
+  periodsSynced = true,
+  memoriesSynced = true,
   prediction = null,
   today = util.formatDate(new Date())
 }) {
@@ -80,7 +82,9 @@ function buildMonthlyRecap({
   const monthEnd = `${year}-${pad2(month + 1)}-${pad2(new Date(year, month + 1, 0).getDate())}`
   const monthPeriods = periods.filter(period => overlapsMonth(period, monthStart, monthEnd, today))
   const monthMemories = memories.filter(memory => isDateString(memory.date) && memory.date >= monthStart && memory.date <= monthEnd)
-  const periodDays = periodCoverage.getMonthCoverage(periods, year, month, today).count
+  // 未同步时仍列出本地明细，只有完整集合才能给出月总数（包括零）。
+  const periodDays = periodsSynced ? periodCoverage.getMonthCoverage(periods, year, month, today).count : null
+  const memoryCount = memoriesSynced ? monthMemories.length : null
   const highlights = []
   const highlightItems = []
   const addHighlight = (kind, text, dateBadge) => {
@@ -110,11 +114,17 @@ function buildMonthlyRecap({
   })
 
   const shareTitle = `${year}年${month + 1}月小结`
-  const periodSummary = formatPeriodSummary(monthPeriods, periodDays, monthStart, monthEnd, today)
-  const memorySummary = monthMemories.length ? `留下 ${util.formatQuantity(monthMemories.length, '条')}欢乐时光` : '本月还没有欢乐时光'
-  const predictionSummary = formatPredictionSummary(prediction)
+  const periodSummary = periodsSynced
+    ? formatPeriodSummary(monthPeriods, periodDays, monthStart, monthEnd, today)
+    : '本月经期未同步'
+  const memorySummary = !memoriesSynced ? '本月欢乐时光未同步'
+    : memoryCount === 0 ? '本月还没有欢乐时光'
+      : `留下 ${util.formatQuantity(memoryCount, '条')}欢乐时光`
+  const predictionSummary = periodsSynced ? formatPredictionSummary(prediction) : '经期未同步，暂不预测'
   const shareLines = [shareTitle, periodSummary, memorySummary, predictionSummary, ...highlights]
-  const summaryLine = `本月 经期 ${util.formatQuantity(periodDays, '天')} · 欢乐时光 ${util.formatQuantity(monthMemories.length, '条')}`
+  const periodLabel = periodsSynced ? `经期 ${util.formatQuantity(periodDays, '天')}` : '经期未同步'
+  const memoryLabel = memoriesSynced ? `欢乐时光 ${util.formatQuantity(memoryCount, '条')}` : '欢乐时光未同步'
+  const summaryLine = `本月 ${periodLabel} · ${memoryLabel}`
 
   return {
     title: '本月小结',
@@ -125,7 +135,7 @@ function buildMonthlyRecap({
     predictionSummary,
     summaryLine,
     periodDays,
-    memoryCount: monthMemories.length,
+    memoryCount,
     highlights,
     highlightItems,
     shareText: shareLines.filter(Boolean).join('\n')
