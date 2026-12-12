@@ -71,8 +71,8 @@ Page(withPageVisibility({
     datePickerSheet(this).pickEnd(e)
   },
 
-  onDatePickerConfirm() {
-    datePickerSheet(this).confirm()
+  onDatePickerConfirm(event) {
+    datePickerSheet(this).confirm(event)
   },
 
   onDateChange(e) {
@@ -100,6 +100,7 @@ Page(withPageVisibility({
   },
 
   save() {
+    if (this.data.datePickerMounted) return
     return this._editSession.save()
   },
 

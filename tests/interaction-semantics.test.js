@@ -121,6 +121,23 @@ test('every tap target exposes an explicit role and a readable name', () => {
   assert.deepEqual(failures, [])
 })
 
+test('date rows keep the label, displayed value and change affordance inside a single named button', () => {
+  for (const [file, count] of [['pages/period/edit/edit.wxml', 2], ['pages/memory/edit/edit.wxml', 1]]) {
+    const pickers = elementsOf(file).filter(node => node.classes.includes('form-picker'))
+    assert.equal(pickers.length, count)
+    for (const picker of pickers) {
+      assert.equal(picker.attrs['aria-role'], 'button')
+      assert.ok(picker.attrs['aria-label'])
+      assert.ok(isTapTarget(picker))
+      const children = []
+      walk(picker.children, node => children.push(node))
+      assert.ok(!children.some(isTapTarget), 'no duplicated tap targets')
+      const pieces = file.includes('/period/') ? ['form-label', 'date-field-value', 'form-picker-arrow'] : ['memory-date-value', 'memory-date-action']
+      for (const piece of pieces) assert.ok(children.some(node => node.classes.includes(piece)), file + ': ' + piece)
+    }
+  }
+})
+
 test('pickers and text inputs expose accessible names', () => {
   const failures = []
   for (const file of PAGE_WXML) {
