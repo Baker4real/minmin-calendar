@@ -106,15 +106,12 @@ function easeOut(progress) {
   return 1 - (1 - low) ** 3
 }
 
-function createDateDial(canvas, sizePx, pixelRatio, onFailure) {
+function createDateDial(canvas, pixelRatio, onFailure) {
   if (typeof canvas.requestAnimationFrame !== 'function' || typeof canvas.cancelAnimationFrame !== 'function') {
     throw new Error('Canvas frame scheduling is unavailable')
   }
   const ctx = canvas.getContext('2d')
-  const side = Math.round(sizePx * pixelRatio)
-  canvas.width = side
-  canvas.height = side
-  ctx.scale(side / EM, side / EM)
+  let side
   let current, visible, frame
   let generation = 0
   function stop() {
@@ -123,9 +120,16 @@ function createDateDial(canvas, sizePx, pixelRatio, onFailure) {
     frame = null
   }
   return {
-    size: sizePx,
     stop,
-    show(digits) {
+    show(digits, sizePx) {
+      // 五、六行月切换时画布会缩放，沿用上一帧的字形坐标，不重启或跳过形变。
+      const pixels = Math.round(sizePx * pixelRatio)
+      if (pixels !== side) {
+        side = pixels
+        canvas.width = canvas.height = side
+        ctx.scale(side / EM, side / EM)
+        if (visible) draw(ctx, visible)
+      }
       if (digits === current) return
       stop()
       current = digits

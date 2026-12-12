@@ -56,6 +56,8 @@ const CALENDAR_LEGEND_ITEMS = [
 ]
 
 const UNSYNCED_PERIODS_TEXT = '经期未同步，暂不预测'
+const JUMP_YEAR_MIN = 2001
+const JUMP_YEAR_MAX = 2035
 
 // periodsSynced / memoriesSynced：该集合在这个房间里是否成功同步过一次。投影在这里统一解释未同步：
 // 本地标记、记录详情与小结保留；经期不报第几天、不预测；任一集合未同步都保留小结入口。
@@ -132,10 +134,13 @@ function buildHomeCalendarState({
 
   const day = Math.min(targetDay || util.parseDate(today).getDate(), util.getDaysInMonth(year, month))
   const selectedDate = util.formatDate(new Date(year, month, day))
-  const dayDetailsByDate = buildDayDetailsByDate(days, { periods, memories, today, roomPaired, periodsSynced, memoriesSynced })
+  const periodRanges = periods.map(period => periodCoverage.projectPeriodRange(period, today))
+  const dayDetailsByDate = buildDayDetailsByDate(days, { periods, periodRanges, memories, today, roomPaired, periodsSynced, memoriesSynced })
+  const reviewDates = periodsSynced && memoriesSynced ? buildReviewDates(periodRanges, memories, today) : []
   return {
     hasRecords: periods.length > 0 || memories.length > 0 || !periodsSynced || !memoriesSynced,
-    ...buildDaySelection(selectedDate, dayDetailsByDate, today),
+    ...buildDaySelection(selectedDate, dayDetailsByDate, today, reviewDates),
+    reviewDates,
     periodQuickLabel: quickEntry.label,
     periodQuickAriaLabel: quickEntry.ariaLabel,
     periodQuickAction: quickEntry.action,
@@ -152,7 +157,56 @@ function buildHomeCalendarState({
   }
 }
 
-function buildDaySelection(date, dayDetailsByDate, today) {
+// 三月作为年首，闰日落在年尾；按公历日序相减，不依赖两地午夜之间的时长。
+function civilDay(date) {
+  const [year, month, day] = date.split('-').map(Number)
+  const y = month < 3 ? year - 1 : year
+  const m = month < 3 ? month + 9 : month - 3
+  return 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) + Math.floor((153 * m + 2) / 5) + day
+}
+
+function buildReviewDates(periodRanges, memories, today) {
+  const dates = new Map()
+  function add(date, kind) {
+    const year = Number(date.slice(0, 4))
+    if (date > today || year < JUMP_YEAR_MIN || year > JUMP_YEAR_MAX) return
+    if (!dates.has(date)) dates.set(date, { date, period: false, memory: false })
+    dates.get(date)[kind] = true
+  }
+  for (const range of periodRanges) {
+    if (range) add(range.startDate, 'period')
+  }
+  for (const memory of memories) {
+    if (memory && util.isValidDateString(memory.date)) add(memory.date, 'memory')
+  }
+  return [...dates.keys()].sort().map(date => dates.get(date))
+}
+
+function adjacentRecords(selected, dates) {
+  function target(entry, direction) {
+    if (!entry) return null
+    const { date } = entry
+    const dateLabel = date.slice(0, 7) === selected.slice(0, 7)
+      ? util.formatDisplayDay(Number(date.slice(-2)))
+      : util.formatDisplayDate(date, { today: selected })
+    const yearEnd = dateLabel.indexOf('年') + 1
+    const gap = Math.abs(civilDay(selected) - civilDay(date))
+    const distance = util.formatQuantity(gap, '天')
+    const kinds = [entry.period && '经期', entry.memory && '欢乐时光'].filter(Boolean).join('、')
+    return {
+      ...entry, dateLabel, gap, distance,
+      yearLabel: dateLabel.slice(0, yearEnd), dayLabel: dateLabel.slice(yearEnd),
+      ariaLabel: [direction, dateLabel, kinds, '相隔' + distance].join('，')
+    }
+  }
+  const index = dates.findIndex(entry => entry.date >= selected)
+  return {
+    previous: target(dates[(index < 0 ? dates.length : index) - 1], '上一条'),
+    next: index < 0 ? null : target(dates[dates[index].date === selected ? index + 1 : index], '下一条')
+  }
+}
+
+function buildDaySelection(date, dayDetailsByDate, today, reviewDates) {
   const detail = dayDetailsByDate[date]
   const selected = util.parseDate(date)
   const year = selected.getFullYear()
@@ -161,6 +215,7 @@ function buildDaySelection(date, dayDetailsByDate, today) {
   const weekday = util.getChineseDateMeta(date).weekday
   return {
     selectedDate: date,
+    adjacentRecords: adjacentRecords(date, reviewDates),
     selectedDateLabel: detail.title,
     dateDial: {
       digits: date.slice(-2), day, weekday,
@@ -303,9 +358,8 @@ function dayRecordCount(label, count, synced) {
   return count ? label + ' ' + util.formatQuantity(count, '条') : ''
 }
 
-function buildDayDetailsByDate(days, { periods, memories, today, roomPaired, periodsSynced, memoriesSynced }) {
+function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, roomPaired, periodsSynced, memoriesSynced }) {
   const details = {}
-  const periodRanges = periods.map(period => periodCoverage.projectPeriodRange(period, today))
   const periodKeys = buildStableDetailKeys(periods, 'period',
     (period, index) => buildPeriodDetailFingerprint(period, today, periodRanges[index]))
   const memoryKeys = buildStableDetailKeys(memories, 'memory', buildMemoryDetailFingerprint)
@@ -581,6 +635,8 @@ function lunarCellLabel(lunarText) {
 }
 
 module.exports = {
+  JUMP_YEAR_MIN,
+  JUMP_YEAR_MAX,
   buildHomeCalendarState,
   buildDaySelection,
   buildPeriodQuickEntry

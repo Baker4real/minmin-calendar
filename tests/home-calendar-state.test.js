@@ -19,6 +19,65 @@ test('Jade calendar example keeps the full prediction window and counts notes se
   assert.equal(june.monthlyRecap.memoryCount, 4)
 })
 
+test('Jade review finds strict neighbours across May and June and counts civil days on both sides', () => {
+  const example = require('./fixtures/jade-calendar.cjs')()
+  const neighbours = (month, targetDay) => buildHomeCalendarState({ ...example, year: 2026, month, targetDay }).adjacentRecords
+  const first = neighbours(5, 1)
+  assert.equal(first.previous.date, '2026-05-28')
+  assert.equal(first.previous.dateLabel, '5月28⁠日')
+  assert.equal(first.previous.gap, 4)
+  assert.equal(neighbours(4, 28).next.date, '2026-06-01')
+  const { previous, next } = neighbours(5, 12)
+  assert.equal(previous.date, '2026-06-03')
+  assert.equal(previous.dateLabel, '3⁠日')
+  assert.equal(previous.gap, 9)
+  assert.equal(next.date, '2026-06-20')
+  assert.equal(next.gap, 8)
+  assert.equal(neighbours(5, 20).next, null)
+  assert.equal(neighbours(4, 4).previous, null)
+})
+
+test('Jade review merges both starts once and skips coverage, invalid, future and out-of-calendar dates', () => {
+  const records = {
+    year: 2024, month: 2, targetDay: 1, today: '2024-03-02',
+    periods: [
+      { startDate: '2023-12-31', endDate: '2024-03-01' },
+      { startDate: '2024-02-29', endDate: '2024-02-28' },
+      { startDate: '2024-03-03', status: 'unknown-end' },
+      { startDate: '2024-02-30', status: 'ongoing' }
+    ],
+    memories: ['2024-02-30', '2023-12-31', '2024-03-04', '2023-12-31', '2000-12-31', '2036-01-01']
+      .map(date => ({ date, note: '私密正文', createdByMe: true }))
+  }
+  const review = overrides => buildHomeCalendarState({ ...records, ...overrides }).adjacentRecords
+  const { previous, next } = review()
+  assert.equal(previous.dateLabel, '2023年12月31⁠日')
+  assert.equal(previous.gap, 61)
+  assert.equal(previous.period, true)
+  assert.equal(previous.memory, true)
+  assert.doesNotMatch(JSON.stringify(previous), /私密正文|createdByMe/)
+  assert.equal(next, null)
+  const origin = review({ year: 2023, month: 11, targetDay: 31 })
+  assert.equal(origin.previous, null)
+  assert.equal(origin.next, null)
+  assert.equal(review({ today: '2036-01-02', year: 2035, month: 11 }).next, null)
+  const example = require('./fixtures/jade-calendar.cjs')()
+  const june = review({ ...example, year: 2026, month: 5, targetDay: 12 })
+  assert.equal(june.previous.period, false, 'June 3 is covered, not a period start')
+  assert.equal(june.previous.memory, true)
+  assert.equal(review({ ...example, year: 2026, month: 5, targetDay: 3 }).next.date, '2026-06-12')
+})
+
+test('Jade review pauses both sides until each collection has synced in this room', () => {
+  const example = require('./fixtures/jade-calendar.cjs')()
+  for (const [periodsSynced, memoriesSynced] of [[true, false], [false, true], [false, false]]) {
+    const data = buildHomeCalendarState({ ...example, year: 2026, month: 5, targetDay: 12, periodsSynced, memoriesSynced })
+    assert.equal(data.adjacentRecords.previous, null)
+    assert.equal(data.adjacentRecords.next, null)
+    assert.match(data.selectedDaySummary, /未同步/)
+  }
+})
+
 test('Jade projects the target day within 28 to 31 day months without moving today', () => {
   for (const [year, month, targetDay, expected] of [
     [2026, 1, 31, '2026-02-28'], [2024, 1, 31, '2024-02-29'],
