@@ -2,7 +2,6 @@ const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
-const zlib = require('node:zlib')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 const { addIndexedBlueNoise, highPass } = require('./indexedBlueNoise.cjs')
 const { declarations } = require('../designTokens')
@@ -19,60 +18,61 @@ const ICON_FILES = ['calendar', 'calendar_active', 'list', 'list_active', 'setti
   .map(name => `images/${name}.png`)
 
 const theme = declarations('app.wxss', 'page')
-const rose = theme['--aurora-pink']
-const lavender = theme['--aurora-purple']
+const coral = theme['--aurora-pink']
+const mint = theme['--color-memory']
+const pearl = theme['--text-primary']
 const { Jimp } = workspaceRequire(root)('jimp-modern')
 
 const HEART = 'M 0 82 C -11 69 -82 19 -82 -34 C -82 -76 -28 -92 0 -50 C 28 -92 82 -76 82 -34 C 82 19 11 69 0 82 Z'
 
-function heart(id, color, transform) {
+function heart(id, color, side, applicationIcon) {
+  // A broad strand survives the app launcher. The card has room for finer, separate threads.
+  const strand = applicationIcon ? 11 : 7
   return `
-    <defs>
-      <linearGradient id="${id}-fill" x1="0" y1="-88" x2="20" y2="84" gradientUnits="userSpaceOnUse">
-        <stop offset="0" stop-color="${color}" stop-opacity=".36"/>
-        <stop offset=".46" stop-color="${color}" stop-opacity=".21"/>
-        <stop offset="1" stop-color="${color}" stop-opacity=".10"/>
-      </linearGradient>
-      <linearGradient id="${id}-edge" x1="-75" y1="-75" x2="70" y2="75" gradientUnits="userSpaceOnUse">
-        <stop offset="0" stop-color="#FFFFFF" stop-opacity=".80"/>
-        <stop offset=".28" stop-color="${color}" stop-opacity=".82"/>
-        <stop offset="1" stop-color="${color}" stop-opacity=".28"/>
-      </linearGradient>
-      <linearGradient id="${id}-sheen" x1="-60" y1="-65" x2="60" y2="30" gradientUnits="userSpaceOnUse">
-        <stop offset="0" stop-color="#FFFFFF" stop-opacity=".22"/>
-        <stop offset=".48" stop-color="#FFFFFF" stop-opacity=".035"/>
-        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-      </linearGradient>
-      <clipPath id="${id}-clip"><path d="${HEART}"/></clipPath>
-      <filter id="${id}-shadow" x="-40%" y="-35%" width="180%" height="190%">
-        <feDropShadow dx="0" dy="14" stdDeviation="13" flood-color="#050816" flood-opacity=".32"/>
-      </filter>
-    </defs>
-    <g transform="${transform}">
-      <path d="${HEART}" fill="url(#${id}-fill)" filter="url(#${id}-shadow)"/>
-      <g clip-path="url(#${id}-clip)">
-        <path d="M -80 -28 C -72 -66 -37 -82 -8 -57 C 22 -79 63 -65 79 -31 C 33 -47 -22 -31 -69 11 Z" fill="url(#${id}-sheen)"/>
-        <path d="${HEART}" fill="none" stroke="url(#${id}-edge)" stroke-width="3.2"/>
-        <path d="M -78 -29 C -80 -50 -66 -70 -48 -75" fill="none" stroke="#FFFFFF" stroke-opacity=".42" stroke-width="2.4" stroke-linecap="round"/>
-        <path d="M -52 35 C -30 57 -9 73 0 79" fill="none" stroke="${color}" stroke-opacity=".18" stroke-width="1.3" stroke-linecap="round"/>
-      </g>
-      <path d="${HEART}" fill="none" stroke="${color}" stroke-opacity=".50" stroke-width="1.15"/>
+    <linearGradient id="${id}-silk" x1="0" y1="0" x2=".25" y2="1">
+      <stop stop-color="${color}"/>
+      <stop offset=".26" stop-color="${pearl}"/>
+      <stop offset=".48" stop-color="${color}"/>
+      <stop offset="1" stop-color="${color}"/>
+    </linearGradient>
+    <g id="${id}" transform="translate(${side * 57} 6) rotate(${side * 6})"
+        fill="none" stroke="${color}" stroke-linejoin="round">
+      <path d="${HEART}" stroke="${theme['--aurora-bg']}" stroke-width="${strand + 18}"/>
+      <path d="${HEART}" stroke="url(#${id}-silk)" stroke-width="${strand + 10}"/>
+      <path d="${HEART}" stroke="${theme['--aurora-bg']}" stroke-width="${strand + 6}"/>
+      <path d="${HEART}" stroke-width="${strand}"/>
     </g>`
 }
 
+function dial(applicationIcon) {
+  const marks = Array.from({ length: 31 }, (_, i) => {
+    const major = i === 0 || i === 8 || i === 23
+    const length = major ? 22 : 14
+    const weight = applicationIcon ? 9 : 4
+    return `<path transform="rotate(${360 * i / 31})" d="M0 -208 v${length}" stroke-width="${weight}" stroke-opacity="${major ? 1 : .72}"/>`
+  })
+  return `<g stroke="${pearl}" stroke-linecap="round">${marks.join('')}</g>`
+}
+
 function artworkSvg(width, height, applicationIcon = false) {
-  const hearts = applicationIcon
-    ? `${heart('lavender', lavender, 'translate(554 477) rotate(7) scale(2.12)')}${heart('rose', rose, 'translate(454 495) rotate(-7) scale(2.12)')}`
-    : `${heart('lavender', lavender, 'translate(550 318) rotate(7) scale(1.48)')}${heart('rose', rose, 'translate(450 338) rotate(-7) scale(1.48)')}`
+  const transform = applicationIcon ? 'translate(512 512) scale(2.05)' : 'translate(500 280)'
   const lettering = applicationIcon ? '' : `
-    <text x="500" y="625" text-anchor="middle" fill="#FFFFFF" fill-opacity=".94"
-      font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="66" font-weight="600"
-      letter-spacing="2">美少女的日历</text>
-    <text x="500" y="716" text-anchor="middle" fill="${theme['--color-memory']}" fill-opacity=".88"
-      font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="31" font-weight="400"
-      letter-spacing="2">把这一份温柔，留给我们</text>`
+    <text x="500" y="625" text-anchor="middle" fill="${pearl}"
+      font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="66" font-weight="600">美少女的日历</text>
+    <text x="500" y="716" text-anchor="middle" fill="${mint}"
+      font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="40" font-weight="400">把这一份温柔，留给我们</text>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-    ${hearts}
+    <defs>
+      ${heart('mint', mint, 1, applicationIcon)}
+      ${heart('coral', coral, -1, applicationIcon)}
+      <clipPath id="lower-crossing"><rect x="-160" y="0" width="320" height="110"/></clipPath>
+    </defs>
+    <g transform="${transform}">
+      ${dial(applicationIcon)}
+      <use href="#mint"/>
+      <use href="#coral"/>
+      <use href="#mint" clip-path="url(#lower-crossing)"/>
+    </g>
     ${lettering}
   </svg>`
 }
@@ -83,33 +83,20 @@ function hexRgb(hex) {
   return [(value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff]
 }
 
-function mixColor(base, overlay, alpha) {
-  for (let channel = 0; channel < 3; channel++) base[channel] += (overlay[channel] - base[channel]) * alpha
-}
-
 function createBackground(width, height, seed, withNoise) {
   const image = new Jimp({ width, height })
-  const top = hexRgb(theme['--aurora-bg'])
-  const middle = hexRgb(theme['--aurora-mid'])
+  const top = hexRgb(theme['--aurora-mid'])
+  const middle = hexRgb(theme['--aurora-bg'])
   const bottom = hexRgb(theme['--aurora-bg2'])
-  const blooms = [
-    { x: .18, y: .17, rx: .56, ry: .54, color: hexRgb(rose), opacity: .18 },
-    { x: .84, y: .32, rx: .54, ry: .64, color: hexRgb(lavender), opacity: .17 },
-    { x: .52, y: .86, rx: .68, ry: .60, color: hexRgb(theme['--aurora-bg3']), opacity: .48 }
-  ]
   for (let y = 0; y < height; y++) {
+    const t = y / (height - 1)
+    const from = t < .7 ? top : middle
+    const to = t < .7 ? middle : bottom
+    const fraction = t < .7 ? t / .7 : (t - .7) / .3
+    const color = from.map((value, channel) => Math.round(value + (to[channel] - value) * fraction))
     for (let x = 0; x < width; x++) {
-      const t = Math.max(0, Math.min(1, 0.42 * x / (width - 1) + 0.58 * y / (height - 1)))
-      const local = t <= .5 ? t * 2 : (t - .5) * 2
-      const from = t <= .5 ? top : middle
-      const to = t <= .5 ? middle : bottom
-      const color = from.map((value, channel) => value + (to[channel] - value) * local)
-      for (const bloom of blooms) {
-        const radius = Math.hypot((x / width - bloom.x) / bloom.rx, (y / height - bloom.y) / bloom.ry)
-        if (radius < 1) mixColor(color, bloom.color, bloom.opacity * (1 - radius))
-      }
       const offset = (y * width + x) * 4
-      for (let channel = 0; channel < 3; channel++) image.bitmap.data[offset + channel] = Math.round(color[channel])
+      image.bitmap.data.set(color, offset)
       image.bitmap.data[offset + 3] = 255
     }
   }
@@ -180,20 +167,23 @@ function capsuleDistance(x, y, x1, y1, x2, y2) {
   return Math.hypot(x - (x1 + t * vx), y - (y1 + t * vy))
 }
 
-function iconPixel(kind, x, y) {
+// Half-strokes in the 108px source. A separate optical weight for each symbol
+// keeps the fine calendar grid open and the shorter list strokes equally legible.
+function iconPixel(kind, x, y, selected) {
   if (kind === 'calendar') {
-    const stroke = 5.5 / 2
-    const frame = Math.abs(roundedBoxDistance(x, y, 54, 56, 33, 28, 9)) <= stroke
-    const divider = capsuleDistance(x, y, 25, 44, 83, 44) <= stroke
-    const leftRing = capsuleDistance(x, y, 38, 16, 38, 33) <= stroke
-    const rightRing = capsuleDistance(x, y, 70, 16, 70, 33) <= stroke
-    const dateSquares = [42, 66].some(cx => [59, 73].some(cy => roundedBoxDistance(x, y, cx, cy, 3, 3, 1.2) <= 0))
+    const stroke = selected ? 3.75 : 2.75
+    const frame = Math.abs(roundedBoxDistance(x, y, 54, 57, 34, 32, 12)) <= stroke
+    const divider = capsuleDistance(x, y, 23, 44, 85, 44) <= stroke
+    const leftRing = capsuleDistance(x, y, 37, 15, 37, 32) <= stroke
+    const rightRing = capsuleDistance(x, y, 71, 15, 71, 32) <= stroke
+    const dateSquares = [43, 65].some(cx => [59, 74].some(cy => roundedBoxDistance(x, y, cx, cy, stroke + 1, stroke, 2) <= 0))
     return frame || divider || leftRing || rightRing || dateSquares
   }
   if (kind === 'list') {
-    for (const rowY of [27, 54, 81]) {
-      if (Math.hypot(x - 20, y - rowY) <= 6.5) return true
-      if (capsuleDistance(x, y, 34, rowY, 92, rowY) <= 3.25) return true
+    const stroke = selected ? 5.25 : 4
+    for (const rowY of [25, 54, 83]) {
+      if (Math.hypot(x - 18, y - rowY) <= (selected ? 7.5 : 7)) return true
+      if (capsuleDistance(x, y, 37, rowY, rowY === 83 ? 84 : 93, rowY) <= stroke) return true
     }
     return false
   }
@@ -201,17 +191,18 @@ function iconPixel(kind, x, y) {
   const dy = y - 54
   const radius = Math.hypot(dx, dy)
   const angle = Math.atan2(dy, dx)
-  const lobe = smoothstep(0.18, 0.82, 0.5 + 0.5 * Math.cos(angle * 6))
-  const outer = 35 + 9.5 * lobe
-  return radius >= 31.25 && radius <= outer
+  const lobe = smoothstep(0.12, 0.88, 0.5 - 0.5 * Math.cos(angle * 6))
+  const stroke = selected ? 4.8 : 3.4
+  return Math.abs(radius - (32 + 9 * lobe)) <= stroke || Math.abs(radius - 13) <= stroke - .5
 }
 
-async function renderIcon(kind, hex) {
+async function renderIcon(kind, selected) {
   // The 108px deliverable is 3x the 36px logical icon. scale=4 is only the
   // internal 4x4 coverage grid per output pixel, not a 432px delivered asset.
   const scale = 4
   const size = 108
   const high = size * scale
+  const hex = selected ? tabBar.selectedColor : tabBar.color
   const color = Number.parseInt(hex.slice(1), 16)
   const rgba = {
     r: (color >>> 16) & 0xff,
@@ -224,7 +215,7 @@ async function renderIcon(kind, hex) {
       let coverage = 0
       for (let sy = 0; sy < scale; sy++) {
         for (let sx = 0; sx < scale; sx++) {
-          if (iconPixel(kind, x + (sx + 0.5) / scale, y + (sy + 0.5) / scale)) coverage++
+          if (iconPixel(kind, x + (sx + 0.5) / scale, y + (sy + 0.5) / scale, selected)) coverage++
         }
       }
       const offset = (y * size + x) * 4
@@ -258,8 +249,8 @@ async function main() {
   const { chromium } = workspaceRequire(root)('playwright')
   const generated = new Map()
   for (const name of ['calendar', 'list', 'settings']) {
-    generated.set(`images/${name}.png`, await renderIcon(name, tabBar.color))
-    generated.set(`images/${name}_active.png`, await renderIcon(name, tabBar.selectedColor))
+    generated.set(`images/${name}.png`, await renderIcon(name, false))
+    generated.set(`images/${name}_active.png`, await renderIcon(name, true))
   }
   const browser = await chromium.launch({ headless: true })
   let candidate

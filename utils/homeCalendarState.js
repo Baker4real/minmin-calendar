@@ -67,6 +67,7 @@ function buildHomeCalendarState({
   periods = [],
   memories = [],
   today = util.formatDate(new Date()),
+  targetDay,
   roomPaired = false,
   periodsSynced = true,
   memoriesSynced = true,
@@ -129,10 +130,12 @@ function buildHomeCalendarState({
   }))
   if (recordChange) feedbackChanges.push(recordChange)
 
-  const todayDate = util.parseDate(today)
+  const day = Math.min(targetDay || util.parseDate(today).getDate(), util.getDaysInMonth(year, month))
+  const selectedDate = util.formatDate(new Date(year, month, day))
+  const dayDetailsByDate = buildDayDetailsByDate(days, { periods, memories, today, roomPaired, periodsSynced, memoriesSynced })
   return {
     hasRecords: periods.length > 0 || memories.length > 0 || !periodsSynced || !memoriesSynced,
-    showBackToToday: year !== todayDate.getFullYear() || month !== todayDate.getMonth(),
+    ...buildDaySelection(selectedDate, dayDetailsByDate, today),
     periodQuickLabel: quickEntry.label,
     periodQuickAriaLabel: quickEntry.ariaLabel,
     periodQuickAction: quickEntry.action,
@@ -145,7 +148,17 @@ function buildHomeCalendarState({
     monthlyRecap,
     days,
     recordFeedback: buildRecordFeedback(days, feedbackChanges, { periods, memories, today }),
-    dayDetailsByDate: buildDayDetailsByDate(days, { periods, memories, today, roomPaired, periodsSynced, memoriesSynced })
+    dayDetailsByDate
+  }
+}
+
+function buildDaySelection(date, dayDetailsByDate, today) {
+  const detail = dayDetailsByDate[date]
+  return {
+    selectedDate: date,
+    selectedDateLabel: detail.title,
+    selectedDaySummary: detail.summary,
+    showBackToToday: date !== today
   }
 }
 
@@ -559,5 +572,6 @@ function lunarCellLabel(lunarText) {
 
 module.exports = {
   buildHomeCalendarState,
+  buildDaySelection,
   buildPeriodQuickEntry
 }
