@@ -158,6 +158,7 @@ module.exports = {
       <view class="skeleton-status-bar"></view>
     </view>
     <view class="skeleton-sticky-spacer home-sticky-spacer"></view>
+    <view class="skeleton-day-summary" aria-hidden="true"></view>
     <view class="calendar-swipe skeleton-calendar-card">
       <view class="week-header skeleton-week" aria-hidden="true">
         <view class="week-cell skeleton-week-cell" wx:for="{{[0, 1, 2, 3, 4, 5, 6]}}" wx:key="*this"></view>
@@ -215,6 +216,14 @@ module.exports = {
       </view>
     </view>
     <view class="home-sticky-spacer"></view>
+    <view class="day-summary" bindtap="openSelectedDay" aria-role="button" aria-label="{{selectedDateLabel}}，{{selectedDaySummary}}，查看详情" hover-start-time="20" hover-stay-time="70" hover-class="day-summary-hover">
+      <view class="day-summary-copy">
+        <text class="day-summary-date">{{selectedDateLabel}}</text>
+        <text class="day-summary-count">{{selectedDaySummary}}</text>
+      </view>
+      <text class="day-summary-link">查看详情</text>
+      <view class="ui-icon ui-icon-right ui-icon-24" aria-hidden="true"></view>
+    </view>
     <!-- 等待邀请与一次性欢迎共用同一个正常文档流槽位和日历账本项（issue #219） -->
     <view wx:if="{{partnerInvite}}" class="partner-invite">
       <view class="partner-invite-copy">
@@ -250,14 +259,14 @@ module.exports = {
       <!-- 翻月滑入只动这一层（issue #165）：方向记号与新月份的格子同一次更新换上；状态强调记号也挂在这里 -->
       <view class="calendar-days{{calendarFlip ? ' calendar-flip-' + calendarFlip : ''}}{{calendarEmphasis ? ' calendar-emphasis-' + calendarEmphasis : ''}}">
         <view
-          class="day-cell {{item.isToday ? 'today' : ''}} {{item.isPeriod ? 'period' : ''}} {{item.periodSegment === 'start' ? 'period-start' : ''}} {{item.periodSegment === 'middle' ? 'period-middle' : ''}} {{item.periodSegment === 'end' ? 'period-end' : ''}} {{item.periodSegment === 'single' ? 'period-single' : ''}} {{item.periodOpenEnd ? 'period-open' : ''}} {{item.isMemory ? 'memory' : ''}} {{item.isPredict ? 'predict' : ''}} {{item.isHoliday ? 'holiday' : ''}} {{item.isWorkday ? 'workday' : ''}} {{item.isEmpty ? 'empty' : ''}} {{recordFeedback[item.date] === 'memory' || recordFeedback[item.date] === 'both' ? 'record-feedback-memory' : ''}} {{recordFeedback[item.date] === 'period' || recordFeedback[item.date] === 'both' ? 'record-feedback-period' : ''}}"
+          class="day-cell {{item.isToday ? 'today' : ''}} {{item.date === selectedDate ? 'selected' : ''}} {{item.isPeriod ? 'period' : ''}} {{item.periodSegment === 'start' ? 'period-start' : ''}} {{item.periodSegment === 'middle' ? 'period-middle' : ''}} {{item.periodSegment === 'end' ? 'period-end' : ''}} {{item.periodSegment === 'single' ? 'period-single' : ''}} {{item.periodOpenEnd ? 'period-open' : ''}} {{item.isMemory ? 'memory' : ''}} {{item.isPredict ? 'predict' : ''}} {{item.isHoliday ? 'holiday' : ''}} {{item.isWorkday ? 'workday' : ''}} {{item.isEmpty ? 'empty' : ''}} {{recordFeedback[item.date] === 'memory' || recordFeedback[item.date] === 'both' ? 'record-feedback-memory' : ''}} {{recordFeedback[item.date] === 'period' || recordFeedback[item.date] === 'both' ? 'record-feedback-period' : ''}}"
           wx:for="{{days}}"
           wx:key="index"
           bindtap="onDayTap"
           data-date="{{item.date}}"
           aria-role="button"
           aria-hidden="{{item.isEmpty}}"
-          aria-label="{{item.ariaLabel}}"
+          aria-label="{{item.date === selectedDate ? '已选中，' : ''}}{{item.ariaLabel}}"
           hover-start-time="20" hover-stay-time="70" hover-class="day-cell-hover"
         >
           <view class="day-num">{{item.day}}</view>

@@ -35,6 +35,7 @@ async function launchRoomA(app) {
 
 async function dayAuthors(app, page, date) {
   await app.dispatch(page, 'onDayTap', { currentTarget: { dataset: { date } } })
+  await app.dispatch(page, 'openSelectedDay')
   await app.settle()
   const detail = app.rendered(page).selectedDayDetail
   return [...detail.periods, ...detail.memories].map(item => item.authorLabel || '')

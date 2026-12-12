@@ -19,6 +19,30 @@ test('Jade calendar example keeps the full prediction window and counts notes se
   assert.equal(june.monthlyRecap.memoryCount, 4)
 })
 
+test('Jade day summaries count covering records, omit zero categories and never count an unsynced collection', () => {
+  const example = require('./fixtures/jade-calendar.cjs')()
+  const summaries = overrides => buildHomeCalendarState({ ...example, year: 2026, month: 5, ...overrides }).dayDetailsByDate
+  const june = summaries()
+  assert.equal(june['2026-06-03'].summary, '经期 1 条 · 欢乐时光 1 条')
+  assert.equal(june['2026-06-12'].summary, '欢乐时光 2 条')
+  assert.equal(june['2026-06-22'].summary, '无记录')
+  assert.equal(june['2026-06-29'].summary, '无记录', 'prediction is not a record')
+  const overlap = summaries({ periods: [...example.periods, { _id: 'other', startDate: '2026-06-03', endDate: '2026-06-06' }] })
+  assert.equal(overlap['2026-06-02'].summary, '经期 1 条')
+  assert.equal(overlap['2026-06-03'].summary, '经期 2 条 · 欢乐时光 1 条')
+  assert.equal(overlap['2026-06-04'].summary, '经期 2 条')
+  assert.equal(overlap['2026-06-06'].summary, '经期 1 条')
+  for (const [periodsSynced, memoriesSynced, covered, blank] of [
+    [false, true, '经期未同步 · 欢乐时光 1 条', '经期未同步'],
+    [true, false, '经期 1 条 · 欢乐时光未同步', '欢乐时光未同步'],
+    [false, false, '经期未同步 · 欢乐时光未同步', '经期未同步 · 欢乐时光未同步']
+  ]) {
+    const partial = summaries({ periodsSynced, memoriesSynced })
+    assert.equal(partial['2026-06-03'].summary, covered)
+    assert.equal(partial['2026-06-22'].summary, blank)
+  }
+})
+
 test('F2: unsynced local ongoing records keep their band and details without day counts or reminders', () => {
   const state = buildHomeCalendarState({
     year: 2026, month: 5, today: '2026-06-26', periodsSynced: false,
