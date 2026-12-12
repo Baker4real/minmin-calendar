@@ -24,11 +24,13 @@ function markup(data) {
     const condition = attrs['wx:if'] || attrs['wx:elif']
     if (condition && !value(condition)) return ''
     if (tag === 'scroll-view') assert.equal(value(attrs['scroll-y']), true)
-    const element = tag === 'text' ? 'span' : 'div'
+    const element = tag === 'text' ? 'span' : tag === 'canvas' ? 'canvas' : 'div'
     const attr = name => escape(renderWxmlAttribute(attrs[name] || '', scope))
-    return `<${element} class="${attr('class')}" aria-label="${attr('aria-label')}">${attr('data-copy')}${children.map(child => render(child, scope)).join('')}</${element}>`
+    const bindings = ['class', 'aria-label', 'aria-hidden', 'style'].filter(name => attrs[name])
+      .map(name => `${name}="${attr(name)}"`).join(' ')
+    return `<${element} ${bindings}>${attr('data-copy')}${children.map(child => render(child, scope)).join('')}</${element}>`
   }
-  return render(tree, data)
+  return render(tree, { ...data, sheetPhase: data.infoSheetPhase, sheetCovered: false })
 }
 
 async function fixture() {
@@ -108,4 +110,6 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1 })
+module.exports = { markup }
+
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1 })

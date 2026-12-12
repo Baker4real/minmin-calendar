@@ -1,6 +1,7 @@
 @import '../shared/confirmation-sheet.wxss';
 @import '../shared/retry-row.wxss';
 @import '../shared/empty-state.wxss';
+@import './monthlyVinyl.wxss';
 
 /* ===== Aurora Bloom: Index ===== */
 .page {

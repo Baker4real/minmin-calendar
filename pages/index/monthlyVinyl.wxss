@@ -1,0 +1,59 @@
+.vinyl-frame {
+  position: relative;
+  width: 510rpx;
+  height: 510rpx;
+  margin: 0 auto;
+  opacity: 0;
+  pointer-events: none;
+}
+.vinyl-frame.vinyl-ready {
+  opacity: 1;
+}
+.vinyl-canvas,
+.vinyl-scale,
+.vinyl-tick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+.vinyl-scale {
+  transform: scale(1.05);
+}
+.vinyl-tick {
+  left: 45%;
+  width: 10%;
+}
+.vinyl-ready .vinyl-scale {
+  transform: scale(1);
+  transition: transform var(--duration-sheet) var(--ease-out);
+}
+.vinyl-tick::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  width: 3rpx;
+  height: 12rpx;
+  transform: translateX(-50%);
+  background: var(--text-secondary);
+  border-radius: var(--radius-full);
+}
+.vinyl-number {
+  position: absolute;
+  top: 2%;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vinyl-ready .vinyl-scale {
+    transition: none;
+  }
+}

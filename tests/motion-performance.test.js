@@ -429,7 +429,7 @@ function sheetMotionExpectation(selector, prop) {
   if (normalized === '.sheet-slide' && prop === 'transform') {
     return { duration: 'var(--duration-exit)', easing: 'var(--ease-out)' }
   }
-  if (normalized === '.sheet-slide.sheet-open' && prop === 'transform') {
+  if ((normalized === '.sheet-slide.sheet-open' || normalized === '.vinyl-ready .vinyl-scale') && prop === 'transform') {
     return { duration: 'var(--duration-sheet)', easing: 'var(--ease-out)' }
   }
   if (normalized === '.sheet-slide.sheet-open.sheet-reset' && prop === 'transform') {

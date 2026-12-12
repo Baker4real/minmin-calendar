@@ -232,6 +232,14 @@
   </view>
 
   <view wx:elif="{{infoSheetMode == 'recap' && monthlyRecap}}" class="monthly-recap">
+    <view wx:if="{{monthlyRecap.vinyl}}" class="vinyl-frame {{monthlyRecap.vinylReady ? 'vinyl-ready' : ''}}" aria-hidden="true">
+      <canvas class="vinyl-canvas" type="2d" aria-hidden="true"></canvas>
+      <view class="vinyl-scale">
+        <view wx:for="{{monthlyRecap.vinylTicks}}" wx:key="*this" class="vinyl-tick" style="transform:rotate({{360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">
+          <text wx:if="{{item == 1 || item % 5 == 0}}" class="vinyl-number" style="transform:rotate({{-360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">{{item}}</text>
+        </view>
+      </view>
+    </view>
     <view class="recap-overview">
       <text class="text-pair-title recap-summary recap-main">{{monthlyRecap.periodSummary}}</text>
       <text class="text-pair-desc recap-summary">{{monthlyRecap.memorySummary}}</text>
