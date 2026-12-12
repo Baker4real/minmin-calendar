@@ -74,6 +74,7 @@ page {
 
   /* Sizes */
   --radius-sm: 12rpx;
+  --radius-ribbon-fold: 3rpx;
   --radius-md: 20rpx;
   --radius-lg: 28rpx;
   --radius-xl: 36rpx;

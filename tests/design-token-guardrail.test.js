@@ -686,6 +686,9 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     ['pages/shared/nav-bar.wxss', '.sync-pill'],
     ['pages/index/index.wxss', '.nav-btn:active'],
     ['pages/index/index.wxss', '.calendar-swipe'],
+    // #306：只有选中日期在浅色珠母贝上绘制反光。
+    ['pages/index/index.wxss', '.day-cell.selected .day-num::before'],
+    ['pages/index/index.wxss', '.period-slot .period-band::before'],
     // #255：吸顶海军渐变与首页轻玻璃横幅；均不是 CTA 填充。
     ['pages/index/index.wxss', '.home-sticky'],
     ['pages/index/index.wxss', '.partner-welcome'],

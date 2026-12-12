@@ -598,7 +598,7 @@ test('navbar legend button and one-time partner welcome both open the legend dir
 test('legend entries and band samples stay in initial data instead of calendar commits', async t => {
   const app = homeApp(t, { roomStatus: 'paired' })
   const home = await launch(app)
-  assert.equal(home.data.legendItems.length, 6)
+  assert.equal(home.data.legendItems.length, 7)
   assert.deepEqual(home.data.periodBandSample, {
     cellClass: 'period period-single',
     parts: [{ kind: 'band', className: 'period-band', text: '' }]

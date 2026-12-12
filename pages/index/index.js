@@ -66,8 +66,8 @@ function calendarGeometry({ viewport = DEFAULT_PAGE_VIEWPORT, days, density, nav
 }
 
 const DAY_CELL_TEMPLATE_FIELDS = new Set([
-  'ariaLabel', 'date', 'day', 'holidayName', 'isEmpty', 'isHoliday', 'isMemory', 'isPeriod',
-  'isPredict', 'isToday', 'isWorkday', 'lunarCellText', 'periodOpenEnd', 'periodSegment'
+  'ariaLabel', 'date', 'day', 'holidayName', 'holidayShortName', 'isEmpty', 'isHoliday', 'isMemory', 'isPeriod',
+  'isPredict', 'isToday', 'isWorkday', 'lunarCellText', 'periodOpenEnd', 'periodSegment', 'periodWrapIn', 'periodWrapOut'
 ])
 
 function calendarRenderState(state) {
