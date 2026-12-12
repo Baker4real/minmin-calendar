@@ -1,7 +1,12 @@
 // Empty-state writing-well geometry. All fixed slots are in rpx; the public result is px.
-// 24 content top + 72 card vertical inset + 88 date field + 36 form gap + 138 save bar + 20 breathing gap.
-const FIXED_CHROME_RPX = 378
+// 138rpx fixed save bar plus a 20rpx gap above it, also reserved for native caret scrolling.
+const SAVE_CLEARANCE_RPX = 138 + 20
+const FIXED_CHROME_RPX = 24 + 72 + 88 + 36 + SAVE_CLEARANCE_RPX // top, letter insets and threads, date, form gap
 const MIN_NOTE_RPX = 280
+
+function memoryNoteCursorSpacingPx(windowWidth) {
+  return Math.ceil(SAVE_CLEARANCE_RPX * windowWidth / 750)
+}
 
 function memoryNoteMinHeightPx({ windowWidth, windowHeight, navBarHeight, safeBottom = 0 } = {}) {
   const width = Number.isFinite(windowWidth) && windowWidth > 0 ? windowWidth : 375
@@ -18,4 +23,4 @@ function round(value) {
   return Math.round(value * 100) / 100
 }
 
-module.exports = { memoryNoteMinHeightPx }
+module.exports = { memoryNoteCursorSpacingPx, memoryNoteMinHeightPx }
