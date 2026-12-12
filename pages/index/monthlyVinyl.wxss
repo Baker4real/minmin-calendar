@@ -25,24 +25,25 @@
   pointer-events: none;
 }
 .vinyl-pointer {
+  z-index: 1;
   left: 46%;
   width: 8%;
 }
-.vinyl-arm::before,
-.vinyl-arm::after {
-  content: '';
+.vinyl-shaft,
+.vinyl-tip {
   position: absolute;
+  pointer-events: none;
   left: 50%;
   transform: translateX(-50%);
   background: var(--text-primary);
   border-radius: var(--radius-full);
 }
-.vinyl-arm::before {
+.vinyl-shaft {
   top: 25%;
   width: 4rpx;
   height: 18%;
 }
-.vinyl-arm::after {
+.vinyl-tip {
   top: 24%;
   width: 12rpx;
   height: 12rpx;
