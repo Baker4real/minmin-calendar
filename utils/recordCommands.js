@@ -156,7 +156,10 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     draftValues.status = routeState.status
     draftValues.endDate = routeState.endDate
   }
+  // 新建表单共用一个存储键，只有本次恢复或写入的草稿才属于当前会话。
+  let ownedDraft = restoredDraft
   let draftDiscarded = false
+  let unloaded = false
   let deleteConfirming = false
   let savePreparing = false
   let state = {
@@ -178,6 +181,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   if (config.normalizeForm) state = config.normalizeForm(state)
 
   function publish(update = {}) {
+    if (unloaded) return
     state = { ...state, ...update }
     const noteLength = String(state.note || '').length
     render({
@@ -200,22 +204,32 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   }
 
   function busy() {
-    return savePreparing || state.saving || state.deleting || state.submitted
+    return unloaded || savePreparing || state.saving || state.deleting || state.submitted
   }
 
   function persistDraft() {
     if (draftDiscarded) return
-    recordDraft.syncDraft(storage, draftKey, recordDraft.pickDraftFields(state, config.draftFields), baseline)
+    const values = recordDraft.pickDraftFields(state, config.draftFields)
+    if (recordDraft.syncDraft(storage, draftKey, values, baseline) === 'written') ownedDraft = values
+  }
+
+  function clearOwnedDraft() {
+    if (!ownedDraft) return
+    // 写入结果晚于离页时，同一个键可能已经被下一次编辑替换。
+    const current = recordDraft.readDraft(storage, draftKey)
+    if (JSON.stringify(current) === JSON.stringify(ownedDraft)) recordDraft.clearDraft(storage, draftKey)
+    ownedDraft = null
   }
 
   function clearDraftAndStopPersistence() {
     draftDiscarded = true
-    recordDraft.clearDraft(storage, draftKey)
+    clearOwnedDraft()
   }
 
   async function resolveNewPeriodOverlap() {
     if (state.isEdit || !config.overlapOwner) return 'save'
     await loadUnsyncedPeriods()
+    if (unloaded) return { kind: 'cancelled' }
     const owner = config.overlapOwner(heldPeriods(), state.startDate, today())
     if (!owner) return 'save'
     const choice = await confirm({
@@ -241,6 +255,9 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   }
 
   function applyReopenedRecord(record) {
+    // 清掉被丢弃的新建草稿。只有仍在本页时，才切换到云端重开的记录。
+    clearDraftAndStopPersistence()
+    if (unloaded) return
     const authorLabel = cycle.recordAuthorLabel(record, { paired: roomRecordsSync.readCurrentRoom().roomPaired })
     const form = config.normalizeForm({
       id: record._id,
@@ -253,8 +270,6 @@ function openRecordEditSession({ kind, route, render, confirm }) {
       isEdit: true,
       ...(authorLabel ? { authorLabel } : {})
     })
-    // 清掉被丢弃的新建草稿，再以真实记录的字段重建身份与基线。
-    clearDraftAndStopPersistence()
     draftKey = recordDraft.buildDraftKey({ collection: config.collection, id: form.id })
     baseline = normalizedDraftFields(form)
     recordDraft.clearDraft(storage, draftKey)
@@ -290,7 +305,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
 
     discardDraft() {
       if (busy() || deleteConfirming) return
-      recordDraft.clearDraft(storage, draftKey)
+      clearOwnedDraft()
       const form = config.normalizeForm ? config.normalizeForm({ ...routeState }) : { ...routeState }
       publish({ ...form, draftRestored: false, fieldErrors: {} })
     },
@@ -307,6 +322,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
       publish({ saving: true })
       try {
         const overlap = await resolveNewPeriodOverlap()
+        if (unloaded) return { kind: 'cancelled' }
         if (overlap !== 'save') return overlap
         const fieldErrors = config.validate(state, today())
         if (fieldErrors) {
@@ -319,6 +335,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         const client = cloud.createRoomDataClient()
         const outcome = await runCommand({
           wxApi: wx,
+          isActive: () => !unloaded,
           render: publish,
           action: () => isEdit ? client.update(config.collection, id, payload) : client.add(config.collection, payload),
           refetch: () => client.list(config.collection),
@@ -357,11 +374,12 @@ function openRecordEditSession({ kind, route, render, confirm }) {
           content: deleteContent(state.authorLabel),
           actions: DELETE_ACTIONS
         })
-        if (confirmed !== 'confirm') return { kind: 'cancelled' }
+        if (unloaded || confirmed !== 'confirm') return { kind: 'cancelled' }
         const client = cloud.createRoomDataClient()
         publish({ deleting: true })
         const outcome = await runCommand({
           wxApi: wx,
+          isActive: () => !unloaded,
           render: publish,
           action: () => client.remove(config.collection, state.id),
           loadingKey: 'deleting',
@@ -380,6 +398,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
 
     onHide: persistDraft,
     onUnload() {
+      unloaded = true
       persistDraft()
       unsubscribe()
     }
@@ -390,6 +409,7 @@ async function runCommand(options) {
   const {
     render,
     wxApi,
+    isActive,
     action,
     loadingKey = 'saving',
     successTitle,
@@ -412,27 +432,7 @@ async function runCommand(options) {
     }
   }
 
-  if (outcome.kind === 'success') {
-    // 云端重开了已有进行中记录并丢弃本次表单：归为「合并到已有进行中记录」，
-    // 不显示保存成功、不排返回，用说明 modal 告知后由会话切换记录身份
-    if (outcome.result && outcome.result.reopened === true) {
-      render({ [loadingKey]: false })
-      return wxPrompts.present({ mode: 'acknowledge', title: mergedTitle, content: mergedContent }, {
-        wx: wxApi,
-        fallback: { kind: 'merged', result: outcome.result }
-      })
-    }
-    if (operation === 'save') wxApi.vibrateShort({ type: 'light' })
-    safeShowToast(wxApi, {
-      title: successTitle,
-      ...(successIcon ? { icon: successIcon } : {})
-    })
-    setTimeout(() => wxApi.navigateBack(), successDelay)
-    // 已提交、等待返回：清掉「保存中/删除中」，但保持不可点，直到 navigateBack
-    render({ [loadingKey]: false, submitted: true })
-    return outcome
-  }
-
+  let title = successTitle
   if (outcome.kind === 'retryable-failure' && operation === 'save' && typeof refetch === 'function') {
     if (outcome.message) roomAccessOutcome.presentUserFailure(outcome.message)
     const reconciled = await confirmUnconfirmedSave({
@@ -444,18 +444,30 @@ async function runCommand(options) {
       if (refetchMessage) roomAccessOutcome.presentUserFailure(refetchMessage)
     }
     if (reconciled.confirmed && reconciled.record) {
-      wxApi.vibrateShort({ type: 'light' })
-      safeShowToast(wxApi, {
-        title: '已保存',
-        ...(successIcon ? { icon: successIcon } : {})
-      })
-      setTimeout(() => wxApi.navigateBack(), successDelay)
-      render({ [loadingKey]: false, submitted: true })
-      return { kind: 'success', result: { record: reconciled.record } }
-    }
-    if (reconciled.confirmed) {
+      outcome = { kind: 'success', result: { record: reconciled.record } }
+      title = '已保存'
+    } else if (reconciled.confirmed) {
       outcome = { kind: 'save-not-applied' }
     }
+  }
+
+  // 离页后仍交回已确认的记录变化，但不再打扰或退出当前页面。
+  if (outcome.kind === 'success' && outcome.result && outcome.result.reopened === true) {
+    const merged = { kind: 'merged', result: outcome.result }
+    if (!isActive()) return merged
+    render({ [loadingKey]: false })
+    return wxPrompts.present({ mode: 'acknowledge', title: mergedTitle, content: mergedContent }, {
+      wx: wxApi, fallback: merged
+    })
+  }
+  if (!isActive()) return outcome
+  if (outcome.kind === 'success') {
+    if (operation === 'save') wxApi.vibrateShort({ type: 'light' })
+    safeShowToast(wxApi, { title, ...(successIcon ? { icon: successIcon } : {}) })
+    setTimeout(() => { if (isActive()) wxApi.navigateBack() }, successDelay)
+    // 已提交、等待返回：清掉「保存中/删除中」，但保持不可点，直到 navigateBack
+    render({ [loadingKey]: false, submitted: true })
+    return outcome
   }
 
   render({ [loadingKey]: false })
@@ -502,7 +514,8 @@ function findReconciledRecord(records, reconcile) {
     if (!record || !fieldsMatch(record, fields)) return null
     return record
   }
-  return list.find(item => item && fieldsMatch(item, fields)) || null
+  // 新增不能拿对方的同内容记录抵账；旧版列表可能没有作者标记。
+  return list.find(item => item && item._id && item.createdByMe !== false && fieldsMatch(item, fields)) || null
 }
 
 function fieldsMatch(record, fields) {

@@ -1572,6 +1572,55 @@ test('period: merge replaces visible labels and draft baseline before the same e
   assert.equal(app.storage[draftKey(period, 'ongoing')], undefined)
 })
 
+test('period: a late merge cannot discard edits made after opening the ongoing record separately', async t => {
+  const app = setup(t)
+  const { home, page } = await openEditor(app, period)
+  const existing = { _id: 'ongoing', ...period.payload, startDate: '2026-09-18', note: '已记录' }
+  const pending = cloudRoute(app, period, 'add').defer()
+  await app.dispatch(page, 'onNoteInput', value('提交中的新建草稿'))
+  const saving = app.dispatch(page, 'save')
+  await app.settle()
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [existing] })
+  await app.dispatch(page, 'goBack')
+  await app.settle()
+  await app.dispatch(home, 'quickPeriod')
+  await app.settle()
+  const next = app.currentPage
+  assert.equal(next.data.id, 'ongoing')
+  await app.dispatch(next, 'onNoteInput', value('后来补的备注'))
+  app.hide()
+  app.show()
+  pending.resolve({ code: 0, reopened: true, record: existing })
+  await saving
+  assert.equal(app.storage[draftKey(period)], undefined)
+  assert.equal(JSON.parse(app.storage[draftKey(period, 'ongoing')]).note, '后来补的备注')
+  assert.equal(app.currentPage, next)
+  assert.deepEqual(app.wx.modals, [])
+  assert.deepEqual(app.wx.toasts, [])
+  assert.equal(writes(app).length, 1)
+})
+
+test('period: leaving during preflight keeps the draft without starting a late write', async t => {
+  const app = setup(t)
+  periodsUnread(app)
+  const { home, page } = await openEditor(app, period)
+  await app.dispatch(page, 'onNoteInput', value('检查前的修改'))
+  const history = cloudRoute(app, period, 'list').defer()
+  cloudRoute(app, period, 'add').reply({ code: 0, record: { _id: 'late', ...period.payload } })
+  const saving = app.dispatch(page, 'save')
+  await app.settle()
+  assert.equal(page.data.saving, true)
+  assert.deepEqual(writes(app), [])
+  await app.dispatch(page, 'goBack')
+  history.resolve({ code: 0, data: [] })
+  await saving
+  await app.settle()
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(writes(app), [])
+  assert.equal(JSON.parse(app.storage[draftKey(period)]).note, '检查前的修改')
+  assert.equal(app.storage.recordTabSegment, undefined)
+})
+
 for (const exit of ['invalid', 'edit existing', 'still create', 'cancel']) {
   test(`period: delayed preflight ${exit} releases saving and preserves the correct outcome guard`, async (t) => {
     const app = setup(t)
@@ -2267,6 +2316,28 @@ for (const spec of records) {
     assert.equal(app.currentPage.data.draftRestored, true)
   })
 
+  test(`${spec.kind}: saving an untouched new form preserves the draft for another date`, async t => {
+    const stored = { ...spec.fields, [spec.dateField]: '2026-09-18', note: '别的日子还没写完' }
+    const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(stored) } })
+    const { home, page } = await openEditor(app, spec)
+    assert.equal(page.data.draftRestored, false)
+    app.hide()
+    app.show()
+    const saved = { _id: 'today', ...spec.payload }
+    cloudRoute(app, spec, 'add').reply({ code: 0, record: saved })
+    await app.dispatch(page, 'save')
+    assert.equal(writes(app).length, 1)
+    assert.deepEqual(writes(app)[0].data, spec.payload)
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
+    await app.advance(1000)
+    assert.equal(app.currentPage, home)
+    assert.equal(app.storage[draftKey(spec)], JSON.stringify(stored))
+    app.wx.navigateTo({ url: editUrl(spec, { [spec.dateField]: '2026-09-18' }) })
+    await app.settle()
+    assert.equal(app.currentPage.data.draftRestored, true)
+    assert.deepEqual(form(app.currentPage, spec), stored)
+  })
+
   test(`${spec.kind}: drafts persist on hide and unload, restore only their record, and stay untouched at the baseline`, async (t) => {
     const app = setup(t)
     const route = { id: 'existing', [spec.dateField]: '2026-09-18', note: '原备注', ...(spec.kind === 'period' ? { status: 'ongoing' } : {}) }
@@ -2359,7 +2430,8 @@ for (const spec of records) {
   }
 
   for (const action of ['add', 'update']) {
-    const outcomes = ['match', 'different fields', 'empty list', 'refetch failure', ...(action === 'update' ? ['different identity'] : [])]
+    const outcomes = ['match', 'different fields', 'empty list', 'refetch failure',
+      ...(action === 'update' ? ['different identity'] : ['missing identity', 'partner record'])]
     for (const result of outcomes) {
       test(`${spec.kind}: unconfirmed ${action} checks ${result} before permitting another write`, async (t) => {
         const app = setup(t)
@@ -2368,12 +2440,16 @@ for (const spec of records) {
         app.hide()
         app.show()
         const key = draftKey(spec, action === 'update' ? 'edited' : 'new')
+        const before = app.cloud.calls.length
         const pending = cloudRoute(app, spec, action).defer()
         const saving = app.dispatch(page, 'save')
         await app.settle()
         const check = cloudRoute(app, spec, 'list').defer()
         pending.reject(new Error('network down'))
         await app.settle()
+        assert.deepEqual(app.cloud.calls.slice(before).map(call => [call.data.action, call.data.collection, call.data.roomCode]), [
+          [action, spec.collection, 'ROOM01'], ['list', spec.collection, 'ROOM01']
+        ])
         assert.equal(page.data.saving, true)
         assert.equal(cell(home)[spec.marker], false)
         await app.dispatch(page, 'save')
@@ -2382,6 +2458,8 @@ for (const spec of records) {
         if (result === 'refetch failure') check.reject(new Error('network down'))
         else check.resolve({ code: 0, data: result === 'empty list' ? [] : [{ ...saved,
           ...(result === 'different fields' ? { note: '旧内容' } : {}),
+          ...(result === 'missing identity' ? { _id: '' } : {}),
+          ...(result === 'partner record' ? { createdByMe: false } : {}),
           ...(result === 'different identity' ? { _id: 'other' } : {}) }] })
         await app.settle()
         if (result === 'match') {
@@ -2396,6 +2474,7 @@ for (const spec of records) {
           assert.equal(app.currentPage, home)
         } else {
           const modal = app.wx.modals.at(-1)
+          assert.deepEqual(app.wx.toasts, [], 'an unconfirmed result is not a success')
           assert.equal(modal.title, '保存失败')
           assert.equal(modal.showCancel, false)
           assert.equal(modal.content, result === 'refetch failure'
@@ -2418,6 +2497,64 @@ for (const spec of records) {
       })
     }
   }
+
+  test(`${spec.kind}: a timed-out add confirmed by read-back ignores the late response and returns only once`, async t => {
+    const app = setup(t)
+    const { home, page } = await openEditor(app, spec)
+    const saved = { _id: 'confirmed', ...spec.payload, note: '迟到应答' }
+    await app.dispatch(page, 'onNoteInput', value(saved.note))
+    const before = app.cloud.calls.length
+    const pending = cloudRoute(app, spec, 'add').defer()
+    const check = cloudRoute(app, spec, 'list').defer()
+    const saving = app.dispatch(page, 'save')
+    await app.advance(15000)
+    assert.equal(app.rendered(page).saving, true)
+    await app.dispatch(page, 'save')
+    assert.deepEqual(app.cloud.calls.slice(before).map(call => call.data.action), ['add', 'list'])
+    check.resolve({ code: 0, data: [saved] })
+    await saving
+    assert.equal(page.data.submitted, true)
+    assert.equal(cell(home)[spec.marker], true)
+    pending.resolve({ code: 0, record: saved })
+    await app.settle()
+    assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['已保存'])
+    assert.deepEqual(app.platformCalls.vibrateShort, [{ type: 'light' }])
+    assert.equal(writes(app).length, 1)
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
+    await app.dispatch(page, 'goBack')
+    await app.advance(1000)
+    assert.equal(app.currentPage, home)
+    assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
+  })
+
+  test(`${spec.kind}: a late save updates the calendar without clearing or closing the next editor`, async t => {
+    const app = setup(t)
+    const { home, page } = await openEditor(app, spec)
+    await app.dispatch(page, 'onNoteInput', value('第一条'))
+    const pending = cloudRoute(app, spec, 'add').defer()
+    const saving = app.dispatch(page, 'save')
+    await app.settle()
+    await app.dispatch(page, 'goBack')
+    await app.settle()
+    assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, '第一条')
+
+    app.wx.navigateTo({ url: editUrl(spec, { [spec.dateField]: '2026-09-18' }) })
+    await app.settle()
+    const next = app.currentPage
+    await app.dispatch(next, 'onNoteInput', value('另一条草稿'))
+    app.hide()
+    app.show()
+    pending.resolve({ code: 0, record: { _id: 'first', ...spec.payload, note: '第一条' } })
+    await saving
+    assert.equal(cell(home)[spec.marker], true)
+    assert.equal(writes(app).length, 1)
+    assert.equal(app.storage.recordTabSegment, spec.kind)
+    await app.advance(1000)
+    assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
+    assert.equal(app.currentPage, next)
+    assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, '另一条草稿')
+    assert.deepEqual(app.wx.toasts, [])
+  })
 
   test(`${spec.kind}: business rejection and acknowledged room repair preserve input without touching home`, async (t) => {
     const app = setup(t)
@@ -2517,6 +2654,56 @@ for (const spec of records) {
     await app.flush()
     assert.equal(app.currentPage.data.segment, spec.kind)
     assert.equal(app.storage.recordTabSegment, undefined)
+  })
+
+  test(`${spec.kind}: failed delete keeps the draft and requires fresh confirmation before retry`, async t => {
+    const saved = { _id: 'kept', ...spec.payload }
+    const other = { _id: 'other', ...spec.payload, [spec.dateField]: '2026-09-19',
+      ...(spec.kind === 'period' ? { status: 'unknown-end' } : {}) }
+    const key = draftKey(spec, saved._id)
+    const otherKey = draftKey(spec, other._id)
+    const otherDraft = JSON.stringify({ ...spec.fields, note: '另一条未保存' })
+    const app = setup(t, { storage: { [otherKey]: otherDraft } })
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved, other] })
+    const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
+    await app.dispatch(page, 'onNoteInput', value('保留这次修改'))
+    app.hide()
+    app.show()
+    cloudRoute(app, spec, 'remove').reject(new Error('network down'))
+    app.respondNext('showModal', { confirm: true })
+    await confirmDelete(app, page)
+    assert.equal(app.wx.modals.at(-1).title, '删除失败')
+    assert.equal(app.wx.modals.at(-1).content, '还不确定有没有删掉。回到列表刷新看看')
+    assert.deepEqual(app.wx.toasts, [])
+    assert.equal(app.currentPage, page)
+    assert.equal(page.data.deleting, false)
+    assert.equal(page.data.submitted, false)
+    assert.equal(page.data.note, '保留这次修改')
+    assert.equal(JSON.parse(app.storage[key]).note, '保留这次修改')
+    assert.equal(app.storage.recordTabSegment, undefined)
+    assert.equal(cell(home)[spec.marker], true)
+
+    await app.dispatch(page, 'onNoteInput', value('还可以继续改'))
+    const cancel = app.dispatch(page, 'delete')
+    await app.settle()
+    await app.dispatch(page, 'onConfirmationMask')
+    await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'confirm' }))
+    await app.advance(200)
+    await cancel
+    assert.equal(writes(app).length, 1, 'an exiting cancelled sheet cannot accept a late confirm')
+    assert.equal(page.data.note, '还可以继续改')
+
+    cloudRoute(app, spec, 'remove').reply({ code: 0 })
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [other] })
+    await confirmDelete(app, page)
+    await app.settle()
+    assert.deepEqual(writes(app).map(({ action, id }) => [action, id]), [['remove', 'kept'], ['remove', 'kept']])
+    assert.equal(app.currentPage, home)
+    assert.equal(cell(home)[spec.marker], false)
+    assert.equal(cell(home, '2026-09-19')[spec.marker], true)
+    assert.equal(app.storage[key], undefined)
+    assert.equal(app.storage[otherKey], otherDraft)
+    assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
   })
 
   test(`${spec.kind}: mask, close, drag and system back all cancel delete without native confirmation`, async (t) => {
