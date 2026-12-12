@@ -63,6 +63,7 @@ intent: "月刻 · 墨玉 现行动效、弹层、按压、焦点、惯性锁与
 |---|---|---|---|---|---|---|
 | `pageEnter` | 每页根 `.page`；记录页真实内容 `.record-content-reveal` | 页面打开时整页淡入；记录页首次加载骨架换成真实内容时整块淡入。只动透明度，位移会让固定背景跟着滚动 | `--duration-enter` 240ms，`--ease-out`，`both` | 不可中断，播完即止；页面或真实内容节点不重建不重播 | 照常播完 | none，页面或真实内容直接出现 |
 | `homeContentReveal` | 首页真实内容 `.content.home-content-reveal` | 首次加载骨架换成真实内容的那次挂载，日历、快捷与小结作为一整块淡入；只动透明度 | `--duration-enter` 240ms，`--ease-out`，`both` | 只在真实内容节点首次挂载时播放；后续 `setData` 不换类、不重播 | 照常播完 | none，真实内容直接出现 |
+| `welcomeRose` / `welcomeMint` | 首页一次性欢迎条旁的珊瑚与薄荷双心 | 成功加入或同房间从等待确认到配对后，首页首次展示欢迎时，两心从左右各 12rpx 外合拢。仅平移，不拦点按、读屏或进入图例 | `--duration-emphasis` 600ms，`--ease-out`，无延迟 | 同次停留刷新、翻月、同步胶囊更替均不重建；分享返回本身不触发 | 打开图例不重播，离页随已读欢迎卸载 | none，直接显示交叠双心和可点文案 |
 | `segmentPanelIn` | 记录页 `.segment-panel-a` / `.segment-panel-b` | 切换经期／欢乐时光时，新分段内容从右侧 12rpx 淡入 | `--duration-enter` 240ms，`--ease-out`，`both` | 再次切换交替类名从头播放；只影响当前分段内容 | 照常播完 | none，分段内容直接出现 |
 | `heroIn` | 绑定页 `.hero-icon` | 绑定页打开时品牌心淡入并轻微放大，无回弹 | 字面 0.6s，`--ease-out`，`both` | 不可中断，播完即止 | 确认面板遮挡或页面不可见时照常播完 | none，直接显示 |
 | `heroBloom` | 绑定页 `.hero.hero-bloom .brand-heart-secondary-echo` 与 `.brand-heart-ring-echo` | 创建房间成功那一刻（issue #167、#271），副心与外圈的半透明回声放大到 1.6 倍并淡出，播完即透明 | `--duration-emphasis` 600ms，`--ease-out`，`both` | 不可中断，播完即止；创建失败不播；再次 `onShow` 校验清掉 `justCreated` 时随类去掉，不重播；R8 分享返回的那一次保留建房卡且不自动跳转，下一次显示才恢复 | 确认面板遮挡或页面不可见时照常播完 | none：副心与外圈回声静止透明，不漾开 |

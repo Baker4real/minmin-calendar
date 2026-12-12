@@ -1,6 +1,6 @@
 const cloud = require('../../utils/cloud')
 const roomSession = require('../../utils/room')
-const { buildRoomShareCard } = require('../../utils/roomShare')
+const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
 const roomPresence = require('../../utils/roomPresence')
 const roomAccessOutcome = require('../../utils/roomAccessOutcome')
 const settingsFlow = require('../../utils/settingsFlow')
@@ -89,9 +89,7 @@ Page(withPageVisibility({
 
   async onShow() {
     restoreTabBarOnShow(this)
-    // Unknown and non-waiting states never expose the capsule's forward action.
-    wx.hideShareMenu()
-    this.setData({ calendarDensity: getSavedCalendarDensity() })
+    suspendInvitation(this, { calendarDensity: getSavedCalendarDensity() })
     probeReducedMotion(this)
     await this.resolveRoom()
   },
@@ -108,7 +106,7 @@ Page(withPageVisibility({
   async resolveRoom() {
     const room = await roomSession.getVerifiedActiveRoom()
     syncActiveRoom(this, room)
-    if (roomPresence.rememberRoomStatus(room && room.status)) {
+    if (roomPresence.rememberRoomStatus(this.data.roomStatus)) {
       wx.showToast({ title: 'TA 已加入', icon: 'none' })
     }
   },
@@ -170,7 +168,7 @@ Page(withPageVisibility({
     })
     const displayState = roomAccessOutcome.buildRoomDisplayStateFromAccessOutcome(result)
     if (displayState) {
-      this.setData(displayState)
+      suspendInvitation(this, displayState)
     }
   },
 
@@ -179,6 +177,7 @@ Page(withPageVisibility({
       confirm: panel => confirmationSheet(this).open(panel)
     })
     if (confirmation.kind !== 'confirmed') return confirmation
+    suspendInvitation(this)
     const result = await settingsFlow.clearLocalCache({ roomSession })
     syncActiveRoom(this, result.room)
     return result
@@ -234,15 +233,23 @@ Page(withPageVisibility({
   noop() {}
 }))
 
+function suspendInvitation(page, fields) {
+  wx.hideShareMenu()
+  page.setData({ ...fields, roomStatus: '', roomMemberLabel: '' })
+}
+
 function syncActiveRoom(page, room) {
+  const display = roomAccessOutcome.buildRoomDisplayState(room)
+  const waiting = canInviteToRoom({ roomStatus: room && room.status, roomCode: display.roomCode })
+  const roomStatus = waiting ? 'waiting' : room && room.status === 'paired' ? 'paired' : ''
   // roomCodeLoaded：首次解析完成前不出重试/去绑定操作，避免未绑定文案闪出可点入口
   page.setData({
     roomCodeLoaded: true,
-    roomStatus: room && room.status || '',
-    roomMemberLabel: membershipLabel(room && room.status),
-    ...roomAccessOutcome.buildRoomDisplayState(room)
+    roomStatus,
+    roomMemberLabel: membershipLabel(roomStatus),
+    ...display
   })
-  if (page.data.roomStatus === 'waiting' && page.data.roomCode) {
+  if (waiting) {
     wx.showShareMenu({ menus: ['shareAppMessage'] })
   } else {
     wx.hideShareMenu()

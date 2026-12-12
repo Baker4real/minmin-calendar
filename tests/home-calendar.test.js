@@ -538,6 +538,45 @@ test('a preloaded snapshot on a later month still reveals the current month once
   assert.equal(calendarFrames(home), 1)
 })
 
+test('welcome hearts mount once on pairing and leave the legend immediately usable in both motion modes', async t => {
+  for (const reducedMotion of [false, true]) {
+    await t.test(reducedMotion ? 'reduced' : 'normal', async t => {
+      const app = homeApp(t, { reducedMotion })
+      const home = await launch(app)
+      const hearts = () => visible('welcome-pair', app.rendered(home))
+      assert.equal(hearts(), false)
+      assert.equal(app.share(home).path, '/pages/bind/bind?roomCode=ROOM01')
+      app.hide()
+      app.show()
+      await app.settle()
+      assert.equal(hearts(), false)
+      assert.deepEqual(app.clipboard, [])
+      for (const collection of ['periods', 'memories']) listRoute(app, collection).reply(listed([], 'paired'))
+      await home.onPullDownRefresh()
+      await app.settle()
+      assert.equal(hearts(), true)
+      assert.equal(tagWith('welcome-pair').attrs['aria-hidden'], 'true')
+      assert.equal(app.rendered(home).partnerInvite, false)
+      await tap(app, home, tagWith('partner-welcome').attrs.bindtap)
+      assert.equal(sheet(app, home, 'infoSheet').name, '日历图例')
+      await closeSheet(app, home, 'infoSheet')
+      const start = home.setDataCalls.length
+      await home.onPullDownRefresh()
+      await app.settle()
+      assert.equal(hearts(), true)
+      assert.ok(home.setDataCalls.slice(start).every(patch => patch.partnerWelcome !== false))
+      app.hide()
+      app.show()
+      await app.settle()
+      assert.equal(hearts(), false)
+      app.wx.reLaunch({ url: '/pages/index/index' })
+      await app.settle()
+      assert.equal(visible('welcome-pair', app.rendered(app.currentPage)), false)
+      assert.equal(roomLookups(app), 0)
+    })
+  }
+})
+
 test('navbar legend button and one-time partner welcome both open the legend directly', async t => {
   const app = homeApp(t, { roomStatus: 'paired', storage: { roomCode: 'ROOM01', partnerWelcome: 'pending' } })
   const home = await launch(app)

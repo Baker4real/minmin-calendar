@@ -265,7 +265,13 @@ module.exports = {
       <button class="share-invite home-share-invite" open-type="share" hover-start-time="20" hover-stay-time="70" hover-class="home-share-invite-hover" aria-role="button" aria-label="发邀请">发邀请</button>
     </view>
     <!-- 一次性配对欢迎条：吸顶占位之后的正常文档流；整条直达图例，高度计入日历行高（issue #149、#215） -->
-    <view wx:if="{{partnerWelcome}}" class="partner-welcome" hover-start-time="20" hover-stay-time="70" hover-class="partner-welcome-hover" bindtap="openLegendSheet" aria-role="button" aria-label="已和 TA 连上。点按打开日历图例">已和 TA 连上。色带是经期，♥ 是欢乐时光，「预」是可能开始的日子。点这里或左上角看图例。</view>
+    <view class="welcome-slot">
+      <view wx:if="{{partnerWelcome}}" class="partner-welcome" hover-start-time="20" hover-stay-time="70" hover-class="partner-welcome-hover" bindtap="openLegendSheet" aria-role="button" aria-label="已和 TA 连上。点按打开日历图例">已和 TA 连上。色带是经期，♥ 是欢乐时光，「预」是可能开始的日子。左上角也能看图例。</view>
+      <view wx:if="{{partnerWelcome}}" class="welcome-pair" aria-hidden="true">
+        <view class="brand-heart welcome-heart-rose"></view>
+        <view class="brand-heart welcome-heart-mint"></view>
+      </view>
+    </view>
 
     <!-- 刷新失败重试句：正常文档流放在月份导航与日历之间，不遮月份标题；留驻到重试成功（issue #79） -->
     <view wx:if="{{refreshRetryVisible}}" class="refresh-retry" bindtap="retryRefresh" aria-role="button" aria-label="{{refreshRetryLabel}}" hover-start-time="20" hover-stay-time="70" hover-class="refresh-retry-hover">

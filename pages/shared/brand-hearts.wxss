@@ -50,9 +50,11 @@
 }
 
 /* The navbar positions the two slots; collapse the threads into one stroke at 44x40rpx. */
+.welcome-heart-rose,
 .nav-pair-mark .nav-pair-heart-rose {
   background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%22-122 -125 244 251%22 fill=%22none%22 stroke=%22%23FFAB9F%22 stroke-linejoin=%22round%22 stroke-width=%2221%22%3E%3Cpath d=%22M 0 82 C -11 69 -82 19 -82 -34 C -82 -76 -28 -92 0 -50 C 28 -92 82 -76 82 -34 C 82 19 11 69 0 82 Z%22/%3E%3C/svg%3E");
 }
+.welcome-heart-mint,
 .nav-pair-mark .nav-pair-heart-mint {
   background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%22-122 -125 244 251%22 fill=%22none%22 stroke=%22%239DE2CF%22 stroke-linejoin=%22round%22 stroke-width=%2221%22%3E%3Cpath d=%22M 0 82 C -11 69 -82 19 -82 -34 C -82 -76 -28 -92 0 -50 C 28 -92 82 -76 82 -34 C 82 19 11 69 0 82 Z%22/%3E%3C/svg%3E");
 }

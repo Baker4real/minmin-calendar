@@ -9,7 +9,7 @@ const { computeCalendarRowHeight } = require('../../utils/calendarRowHeight')
 const safeArea = require('../../utils/safeArea')
 const roomPresence = require('../../utils/roomPresence')
 const roomSession = require('../../utils/room')
-const { buildRoomShareCard } = require('../../utils/roomShare')
+const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
 const { withPageVisibility } = require('../../utils/pageVisibility')
 const {
   probeReducedMotion,
@@ -177,7 +177,7 @@ Page(withPageVisibility({
 
   onLoad() {
     this.refreshReducedMotion()
-    this.syncRoomSharing('')
+    this.syncRoomSharing(false)
     // 全应用共用一份 Room 记录（#193）：加载时订阅、卸载时退订，订阅回调只更新渲染数据。
     // 冷显示先保留骨架；已有快照或首次数据到达时才由 onShow / 订阅提交一次整月（#239）。
     this._unsubscribeRecords = roomRecordsSync.subscribe((state, change) => this.renderRecordsSync(state, change))
@@ -186,7 +186,6 @@ Page(withPageVisibility({
   onShow() {
     restoreTabBarOnShow(this)
     if (!this._pageViewport) this._pageViewport = readPageViewport()
-    this.syncRoomSharing(this.data.roomStatus)
     // 密度偏好在设置页切换；返回首页（tab onShow）时重读即刻生效，行高按新密度同一次重算。
     // 记录加载在这次调用里同步开始；配对状态随两份列表一起带回，不另查房间（#191）。
     const calendarDensity = this.getSavedCalendarDensity()
@@ -194,6 +193,7 @@ Page(withPageVisibility({
     // 隐藏期间的新到记录只在这次可见投影里消费一次（#222）。先跑 Room 归属检查，
     // 让换房清空照常发布，旧 Room 的日历和待播 id 都不会留到这次显示。
     const recordsState = roomRecordsSync.readCurrentRoom()
+    this.syncRoomSharing(this.data.partnerInvite && !roomPresence.isPartnerWelcomePending())
     const revealSnapshot = !this.data.hasLoadedHomeData && recordsState.hasLoadedRecords
     const newRecordIds = revealSnapshot ? [] : roomRecordsSync.consumeNewRecordIds()
     // 首帧由投影采样；已有日历才需要在这里判断是否跨日。
@@ -215,15 +215,15 @@ Page(withPageVisibility({
   },
 
   onShareAppMessage() {
+    const roomCode = roomSession.getRoomCode()
     return buildRoomShareCard({
-      roomCode: roomSession.getRoomCode(),
+      roomCode: this._inviteRoomCode === roomCode ? roomCode : '',
       roomStatus: this.data.roomStatus
     })
   },
 
-  syncRoomSharing(roomStatus) {
+  syncRoomSharing(enabled) {
     if (this.data.pageHidden) return
-    const enabled = roomStatus === 'waiting' && Boolean(roomSession.getRoomCode())
     if (this._shareMenuEnabled === enabled) return
     this._shareMenuEnabled = enabled
     if (enabled) wx.showShareMenu({ menus: ['shareAppMessage'] })
@@ -245,16 +245,29 @@ Page(withPageVisibility({
   presentLoadResult(result) {
     if (!result || !result.roomStatus || this.data.pageHidden) return
     if (!roomRecordsSync.claimPrompt(result)) return
-    if (roomPresence.rememberRoomStatus(result.roomStatus) && !this.data.partnerWelcome) {
-      roomPresence.markPartnerWelcomePending()
+    if (roomPresence.rememberRoomStatus(result.roomStatus)) {
       this.revealPendingPartnerWelcome()
+    } else if (result.roomStatus === 'waiting' && !this.data.partnerInvite) {
+      // 这次读取已确认重新进入等待，先前尚未显示的欢迎随之失效。
+      if (this.updateInvitation(result.roomStatus)) {
+        this.commitCalendar(this.withCalendarGeometry({ partnerInvite: true, partnerWelcome: false }))
+      }
     }
+  },
+
+  updateInvitation(roomStatus) {
+    // 设置已确认配对时，旧的等待快照不能在静默刷新途中或失败后重新开放邀请。
+    const waiting = roomStatus === 'waiting' && !roomPresence.isPartnerWelcomePending()
+    const roomCode = waiting ? roomSession.getRoomCode() : ''
+    this._inviteRoomCode = canInviteToRoom({ roomCode, roomStatus }) ? roomCode : ''
+    this.syncRoomSharing(Boolean(this._inviteRoomCode))
+    return Boolean(this._inviteRoomCode)
   },
 
   // 一次性配对欢迎（issue #149）：日历能显示时才挂上欢迎条，行高同一次 setData 计入它；
   // 渲染回调确认欢迎条已提交到视图层后才记为看过。骨架屏、失败或未绑定画面时保持待显示。
   revealPendingPartnerWelcome() {
-    if (this.data.partnerWelcome || this.data.partnerInvite || !this.data.hasLoadedHomeData || this.data.noRoom) return
+    if (this.data.pageHidden || this.data.partnerWelcome || this.data.roomStatus === 'waiting' || !this.data.hasLoadedHomeData || this.data.noRoom) return
     if (!roomPresence.isPartnerWelcomePending()) return
     this.commitCalendar(
       this.withCalendarGeometry({ partnerWelcome: true, partnerInvite: false }),
@@ -272,7 +285,7 @@ Page(withPageVisibility({
     this._partnerWelcomeSeen = false
     this.commitCalendar(this.withCalendarGeometry({
       partnerWelcome: false,
-      partnerInvite: this.data.roomStatus === 'waiting'
+      partnerInvite: Boolean(this._inviteRoomCode)
     }))
   },
 
@@ -363,21 +376,19 @@ Page(withPageVisibility({
       refreshing: state.refreshing,
       hasLoadedHomeData: state.hasLoadedRecords,
       roomStatus: state.roomStatus,
-      partnerInvite: false,
+      partnerInvite: this.updateInvitation(state.blockedOutcome ? '' : state.roomStatus),
       ...state.retry
     }
-    this.syncRoomSharing(state.roomStatus)
     if (state.blockedOutcome) {
       this.applyRoomStatusOutcome(state.blockedOutcome, fields)
       // 换了 Room 而清空的记录：行内 Room 状态先盖住日历，再把日历换成清空后的样子，背后不留上一个 Room（#193）
       if (shouldProjectCalendarChange) this.applyHomeCalendarState()
       return
     }
-    const partnerWelcome = this.data.partnerWelcome && state.roomStatus !== 'waiting'
+    const partnerWelcome = this.data.partnerWelcome && state.hasLoadedRecords && state.roomStatus !== 'waiting'
     Object.assign(fields, {
       noRoom: false,
       partnerWelcome,
-      partnerInvite: state.roomStatus === 'waiting' && !partnerWelcome,
       roomStatusTitle: '',
       roomStatusDesc: '',
       roomStatusActionText: '',

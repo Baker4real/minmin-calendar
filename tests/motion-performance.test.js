@@ -316,6 +316,8 @@ const ONE_SHOT_ANIMATIONS = {
   homeContentReveal: { duration: 'var(--duration-enter)', easing: 'var(--ease-out)' },
   bindReveal: { duration: 'var(--duration-enter)', easing: 'var(--ease-out)' },
   heroBloom: { duration: 'var(--duration-emphasis)', easing: 'var(--ease-out)' },
+  welcomeRose: { duration: 'var(--duration-emphasis)', easing: 'var(--ease-out)' },
+  welcomeMint: { duration: 'var(--duration-emphasis)', easing: 'var(--ease-out)' },
   dayDetailFade: { duration: 'var(--duration-state)', easing: 'var(--ease-out)' },
   calendarFlipNextA: { duration: 'var(--duration-enter)', easing: 'var(--ease-out)' },
   calendarFlipNextB: { duration: 'var(--duration-enter)', easing: 'var(--ease-out)' },
