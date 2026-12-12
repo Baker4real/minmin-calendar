@@ -27,6 +27,7 @@ async function leaveRoom(options = {}) {
 
   const roomSession = options.roomSession || roomSessionApi
   const result = await roomSession.leaveRoom()
+  if (result.kind === 'superseded') return finish(result)
   if (result.code !== 0) {
     return finish({ kind: 'failure', message: result.msg || '解除绑定失败，请稍后重试' })
   }
@@ -103,6 +104,9 @@ async function exportRecordsAsJson(options = {}) {
   const userDataPath = options.userDataPath || getUserDataPath(wxApi)
   const navigateToBind = options.navigateToBind || createNavigateToBind(wxApi)
   const hideLoading = createLoadingGuard(wxApi)
+  const roomCode = options.roomSession?.getRoomCode()
+  const isCurrent = repair => (!options.isCurrent || options.isCurrent()) &&
+    (!options.roomSession || (repair?.roomCode ?? roomCode) === roomSession.getRoomCode())
 
   if (options.confirmBeforeExport) {
     const confirmation = await confirmExport({ confirm: options.confirm })
@@ -114,10 +118,19 @@ async function exportRecordsAsJson(options = {}) {
   showLoading(wxApi, { title: '导出中...' })
   try {
     const client = createRoomDataClient(cloud, roomSession)
-    const snapshot = await roomRecordsSnapshot.loadExportRecordsSnapshot({ client })
+    const snapshot = await roomRecordsSnapshot.loadExportRecordsSnapshot({
+      client: { list: collection => isCurrent() ? client.list(collection) : { kind: 'superseded' } }
+    })
+    if (!isCurrent(snapshot.outcome?.repair)) {
+      hideLoading()
+      return { kind: 'superseded' }
+    }
     if (snapshot.kind !== 'success') {
       hideLoading()
-      return handleExportLoadFailure(wxApi, snapshot.outcome, () => exportRecordsAsJson(options), navigateToBind)
+      const current = () => isCurrent(snapshot.outcome.repair)
+      return handleExportLoadFailure(wxApi, snapshot.outcome,
+        () => current() ? exportRecordsAsJson(options) : { kind: 'superseded' },
+        () => { if (current()) navigateToBind() })
     }
 
     const payload = {
@@ -136,6 +149,7 @@ async function exportRecordsAsJson(options = {}) {
       wxApi,
       filePath,
       json,
+      isCurrent,
       confirm: options.confirm
     })
   } catch (error) {
@@ -207,7 +221,7 @@ function createRoomDataClient(cloud, roomSession) {
   if (!cloud || typeof cloud.createRoomDataClient !== 'function') {
     return null
   }
-  return cloud.createRoomDataClient({ roomSession })
+  return cloud.createRoomDataClient({ roomSession, requireListData: true })
 }
 
 function handleExportLoadFailure(wxApi, outcome, retryExport, navigateToBind) {
@@ -232,8 +246,10 @@ function createLoadingGuard(wxApi) {
 }
 
 // issue #150：分享失败只得到可识别的 share-failed，剪贴板只在用户明确选「复制成文字」后写入
-async function shareExportJson({ wxApi, filePath, json, confirm }) {
+async function shareExportJson(options) {
+  const { wxApi, filePath, json, confirm, isCurrent } = options
   const shared = await shareFile(wxApi, filePath)
+  if (!isCurrent()) return { kind: 'superseded' }
   if (shared === 'shared') {
     showToast(wxApi, { title: '导出成功' })
     return { kind: 'shared', filePath }
@@ -244,8 +260,9 @@ async function shareExportJson({ wxApi, filePath, json, confirm }) {
   }
 
   const choice = await chooseAfterShareFailure(confirm)
+  if (!isCurrent()) return { kind: 'superseded' }
   if (choice === 'retry') {
-    return shareExportJson({ wxApi, filePath, json, confirm })
+    return shareExportJson(options)
   }
   if (choice === 'copy') {
     try {

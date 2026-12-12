@@ -484,6 +484,25 @@ test('RoomSession leaveRoom keeps the cached room code when cloud revoke fails',
   assert.equal(storage.get('roomCode'), 'ROOM01')
 })
 
+test('RoomSession uncached reads and repairs cannot replace a newer binding or undo a completed leave', async () => {
+  for (const operation of ['getActiveRoom', 'repairCachedRoom']) {
+    for (const leave of [false, true]) {
+      const storage = createMemoryStorage()
+      const lookup = Promise.withResolvers()
+      const cloud = { callFunction: ({ name }) => name === 'getMyRoom' ? lookup.promise : { result: { code: 0 } } }
+      const session = createRoomSession({ storage, cloud })
+      const pending = session[operation]('')
+      await session.joinRoom('ROOM02')
+      if (leave) await session.leaveRoom()
+      lookup.resolve({ result: { code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } } })
+      const result = await pending
+      assert.equal(storage.get('roomCode'), leave ? '' : 'ROOM02', operation)
+      assert.notEqual(result.roomCode, 'ROOM01')
+      assert.equal(result.status, undefined)
+    }
+  }
+})
+
 function createMemoryStorage(initial = {}) {
   const values = { ...initial }
 

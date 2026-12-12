@@ -9,6 +9,8 @@ const { computeCalendarRowHeight } = require('../../utils/calendarRowHeight')
 const { dateDialSurface, dialMarkup } = require('./dateDialSurface.cjs')
 const { checkReview } = require('./reviewDialProof.cjs')
 const { checkJadeCalendar } = require('./calendarJadeProof.cjs')
+const { checkHomeLayout } = require('./homeLayout.cjs')
+const { checkTurn } = require('./homeLayoutMotion.cjs')
 
 function grids(width) {
   const wxml = readSource(path.resolve(__dirname, '../../pages/index/index.wxml'))
@@ -20,8 +22,8 @@ function grids(width) {
   const attrs = { recordFeedback: {}, calendarEmphasis: '', calendarFlip: '', calendarDensity: 'compact', calendarInfoMerged: false, selectedDate: '2026-06-20' }
   const selected = dayDetailsByDate[attrs.selectedDate]
   const start = wxml.indexOf('<view class="day-summary"')
-  const end = wxml.indexOf('<view wx:if="{{partnerInvite}}"', start)
-  assert.ok(start >= 0 && end > start, 'expected the day summary before the optional invitation')
+  const end = wxml.indexOf('<view class="home-sticky status-dock"', start)
+  assert.ok(start >= 0 && end > start, 'expected the day summary before the docking status')
   const summary = wxml.slice(start, end)
   const header = renderWxmlAttribute(summary, { selectedDateLabel: selected.title, selectedDaySummary: selected.summary })
     .replaceAll('<view', '<div').replaceAll('</view>', '</div>').replaceAll('<text', '<span').replaceAll('</text>', '</span>')
@@ -111,7 +113,9 @@ async function checkCalendarLayout(page, width) {
   }
   const review = await checkReview(page, width, css)
   const jade = await checkJadeCalendar(page, width, css)
-  return { ...result, summary: measured, review, jade }
+  const home = await checkHomeLayout(page, width, css)
+  const turn = await checkTurn(page, width)
+  return { ...result, summary: measured, review, jade, home, turn }
 }
 
 module.exports = { checkCalendarLayout }

@@ -61,7 +61,7 @@ function calendarGeometry({ viewport = DEFAULT_PAGE_VIEWPORT, days, density, nav
   })
   return {
     calendarRowHeightPx: row.heightPx, calendarInfoMerged: row.infoMerged,
-    dialSizePx: row.dialSizePx, reviewThreadLimit: row.reviewThreadLimit
+    dialSizePx: row.dialSizePx, dialGapPx: row.dialGapPx, reviewThreadLimit: row.reviewThreadLimit
   }
 }
 
@@ -143,6 +143,8 @@ const homePage = withPageVisibility({
     calendarReducedMotion: false,
     // 翻月方向记号（next-a/next-b/prev-a/prev-b）挂在 .calendar-days 上，空串即不滑动（issue #165）
     calendarFlip: '',
+    calendarRedirect: false,
+    pageHidden: false,
     // 一次性状态强调（today-a/today-b/predict-a/predict-b），只跟着触发它的那次日历提交（issue #165）
     calendarEmphasis: '',
     // 记录反馈：日期 → memory / period / both，只跟着那次变化的日历提交，首页隐藏时收掉（issue #167、#222）
@@ -215,15 +217,18 @@ const homePage = withPageVisibility({
       // Launch 已预载好时，首个整月提交同时带上可见状态，不再先提交一帧隐藏日历（#239）。
       this.renderRecordsSync(recordsState, { calendarChanged: true, recordChange: null }, { calendarDensity })
     } else if (hasHomeData && (!sameDay || newRecordIds.length)) {
-      this.applyHomeCalendarState({ today, newRecordIds }, {
-        fields: { calendarDensity },
-        preserveRecordFeedback: sameDay
-      })
+      this.applyHomeCalendarState({ today, newRecordIds }, { fields: { calendarDensity } })
     } else {
       this.commitCalendar(this.withCalendarGeometry({ calendarDensity }))
     }
     this.refreshReducedMotion()
-    return this.loadRecords()
+    // 返回时可能并入保存前发起的下拉。等这次加载落地再丢弃身份，旧回调不清除下一次保存。
+    const pending = this._returnFeedback
+    const load = this.loadRecords()
+    if (!pending) return load
+    return load.finally(() => {
+      if (this._returnFeedback === pending) this._returnFeedback = null
+    })
   },
 
   onShareAppMessage() {
@@ -438,7 +443,7 @@ const homePage = withPageVisibility({
   // overrides 决定投影：年月、今天，以及这次的记录变化（recordChange：投影据此给出记录成功反馈，
   // 随渲染数据一起提交，issue #167）。第二个参数是跟日历同一次提交的其他东西：flip / emphasis 是这次带的
   // 一次性记号（见 _calendarMarks），fields 是其他字段（选月面板），不覆盖投影和记号
-  applyHomeCalendarState(overrides = {}, { flip, emphasis, fields = {}, preserveRecordFeedback = false } = {}) {
+  applyHomeCalendarState(overrides = {}, { flip, emphasis, fields = {} } = {}) {
     const hasOwn = (key) => Object.prototype.hasOwnProperty.call(overrides, key)
     const { collections, roomPaired } = roomRecordsSync.getState()
     const today = hasOwn('today') ? overrides.today : util.formatDate(new Date())
@@ -455,6 +460,9 @@ const homePage = withPageVisibility({
       month = current.getMonth()
     }
 
+    // 只把这次返回待显示的本机记录与新到记录一起投影。同日两类由投影合并，已删除的 id 不再点亮。
+    const { recordChange = null, newRecordIds = [] } = overrides
+    if (reset || dateChanged || hasOwn('month') || recordChange) this._returnFeedback = null
     const state = buildHomeCalendarState({
       year,
       month,
@@ -465,9 +473,12 @@ const homePage = withPageVisibility({
       roomPaired,
       periodsSynced: collections.periods.synced,
       memoriesSynced: collections.memories.synced,
-      recordChange: hasOwn('recordChange') ? overrides.recordChange : null,
-      newRecordIds: hasOwn('newRecordIds') ? overrides.newRecordIds : []
+      recordChange,
+      newRecordIds: this._returnFeedback ? [...newRecordIds, this._returnFeedback] : newRecordIds
     })
+    if (this.data.pageHidden && recordChange && Object.keys(state.recordFeedback).length) {
+      this._returnFeedback = { collection: recordChange.collection, id: recordChange.record._id }
+    }
     this._calendarToday = today
     this._dayDetailsByDate = state.dayDetailsByDate
     this._reviewDates = state.reviewDates
@@ -485,10 +496,6 @@ const homePage = withPageVisibility({
       month,
       recapEntryRevision: this.data.recapEntryRevision + 1,
       ...(fields.hasLoadedHomeData === false ? this._clearedCalendarMarks() : this._calendarMarks({ flip, emphasis }))
-    }
-    // A remote arrival queued before an editor save must not erase that later save's feedback on return.
-    if (preserveRecordFeedback) {
-      update.recordFeedback = { ...state.recordFeedback, ...this.data.recordFeedback }
     }
     if (dateChanged && this.data.monthPickerMounted && !overrides.followToday) {
       Object.assign(update, buildJumpYearState(this.data.jumpYear, util.parseDate(today)))
@@ -522,7 +529,7 @@ const homePage = withPageVisibility({
   // 强调和反馈只跟着触发它们的那次提交，之后每次日历提交都去掉，换月或节点重建不会重播。
   // 翻月记号只由翻月（flip: 'next' / 'prev'）和即时替换（flip: 'none'：选月、回到今天）改写，别的提交不带它，
   // 类名不变就不重播。进行中（CALENDAR_FLIP_MS 内）同方向再翻只换数据、动画接着播，接续不续期；
-  // 反向或已播完就换记号从头播。数据总在这一次提交里更新，动画不推迟任何操作
+  // 反向从当前位移续接，播完再翻才从边缘进入。数据在同一次提交更新，动画不推迟操作。
   _calendarMarks({ flip, emphasis } = {}) {
     const marks = { calendarEmphasis: emphasis ? nextCalendarToken(this.data.calendarEmphasis, emphasis) : '' }
     if (flip === 'none') {
@@ -531,7 +538,9 @@ const homePage = withPageVisibility({
     } else if (flip) {
       const now = Date.now()
       const run = this._flipRun
-      if (!run || run.direction !== flip || now - run.startedAt >= CALENDAR_FLIP_MS) {
+      const active = run && now - run.startedAt < CALENDAR_FLIP_MS
+      if (!active || run.direction !== flip) {
+        marks.calendarRedirect = Boolean(active)
         this._flipRun = { direction: flip, startedAt: now }
         marks.calendarFlip = nextCalendarToken(this.data.calendarFlip, flip)
       }
@@ -547,6 +556,7 @@ const homePage = withPageVisibility({
 
   // WXS 已在视图层完成阻尼跟手与回弹；只有过阈值才到这里，页面仍只做一次既有翻月更新。
   onCalendarSwipe(detail) {
+    if (this.data.pageHidden || this.data.pageObscured || this.data.noRoom) return
     const decision = util.decideMonthSwipe(detail && detail.dx, detail && detail.dy)
     if (decision === 'next') this.nextMonth()
     else if (decision === 'prev') this.prevMonth()
@@ -703,7 +713,15 @@ const homePage = withPageVisibility({
     }
   },
 
+  onCalendarCancel(detail) {
+    this._cancelledTouchAt = detail.timeStamp
+  },
+
   onDayTap(e) {
+    if (this.data.pageHidden || this.data.noRoom) return
+    // 取消后平台可能迟一帧补发 tap。新触摸会主动解除，读屏点按也不会被长期锁住。
+    if (this._cancelledTouchAt != null && e.timeStamp >= this._cancelledTouchAt &&
+        e.timeStamp - this._cancelledTouchAt < CALENDAR_FLIP_MS && !e.currentTarget.dataset.side) return
     const date = e.currentTarget.dataset.date
     if (!Object.prototype.hasOwnProperty.call(this._dayDetailsByDate, date) || this.data.pageObscured) return
     if (date === this._explicitDate) return this.openSelectedDay()
@@ -811,6 +829,7 @@ const homePage = withPageVisibility({
   },
 
   clearRecordFeedback() {
+    this._returnFeedback = null
     if (Object.keys(this.data.recordFeedback || {}).length === 0) return
     this.setData({ recordFeedback: {} })
   },

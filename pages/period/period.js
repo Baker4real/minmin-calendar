@@ -130,11 +130,13 @@ Page(withPageVisibility({
       const landing = this.landOnRecordChange(recordChange)
       this._pendingSegment = landing.segment
     }
-    // 隐藏期间只保留落点和展开选择；onShow 用共享记录的最新状态补画（#224）。
-    if (this.data.pageHidden) return
+    const { periods, memories } = state.collections
+    // 普通变更等 onShow 补画（#224），但换房或失权清空的旧内容不等页面再次可见。
+    const cleared = !state.hasLoadedRecords && !periods.records.length && !memories.records.length &&
+      (this.data.periodCount || this.data.memoryCount || this.data.hasLoaded || this.data.memoryHasLoaded)
+    if (this.data.pageHidden && !cleared) return
     const today = util.formatDate(new Date())
     // 共享记录只在数据变化时替换列表。弱引用识别已画过的数组，不持有记录或副本。
-    const { periods, memories } = state.collections
     const redraw = this._renderedToday !== today || this._renderedPaired !== state.roomPaired
     const drawPeriods = redraw || this._pendingSegment === 'period' || this.data.hasLoaded !== periods.synced || !this._renderedLists.has(periods.records)
     const drawMemories = redraw || this._pendingSegment === 'memory' || !this._renderedLists.has(memories.records)
@@ -148,6 +150,13 @@ Page(withPageVisibility({
     }
     if (drawPeriods) Object.assign(update, this.periodProjection(state, today))
     if (drawMemories) Object.assign(update, this.memoryProjection(state, today))
+    if (cleared) {
+      this.periodYearChoices = {}
+      this.periodMonthChoices = {}
+      this.memoryMonthChoices = {}
+      update.periodContentMounts = {}
+      update.memoryContentMounts = {}
+    }
     const patch = changedFields(this.data, update)
     if (Object.keys(patch).length) this.setData(patch)
     if (drawPeriods || drawMemories) {
@@ -197,6 +206,7 @@ Page(withPageVisibility({
 
   addPeriod() {
     const state = roomRecordsSync.readCurrentRoom()
+    if (this.data.pageHidden && !state.hasLoadedRecords) return
     const periods = state.collections.periods.records
     const today = util.formatDate(new Date())
     const quickEntry = buildPeriodQuickEntry(periods, { today, periodsSynced: state.collections.periods.synced, roomPaired: state.roomPaired })
@@ -253,6 +263,7 @@ Page(withPageVisibility({
   },
 
   addMemory() {
+    if (this.data.pageHidden && !roomRecordsSync.readCurrentRoom().hasLoadedRecords) return
     const today = util.formatDate(new Date())
     wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl({ date: today }) })
   },
