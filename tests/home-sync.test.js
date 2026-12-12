@@ -500,6 +500,7 @@ test('a late snapshot cannot resurrect a memory deleted through its day detail; 
   const memories = m.defer()
   await showAgain(app)
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: old.date } } })
+  await app.dispatch(home, 'openSelectedDay')
   await app.settle()
   await app.dispatch(home, 'onDayRecordTap', { currentTarget: { dataset: { kind: 'memory', id: old._id } } })
   await app.settle()
@@ -558,6 +559,7 @@ test('a stale first period snapshot never replaces the locally saved period, and
   await app.settle()
   app.cloud.when({ name: 'dataOp', data: { action: 'update', collection: 'periods' } }).reply({ code: 0, record: edited })
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: saved.startDate } } })
+  await app.dispatch(home, 'openSelectedDay')
   await app.settle()
   await app.dispatch(home, 'onDayRecordTap', { currentTarget: { dataset: { kind: 'period', id: saved._id } } })
   await app.settle()
@@ -604,6 +606,7 @@ test('F2: a locally saved ongoing period stays unsynced until a complete list re
   assert.equal(today.isPeriod, true)
   assert.equal(today.ariaLabel, '6月26⁠日 周五 五月十二 今天 经期记录 经期进行中')
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: '2026-06-26' } } })
+  await app.dispatch(home, 'openSelectedDay')
   await app.settle()
   assert.equal(app.rendered(home).selectedDateLabel, '6月26⁠日 周五')
   assert.equal(app.rendered(home).selectedDayDetail.periods[0].range, '6月20⁠日–6月26⁠日（进行中）')
@@ -1039,13 +1042,13 @@ test('another quiet show reverses the refreshing pill after its entry', async t 
   assert.equal(app.rendered(home).syncStatusText, '')
 })
 
-// August 2026 has six actual calendar rows. At 375 x 619 the existing
-// geometry contract is 55px without an extra row: (619 - 84 - (404rpx * 0.5 + 3px)) / 6; welcome/retry still floors at 54px.
+// August 2026 has six rows. At 375 x 663, (663 - 84 - (492rpx * 0.5 + 3px)) / 6 = 55px;
+// welcome/retry still floors at 54px. At 619px both states now reach the floor.
 for (const banner of ['welcome', 'retry']) {
   test(`${banner} reserves calendar space and gives it back when cleared`, async t => {
     const app = homeApp(t, {
       now: '2026-08-26T12:00:00+08:00',
-      windowInfo: { windowWidth: 375, windowHeight: 619 },
+      windowInfo: { windowWidth: 375, windowHeight: 663 },
       storage: { roomCode: 'ROOM01', ...(banner === 'welcome' ? { partnerWelcome: 'pending' } : {}) }
     })
     const m = listRoute(app, 'memories').reply(success([]))

@@ -145,7 +145,7 @@ function buildHomeCalendarState({
     monthlyRecap,
     days,
     recordFeedback: buildRecordFeedback(days, feedbackChanges, { periods, memories, today }),
-    dayDetailsByDate: buildDayDetailsByDate(days, periods, memories, today, roomPaired)
+    dayDetailsByDate: buildDayDetailsByDate(days, { periods, memories, today, roomPaired, periodsSynced, memoriesSynced })
   }
 }
 
@@ -275,7 +275,12 @@ function isDateString(value) {
   return util.isValidDateString(value)
 }
 
-function buildDayDetailsByDate(days, periods, memories, today, roomPaired = false) {
+function dayRecordCount(label, count, synced) {
+  if (!synced) return label + '未同步'
+  return count ? label + ' ' + util.formatQuantity(count, '条') : ''
+}
+
+function buildDayDetailsByDate(days, { periods, memories, today, roomPaired, periodsSynced, memoriesSynced }) {
   const details = {}
   const periodRanges = periods.map(period => periodCoverage.projectPeriodRange(period, today))
   const periodKeys = buildStableDetailKeys(periods, 'period',
@@ -330,6 +335,10 @@ function buildDayDetailsByDate(days, periods, memories, today, roomPaired = fals
     const periodAction = isFuture ? null : buildPeriodEntry(periods, day.date, today, { completeOngoing: true, roomPaired })
     details[day.date] = {
       title: util.formatDisplayDate(day.date, { today, withWeekday: true }),
+      summary: [
+        dayRecordCount('经期', periodDetails.length, periodsSynced),
+        dayRecordCount('欢乐时光', memoryDetails.length, memoriesSynced)
+      ].filter(Boolean).join(' · ') || '无记录',
       subtitle: [day.lunarText, day.holidayName].filter(Boolean).join(' · '),
       isFuture,
       periodAction,

@@ -23,6 +23,42 @@
 }
 /* 同步胶囊样式与共享顶栏同源；首页只保留自己的页面状态。 */
 
+.day-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 88rpx;
+  color: var(--text-primary);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-assist);
+  transition: transform var(--duration-press) var(--ease-out);
+}
+.day-summary:active,
+.day-summary.day-summary-hover {
+  transform: scale(0.98);
+  transition: transform var(--duration-press-in) var(--ease-out);
+}
+.day-summary-copy {
+  flex: 1;
+  min-width: 0;
+}
+.day-summary-date {
+  display: block;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-control);
+  line-height: var(--line-height-snug);
+}
+.day-summary-count {
+  display: block;
+}
+.day-summary-link {
+  flex: none;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-control);
+}
+
 .partner-welcome,
 .partner-invite {
   display: block;
@@ -521,6 +557,7 @@ button.home-share-invite {
    （农历字框、节日/调休或信息行）留 2rpx：rpx 按段取整成整数 px，贴着槽顶画会在部分屏宽上压到「班」1px。
    经期中的今天同样显示这枚胶囊，下方色带独立表示经期。
    今天的状态强调（issue #165）用同一个框：两档密度的几何只写在这里，胶囊和光晕各自只写颜色 */
+.day-cell.selected .day-num::before,
 .day-cell.today .day-num::before,
 .calendar-days.calendar-emphasis-today-a .day-cell.today .day-num::after,
 .calendar-days.calendar-emphasis-today-b .day-cell.today .day-num::after {
@@ -536,6 +573,7 @@ button.home-share-invite {
   border-radius: var(--radius-full);
   pointer-events: none;
 }
+.calendar-density-compact .day-cell.selected .day-num::before,
 .calendar-density-compact .day-cell.today .day-num::before,
 .legend-sample.day-cell.today.calendar-density-compact .day-num::before,
 .calendar-density-compact .calendar-days.calendar-emphasis-today-a .day-cell.today .day-num::after,
@@ -548,6 +586,19 @@ button.home-share-invite {
 .day-cell.today .day-num::before {
   border: 2rpx solid rgba(196,160,210,0.55);
   background: rgba(255,171,159,0.14);
+}
+/* 选中填实，今天与选中重合时保留独立的细圈。 */
+.day-cell.selected .day-num {
+  color: var(--text-on-accent);
+}
+.day-cell.selected .day-num::before {
+  background: var(--text-primary);
+}
+.day-cell.today.selected .day-num::before {
+  border: 2rpx solid var(--text-primary);
+  background-clip: padding-box;
+  outline: 1px solid var(--text-on-accent);
+  outline-offset: -2px;
 }
 /* 今天的状态强调（issue #165）：回到今天时，日期胶囊的位置亮起一圈更亮、更粗的薰衣草描边再落回 0，只动透明度、播一次。
    形状、位置和胶囊重合（框见上），经期中的今天也照常围住日期，播完不留痕。
@@ -1633,6 +1684,13 @@ button.home-share-invite {
 .skeleton-status-bar {
   height: 88rpx;
 }
+.skeleton-day-summary {
+  height: 88rpx;
+  padding: var(--space-sm) 0;
+  box-sizing: border-box;
+  background-color: var(--glass-bg);
+  background-clip: content-box;
+}
 .skeleton-week-cell {
   height: 34rpx;
   margin: 0 10rpx;
@@ -1707,6 +1765,7 @@ button.home-share-invite {
   .partner-welcome,
   .home-share-invite,
   .back-today-inline-surface,
+  .day-summary,
   .home-status,
   .month-summary,
   .calendar-grid,
@@ -1735,6 +1794,8 @@ button.home-share-invite {
   .nav-btn.nav-btn-hover.disabled::before,
   .back-today-inline:active .back-today-inline-surface,
   .back-today-inline.back-today-inline-hover .back-today-inline-surface,
+  .day-summary:active,
+  .day-summary.day-summary-hover,
   .home-status:active,
   .home-status.home-status-hover,
   .day-cell:active,
