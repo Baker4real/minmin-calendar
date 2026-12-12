@@ -25,32 +25,25 @@ function inlineSvg(selector) {
   return decodeURIComponent(asset[1])
 }
 
-function gradient(svg, id) {
-  const match = svg.match(new RegExp(`<linearGradient id="${id}"[\\s\\S]*?<\\/linearGradient>`))
-  assert.ok(match, `expected ${id}`)
-  return match[0]
-}
-
-test('paired navbar hearts use dedicated small-size optics without changing the large badge', () => {
+test('paired navbar hearts keep the silk outlines with heavier strokes and no miniature reflections', () => {
   const generator = fs.readFileSync(path.join(root, 'tests/tools/generateBrandAssets.cjs'), 'utf8')
   const sourceHeart = /const HEART = '([^']+)'/.exec(generator)
   assert.ok(sourceHeart, 'the shared heart geometry comes from the brand generator')
 
-  for (const [name, color] of [['rose', '#FFAB9F'], ['lavender', '#C4A0D2']]) {
+  for (const [name, color] of [['rose', '#FFAB9F'], ['mint', '#9DE2CF']]) {
     const svg = inlineSvg(`.nav-pair-mark .nav-pair-heart-${name}`)
     assert.ok(svg.includes(sourceHeart[1]), `${name} keeps the same heart outline`)
-    const fill = gradient(svg, `${name}-fill`)
-    const fillOpacities = [...fill.matchAll(/stop-opacity="([^"]+)"/g)].map(match => match[1])
-    assert.deepEqual(fillOpacities, ['.52', '.34', '.20'], `${name} uses the 52%-20% small-size fill staircase`)
-    assert.ok(fill.includes(`stop-color="${color}"`))
-    const edge = gradient(svg, `${name}-edge`)
-    assert.ok(edge.includes('stop-color="#FFFFFF" stop-opacity=".92"'), `${name} has a 92% edge highlight`)
+    assert.ok(svg.includes('stroke="' + color + '"'))
+    assert.doesNotMatch(svg, /Gradient|#C4A0D2|stroke-opacity/i)
+    assert.equal((svg.match(/<path /g) || []).length, 1, 'one bold contour per small heart')
     assert.ok(!svg.includes('M -52 35'), `${name} drops the weak lower reflection at small size`)
     assert.ok(!svg.includes('<filter'), `${name} does not shrink an expensive blur filter into the navbar`)
     assert.ok(!/\b(?:href|src)=/.test(svg), `${name} has no external resource reference`)
 
     const largeBadge = inlineSvg(`.brand-heart-${name}`)
-    assert.ok(largeBadge.includes(`stop-color="${color}" stop-opacity=".36"`), `${name} large badge keeps its 36% fill`)
+    assert.ok(largeBadge.includes('stroke="' + color + '"'))
+    const stroke = image => Number(image.match(/stroke-width="([\d.]+)"/)[1])
+    assert.ok(stroke(svg) >= 3 * stroke(largeBadge), 'small strokes compensate for scaling')
   }
 })
 
@@ -62,6 +55,7 @@ test('pair mark follows only a paired Room and yields the whole title slot to th
   const titleTag = tags.find(tag => hasClass(tag, 'nav-title'))
   const syncTag = tags.find(tag => hasClass(tag, 'sync-pill'))
   assert.ok(pairTag && titleTag && syncTag)
+  assert.equal(pairTag.attrs['aria-hidden'], 'true')
   assert.equal(titleTag.attrs['wx:elif'], '{{title}}')
   assert.equal(syncTag.attrs['wx:if'], '{{syncStatusMounted}}')
   assert.match(fs.readFileSync(path.join(root, 'pages/index/index.wxml'), 'utf8'), /showPairMark: roomPaired/)

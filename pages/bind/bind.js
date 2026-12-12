@@ -5,11 +5,14 @@ const settingsFlow = require('../../utils/settingsFlow')
 const cloud = require('../../utils/cloud')
 const roomRecordsSync = require('../../utils/roomRecordsSync')
 const safeArea = require('../../utils/safeArea')
+const { getWindowWidth } = require('../../utils/wxWindow')
 const { withPageVisibility } = require('../../utils/pageVisibility')
 const { confirmationSheet, confirmationSheetData } = require('../../utils/confirmationSheet')
 const { probeReducedMotion } = require('../../utils/sheetLifecycle')
 
 const ROOM_CODE_LENGTH = 6
+// 原生 cursor-spacing 接收 px。提交行、输入下间距和键盘上留白共 140rpx。
+const JOIN_ACTION_SPACE_RPX = 140
 const ROOM_CODE_PLACEHOLDER = '输入\xA06\xA0位码'
 const ROOM_CODE_INPUT_ARIA_LABEL = '输入\xA06\xA0位房间码'
 const ROOM_CODE_REQUIRED_TEXT = '请输入\xA06\xA0位房间码'
@@ -59,6 +62,7 @@ Page(withPageVisibility({
     roomCode: '',
     roomStatus: '',
     joinCode: '',
+    joinActionSpace: Math.ceil(JOIN_ACTION_SPACE_RPX * (getWindowWidth() || 375) / 750),
     roomCodePlaceholder: ROOM_CODE_PLACEHOLDER,
     roomCodeInputAriaLabel: ROOM_CODE_INPUT_ARIA_LABEL,
     roomCodeRequiredText: ROOM_CODE_REQUIRED_TEXT,
@@ -67,6 +71,7 @@ Page(withPageVisibility({
     errorMsg: '',
     needUnbind: false,
     checkFailed: false,
+    checkingRoom: false,
     justCreated: false,
     restoredNotice: '',
     leaveRecoveryNotice: '',
@@ -98,6 +103,8 @@ Page(withPageVisibility({
   },
 
   async checkRoom(options = {}) {
+    if (this.data.checkingRoom || this.data.loading) return
+    this.setData({ checkingRoom: true })
     const returningFromShare = options.returningFromShare === true
     const firstCheck = this.data.verifying
     if (firstCheck && !this._openingCalendarHintTimer && !this.data.openingCalendarHint) {
@@ -119,8 +126,15 @@ Page(withPageVisibility({
     this.pendingInviteCode = ''
     if (room.bound) {
       // issue #102：已绑定冷启动直达首页，不再停在绑定页多点一次「进入应用」
-      // review #99：重校验清空一次性旗标——「进入应用」只在跳转失败或刚创建房间时出现
-      this.setData({ bound: true, roomCode: room.roomCode, roomStatus: room.status || '', errorMsg: '', needUnbind: false, justCreated: returningFromShare ? this.data.justCreated : false, checkFailed: false, homeJumpFailed: false, leaveRecoveryNotice: '', verifying: false, openingCalendarHint: false })
+      // 分享返回不自动跳走；原房间仍在等待时才保留邀请与恢复提示。
+      const justCreated = returningFromShare && this.data.justCreated &&
+        this.data.roomCode === room.roomCode && room.status === 'waiting'
+      this.setData({
+        bound: true, roomCode: room.roomCode, roomStatus: room.status || '',
+        justCreated, restoredNotice: justCreated ? this.data.restoredNotice : '',
+        errorMsg: '', needUnbind: false, checkingRoom: false, checkFailed: false,
+        homeJumpFailed: false, leaveRecoveryNotice: '', verifying: false, openingCalendarHint: false
+      })
       if (!returningFromShare) this.goHome()
       return
     }
@@ -132,9 +146,11 @@ Page(withPageVisibility({
       errorMsg: room.errorMsg || '',
       needUnbind: false,
       justCreated: false,
+      restoredNotice: '',
       homeJumpFailed: false,
       // 校验失败（网络/云端异常）时给出可点重试；未绑定没有错误文案，不出重试
       checkFailed: Boolean(room.errorMsg),
+      checkingRoom: false,
       verifying: false,
       revealed: true,
       openingCalendarHint: false
@@ -152,11 +168,13 @@ Page(withPageVisibility({
   },
 
   switchTab(e) {
-    this.setData({ tab: e.currentTarget.dataset.tab, errorMsg: '' })
+    if (this.data.loading) return
+    this.setData({ tab: e.currentTarget.dataset.tab, errorMsg: '', needUnbind: false })
   },
 
   onCodeInput(e) {
-    this.setData({ joinCode: normalizeRoomCode(e.detail.value), errorMsg: '' })
+    if (this.data.loading) return
+    this.setData({ joinCode: normalizeRoomCode(e.detail.value), errorMsg: '', needUnbind: false })
   },
 
   onCodeFocus() {
@@ -168,25 +186,33 @@ Page(withPageVisibility({
   },
 
   async createRoom() {
-    if (this.data.loading) return
-    this.setData({ loading: true, errorMsg: '', checkFailed: false })
+    if (this.data.loading || this.data.checkingRoom || this.data.bound) return
+    this.setData({ loading: true, errorMsg: '', checkFailed: false, needUnbind: false })
     const res = await roomSession.createRoom()
     if (res.code === 0) {
+      // 创建接口也可能返回已有成员的房间，不能把已配对结果当作新邀请。
+      if (res.room.status === 'paired') {
+        this.setData({ bound: true, roomCode: res.roomCode, roomStatus: 'paired', leaveRecoveryNotice: '', loading: false })
+        this.goHome()
+        return
+      }
       // issue #102：创建后引导——本次会话内在房间码区域提示「把房间码发给 TA」（onShow 重校验后清除）
       this.setData({ bound: true, roomCode: res.roomCode, roomStatus: 'waiting', needUnbind: false, justCreated: true, leaveRecoveryNotice: '', loading: false })
       wx.vibrateShort({ type: 'light' })
       const restoredNotice = await restoredRoomNotice()
-      if (restoredNotice) this.setData({ restoredNotice })
+      if (restoredNotice && this.data.justCreated && this.data.roomCode === res.roomCode) {
+        this.setData({ restoredNotice })
+      }
     } else {
       this.setData({ errorMsg: res.msg, needUnbind: res.reason === 'already-in-other-room', loading: false })
     }
   },
 
   async joinRoom() {
-    if (this.data.loading) return
+    if (this.data.loading || this.data.checkingRoom || this.data.bound) return
     const code = normalizeRoomCode(this.data.joinCode)
     if (code.length !== 6) return
-    this.setData({ loading: true, errorMsg: '', checkFailed: false })
+    this.setData({ loading: true, errorMsg: '', checkFailed: false, needUnbind: false })
     const res = await roomSession.joinRoom(code)
     if (res.code === 0) {
       this.setData({ bound: true, roomCode: res.roomCode, roomStatus: 'paired', needUnbind: false, leaveRecoveryNotice: '', loading: false })

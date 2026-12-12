@@ -242,13 +242,15 @@ Removed from original: neon green, hot pink, cyan, bright gold. Too aggressive f
 
 绑定页与其他页面共用同一套墨玉角色。#86–#89 的独立紫粉试点已于 #104 退役，不恢复页面级色板。
 
-试点后绑定页的情绪点自 #271 起是与高清邀请卡同源的交叠双琉璃心：`pages/shared/brand-hearts.wxml` 以零请求内联 SVG 绘制一暖玫瑰、一柔薰衣草微错位交叠的半透明徽章，路径、玻璃填充、边缘与高光语义来自 #265；绑定页 `.hero-icon` 与首页未绑定 `.no-room-icon` 共用同一模板并 `aria-hidden="true"`，不再使用文本心形。绑定页保留 `heroIn` 无回弹入场，首页只在徽章容器保留既有 `pulse`；外圈及涟漪柔光登记为 `0 0 24rpx rgba(255,171,159,0.14)`，不叠第二层常驻动画。成功标题 `.bound-status` 仍是主色玫瑰 `#FFAB9F`，在墨色卡合成面上 ≥4.5:1，由 `tests/secondary-affordance-contrast.test.js` 钉住。
+启动双心（#314）：`pages/shared/brand-hearts.wxml` 用内联 SVG 画出珊瑚与薄荷两束交叠的丝线，各用四条轮廓在心尖汇合。外围贝母色长短刻度只呼应日期圆盘，不表示进度。绑定页 `.hero-icon` 与首页未绑定 `.no-room-icon` 共用模板，整组 `aria-hidden="true"`、不拦点。小尺寸配对标记保留 44×40rpx 槽位，两束分别合为一道加粗轮廓，不带刻度、反光或动画。绑定页保留 `heroIn` 无回弹入场，首页只在大徽章容器保留既有 `pulse`；外圈及涟漪柔光为 `0 0 24rpx rgba(255,171,159,0.14)`。成功标题 `.bound-status` 使用珊瑚色，在墨玉底上 ≥4.5:1。`node tests/tools/brandHeartsProof.cjs` 检查四档宽度下的大小标记、减弱动效与合成首屏布局。
+
+未选择绑定方式时两个入口等权，选中后轨道保持原位。输入房间码时，位数以 `status` 朗读，原生键盘按 140rpx 换算像素为提交行留白。提交期间锁定入口与输入，失败后保留原码。成员冲突由用户明确确认解绑，改码时撤下旧冲突提示。重复校验不另发请求。
 
 启动首屏校验中（issue #115）：第一次房间校验出结果前默认只渲染品牌心，`heroIn` 0.6s 入场保持不变；issue #220 起，校验持续约 800ms 后才在心形下方加一行「正在打开日历…」，校验完成即撤掉，更快完成时不出现；不渲染创建/加入卡、已绑定卡和错误条。已绑定则继续只留心并进入首页，只有跳转失败才露出已绑定卡和「进入应用」。未绑定或校验失败时，心下面的大标题和说明与卡片（失败时连同错误条和「重试」）同一刻用 `bindReveal` 显现：透明度 0→1，自 `translateY(16rpx)` 回到 0，时长 `var(--duration-enter)`，曲线 `var(--ease-out)`；大标题和说明自 issue #167 起加入这次显现，不再在卡片淡入时先硬切出来。减弱动效下这次显现立即出现，无位移、无淡入。再次 `onShow` 或点「重试」不回到只留心的校验中。
 
 建好房间（issue #167、#271）：创建成功是真正存下的绑定，这一刻给一次回应。副心回声 `.brand-heart-secondary-echo` 与外圈 `.brand-heart-ring-echo` 向外轻漾一次（`heroBloom`：透明度 0.6→0、放大到 1.6 倍，`var(--duration-emphasis)`、`var(--ease-out)`）；两层平时和播完都透明，减弱动效下 `animation: none` 并保持静止透明。已绑定卡换下创建表单时用同一个 `bindReveal` 显现（`.premium-card.bound-reveal`），外层 `.bind-reveal` 早已播完，两段不叠加。卡里的主次和分享不变：「发给 TA」仍是唯一主按钮，「进入应用」是幽灵次按钮（issue #149）。记号是 `justCreated`：创建失败不漾开；之后再次 `onShow` 校验清掉它（R8 分享返回的那一次保留建房卡且不自动跳转，下一次显示才恢复），涟漪和卡片显现都不重播，徽章本身的 `heroIn` 也不重播。加入房间成功不弹 toast，直接进首页，由首页一次性配对欢迎条接着说明（issue #149、#211），绑定页不再加动效。护栏：`tests/bind-room-flow.test.js`、`tests/motion-performance.test.js`。
 
-已绑定卡的主次（issue #149、#271）：刚创建房间时「发给 TA」（原生分享按钮，整宽玫瑰实底）是唯一主操作；「进入应用」是幽灵次按钮 `.btn-ghost`——透明底、1.5px 玫瑰描边、玫瑰字，与主按钮同为整宽和 `--radius-md`，上下 12px 内边距与 88rpx 最小高度并存，320px 宽下触控高度仍 ≥44px；按下缩到 0.95，无投影，减弱动效下无过渡。刚创建后点它而跳转失败，主次不变。只有已有房间的首页跳转失败时，「进入应用」才以 `.btn-premium` 主按钮出现作为恢复。护栏：`tests/bind-room-flow.test.js`、`tests/secondary-affordance-contrast.test.js`、`tests/narrow-screen-geometry.test.js`。
+已绑定卡的主次（#149、#271、#314）：刚创建房间时「发给 TA」（原生分享按钮，整宽珊瑚实底）是唯一主操作；「进入应用」是幽灵次按钮 `.btn-ghost`，透明底、1.5px 珊瑚描边、珊瑚字，与主按钮同为整宽和 `--radius-md`，上下 12px 内边距与 88rpx 最小高度并存，320px 宽下触控高度仍 ≥44px；按下缩到 0.95，无投影，减弱动效下无过渡。刚创建后点它而跳转失败，主次不变。分享返回仅在原房间仍等待配对时保留邀请和恢复数量；已配对、状态未知或换房时改以「进入应用」为主操作。已有房间跳转失败也由同一主操作兜底。护栏：`tests/bind-room-flow.test.js`、`tests/secondary-affordance-contrast.test.js`、`tests/narrow-screen-geometry.test.js`。
 
 #271 跨页凭证契约：绑定与设置共用 `pages/shared/room-code.wxss` 的 `.room-credential-ticket` 墨色内凹票根（52% 墨色、20% 玫瑰细边、`inset 0 2rpx 6rpx rgba(0,0,0,0.28)`），房间码左对齐。两处 `.copy-btn` 均为 88rpx 透明触控热区，内部 `.copy-btn-surface` 为 60rpx 高、`padding: 0 28rpx`、14% 玫瑰淡底、45% 玫瑰描边、暖玫瑰字与 `--radius-full` 的修长胶囊；外层、内层和 `::before` 全部 `box-shadow: none`，按压只缩放，不再登记实色填充或柔光层。玫瑰字在票根与淡底实际合成面上 ≥4.5:1，由 `tests/secondary-affordance-contrast.test.js` 钉住。
 
