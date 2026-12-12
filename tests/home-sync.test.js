@@ -1042,13 +1042,13 @@ test('another quiet show reverses the refreshing pill after its entry', async t 
   assert.equal(app.rendered(home).syncStatusText, '')
 })
 
-// August 2026 has six rows. At 375 x 663, (663 - 84 - (492rpx * 0.5 + 3px)) / 6 = 55px;
+// August 2026 has six rows. At 375 x 791, (791 - 84 - 128 - (492rpx * 0.5 + 3px)) / 6 = 55px;
 // welcome/retry still floors at 54px. At 619px both states now reach the floor.
 for (const banner of ['welcome', 'retry']) {
   test(`${banner} reserves calendar space and gives it back when cleared`, async t => {
     const app = homeApp(t, {
       now: '2026-08-26T12:00:00+08:00',
-      windowInfo: { windowWidth: 375, windowHeight: 663 },
+      windowInfo: { windowWidth: 375, windowHeight: 791 },
       storage: { roomCode: 'ROOM01', ...(banner === 'welcome' ? { partnerWelcome: 'pending' } : {}) }
     })
     const m = listRoute(app, 'memories').reply(success([]))

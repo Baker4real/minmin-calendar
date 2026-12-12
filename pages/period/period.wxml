@@ -146,7 +146,7 @@
       </view>
     </view>
 
-    <view wx:else class="record-segment memory-segment {{memoryLoading && !memoryHasLoaded ? 'record-skeleton' : 'record-content-reveal'}}">
+    <view wx:else class="record-segment memory-segment {{memoryLoading && !memoryCount ? 'record-skeleton' : 'record-content-reveal'}}">
       <!-- 与周期概览对称：只有成功同步后的数字才作为事实呈现；首次加载与失败保留同高占位。 -->
       <view wx:if="{{memoryLoading || !memoryHasLoaded || memoryCount > 0}}" class="cycle-card memory-overview glass-surface">
         <view class="overview-heading"><text class="card-label">共同点滴</text></view>
@@ -170,7 +170,7 @@
         </view>
       </view>
 
-      <view wx:if="{{memoryLoading && !memoryHasLoaded}}" class="skeleton-cta" data-segment="memory" aria-hidden="true"></view>
+      <view wx:if="{{memoryLoading && !memoryCount}}" class="skeleton-cta" data-segment="memory" aria-hidden="true"></view>
       <view wx:else class="btn-premium button-primary" bindtap="addMemory" aria-role="button" aria-label="记欢乐时光" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">
         <view class="ui-icon ui-icon-plus ui-icon-28" aria-hidden="true"></view>
         <text>记欢乐时光</text>
@@ -179,15 +179,17 @@
       <!-- 未同步（从未读取成功）：重试是可识别的操作，不是与空列表一样的安静说明；
            本机已保存、还没同步的记录照常列在它下面（#194） -->
       <view wx:if="{{memoryLoadFailed && !memoryHasLoaded && !memoryLoading}}" class="empty-state record-empty load-failed" bindtap="loadMemoryData" aria-role="button" aria-label="加载失败，点按重试" hover-start-time="20" hover-stay-time="70" hover-class="load-failed-hover">
-        <text class="load-failed-text">欢乐时光加载失败</text>
+        <text wx:if="{{memoryCount}}" class="load-failed-text">欢乐时光未同步，暂时只显示本机记录</text>
+        <text wx:else class="load-failed-text">欢乐时光加载失败</text>
         <view class="btn-premium button-primary retry-btn" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">重试</view>
       </view>
       <view wx:if="{{memoryLoadFailed && memoryHasLoaded && !memoryLoading}}" class="list-retry" bindtap="loadMemoryData" aria-role="button" aria-label="刷新失败，点按重试" hover-start-time="20" hover-stay-time="70" hover-class="list-retry-hover">
         <text class="list-retry-text">刷新失败，正在显示上次的内容</text>
         <text class="retry-action" aria-hidden="true">重试</text>
       </view>
-      <!-- 欢乐时光月份分组：首月默认展开；双层网格保留行动画，收起时读屏与点按都隔离。 -->
-      <view wx:if="{{memoryCount > 0 && !memoryLoading}}" class="memory-month-list">
+      <view wx:if="{{memoryLoading && memoryCount}}" class="record-empty" aria-role="status" aria-label="正在同步欢乐时光">正在同步欢乐时光</view>
+      <!-- 重试期间保留本机记录和展开位置，只有尚无内容时才用列表骨架。 -->
+      <view wx:if="{{memoryCount > 0}}" class="memory-month-list">
         <view class="premium-card glass-surface month-card" wx:for="{{memoryGroups}}" wx:key="key" wx:for-item="group">
           <view class="month-header {{group.expanded ? 'month-header-expanded' : ''}}" bindtap="toggleMonth" data-key="{{group.key}}" aria-role="button" aria-label="{{group.ariaLabel}}" aria-expanded="{{group.expanded}}" hover-start-time="20" hover-stay-time="70" hover-class="month-header-hover">
             <view class="month-header-main">
@@ -200,12 +202,17 @@
             <view class="disclosure-inner fold-inner" wx:if="{{group.expanded || memoryContentMounts[group.key]}}">
               <view class="list-item" wx:for="{{group.records}}" wx:key="_id" bindtap="editMemory" data-id="{{item._id}}" aria-role="button" aria-label="{{item.ariaLabel}}" hover-start-time="20" hover-stay-time="70" hover-class="list-item-hover">
                 <view class="memory-left">
-                  <text class="memory-heart" aria-hidden="true">♥</text>
-                  <view class="memory-info">
-                    <view wx:if="{{item.note}}" class="memory-note">{{item.note}}</view>
-                    <view class="memory-date">
-                      <text>{{item.dayLabel}}</text><text wx:if="{{item.authorLabel}}" class="memory-author"> · {{item.authorLabel}}</text>
+                  <view class="memory-date">
+                    <text>{{item.dayLabel}}</text>
+                    <view class="memory-weekday">
+                      <text>{{item.weekday}}</text>
+                      <text class="memory-heart" aria-hidden="true">♥</text>
                     </view>
+                  </view>
+                  <view class="memory-info">
+                    <text wx:if="{{item.authorLabel}}" class="memory-author">{{item.authorLabel}}</text>
+                    <view wx:if="{{item.note}}" class="memory-note">{{item.note}}</view>
+                    <view wx:if="{{!item.note}}" class="memory-no-note">未写正文</view>
                   </view>
                 </view>
                 <view class="ui-icon ui-icon-right ui-icon-24 memory-arrow" aria-hidden="true"></view>
@@ -221,16 +228,18 @@
         <text class="record-guide">还没有欢乐时光</text>
       </view>
 
-      <view wx:if="{{memoryLoading}}" class="skeleton-card glass-surface" aria-role="status" aria-label="正在加载欢乐时光">
-        <view class="skeleton-month" aria-hidden="true"></view>
-        <view class="skeleton-item" wx:for="{{[0, 1, 2]}}" wx:key="*this">
-          <view class="skeleton-dot"></view>
-          <view class="skeleton-body">
-            <view class="skeleton-line skeleton-line-title"></view>
-            <view class="skeleton-line skeleton-line-sub"></view>
+      <block wx:if="{{!memoryCount}}">
+        <view wx:if="{{memoryLoading}}" class="skeleton-card glass-surface" aria-role="status" aria-label="正在加载欢乐时光">
+          <view class="skeleton-month" aria-hidden="true"></view>
+          <view class="skeleton-item" wx:for="{{[0, 1, 2]}}" wx:key="*this">
+            <view class="skeleton-dot"></view>
+            <view class="skeleton-body">
+              <view class="skeleton-line skeleton-line-title"></view>
+              <view class="skeleton-line skeleton-line-sub"></view>
+            </view>
           </view>
         </view>
-      </view>
+      </block>
     </view>
     </view>
   </view>

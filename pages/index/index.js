@@ -17,6 +17,7 @@ const {
 } = require('../../utils/sheetLifecycle')
 const { syncPill } = require('../../utils/syncPill')
 const { homepageSheetData, homepageSheets } = require('./homepageSheets')
+const { createDateDial } = require('./dateDial')
 
 // 与 pages/settings/settings.js 共享同一存储键；写入方在设置页
 const CALENDAR_DENSITY_STORAGE_KEY = 'calendarDensity'
@@ -40,7 +41,7 @@ function readPageViewport() {
     if (typeof wx !== 'undefined' && wx && typeof wx.getWindowInfo === 'function') {
       const info = wx.getWindowInfo()
       if (info && info.windowWidth > 0 && info.windowHeight > 0) {
-        return { viewportWidth: info.windowWidth, viewportHeight: info.windowHeight }
+        return { viewportWidth: info.windowWidth, viewportHeight: info.windowHeight, pixelRatio: info.pixelRatio }
       }
     }
   } catch (e) {
@@ -60,7 +61,7 @@ function calendarGeometry({ viewport = DEFAULT_PAGE_VIEWPORT, days, density, nav
     showPartnerWelcome,
     showRefreshRetry
   })
-  return { calendarRowHeightPx: row.heightPx, calendarInfoMerged: row.infoMerged }
+  return { calendarRowHeightPx: row.heightPx, calendarInfoMerged: row.infoMerged, dialSizePx: row.dialSizePx }
 }
 
 const DAY_CELL_TEMPLATE_FIELDS = new Set([
@@ -109,6 +110,8 @@ Page(withPageVisibility({
     year: INITIAL_VIEW_DATE.getFullYear(),
     month: INITIAL_VIEW_DATE.getMonth(),
     weekDays: ['日','一','二','三','四','五','六'],
+    dialMarks: Array.from({ length: 31 }, (_, index) => index + 1),
+    dialPainted: false,
     jumpMonth: 0,
     ...buildJumpYearState(INITIAL_VIEW_DATE.getFullYear(), INITIAL_VIEW_DATE),
     ...monthNavState(INITIAL_VIEW_DATE.getFullYear(), INITIAL_VIEW_DATE.getMonth()),
@@ -195,7 +198,7 @@ Page(withPageVisibility({
         preserveRecordFeedback: sameDay
       })
     } else {
-      this.setData(this.withCalendarGeometry({ calendarDensity }))
+      this.commitCalendar(this.withCalendarGeometry({ calendarDensity }))
     }
     this.refreshReducedMotion()
     return this.loadRecords()
@@ -243,7 +246,7 @@ Page(withPageVisibility({
   revealPendingPartnerWelcome() {
     if (this.data.partnerWelcome || this.data.partnerInvite || !this.data.hasLoadedHomeData || this.data.noRoom) return
     if (!roomPresence.isPartnerWelcomePending()) return
-    this.setData(
+    this.commitCalendar(
       this.withCalendarGeometry({ partnerWelcome: true, partnerInvite: false }),
       () => {
         roomPresence.markPartnerWelcomeSeen()
@@ -257,7 +260,7 @@ Page(withPageVisibility({
   dismissSeenPartnerWelcome() {
     if (!this.data.partnerWelcome || !this._partnerWelcomeSeen) return
     this._partnerWelcomeSeen = false
-    this.setData(this.withCalendarGeometry({
+    this.commitCalendar(this.withCalendarGeometry({
       partnerWelcome: false,
       partnerInvite: this.data.roomStatus === 'waiting'
     }))
@@ -281,12 +284,63 @@ Page(withPageVisibility({
   },
 
   onReady() {
+    this._dialReady = true
     this.refreshReducedMotion()
+  },
+
+  commitCalendar(patch, afterRender) {
+    if (patch.hasLoadedHomeData === false || patch.calendarReducedMotion) Object.assign(patch, this.releaseDateDial())
+    this.setData(patch, () => {
+      if (afterRender) afterRender()
+      this.syncDateDial()
+    })
+  },
+
+  releaseDateDial() {
+    this._dialQuery = null
+    if (this._dial) this._dial.stop()
+    this._dial = null
+    return this.data.dialPainted ? { dialPainted: false } : {}
+  },
+
+  syncDateDial() {
+    const { hasLoadedHomeData, pageHidden, pageObscured, noRoom, calendarReducedMotion, dialSizePx } = this.data
+    if (!this._dialReady || !hasLoadedHomeData || pageHidden || pageObscured || noRoom || calendarReducedMotion || this._dialFailed) return
+    const fallback = () => {
+      this._dialFailed = true
+      const reset = this.releaseDateDial()
+      if (this.data.dialPainted) this.setData(reset)
+    }
+    try {
+      if (this._dial && this._dial.size === dialSizePx) {
+        this._dial.show(this.data.dateDial.digits)
+        return
+      }
+      if (this._dial) this.releaseDateDial()
+      if (!wx.createSelectorQuery || this._dialQuery) return
+      const request = this._dialQuery = {}
+      wx.createSelectorQuery().in(this).select('.dial-canvas').fields({ node: true, size: true }).exec(result => {
+        if (this._dialQuery !== request) return
+        this._dialQuery = null
+        const node = result && result[0] && result[0].node
+        if (!node) return fallback()
+        try {
+          this._dial = createDateDial(node, this.data.dialSizePx, this._pageViewport.pixelRatio || 1, fallback)
+          this._dial.show(this.data.dateDial.digits)
+          if (!this.data.dialPainted) this.setData({ dialPainted: true })
+        } catch (error) {
+          fallback()
+        }
+      })
+    } catch (error) {
+      fallback()
+    }
   },
 
   refreshReducedMotion() {
     probeReducedMotion(this, reducedMotion => {
-      if (this.data.calendarReducedMotion !== reducedMotion) this.setData({ calendarReducedMotion: reducedMotion })
+      if (this.data.calendarReducedMotion !== reducedMotion) this.commitCalendar({ calendarReducedMotion: reducedMotion })
+      else this.syncDateDial()
     })
   },
 
@@ -325,7 +379,7 @@ Page(withPageVisibility({
       this.applyHomeCalendarState({ recordChange, newRecordIds }, { fields })
     } else {
       // 首次加载中的本地变化只更新骨架状态；可见快照到达后再一次投影整月（#239）。
-      this.setData(this.withCalendarGeometry(fields))
+      this.commitCalendar(this.withCalendarGeometry(fields))
     }
     if (state.pill) this.showSyncStatus(state.pill.text, state.pill)
     else this.hideSyncStatus()
@@ -394,7 +448,7 @@ Page(withPageVisibility({
     if (this.data.infoSheetMounted && this.data.infoSheetMode === 'recap') {
       update.monthlyRecap = state.monthlyRecap
     }
-    this.setData(this.withCalendarGeometry(update))
+    this.commitCalendar(this.withCalendarGeometry(update))
   },
 
   prevMonth() {
@@ -577,7 +631,7 @@ Page(withPageVisibility({
     if (date === this._explicitDate) return this.openSelectedDay()
     this._targetDay = util.parseDate(date).getDate()
     this._explicitDate = date
-    this.setData(buildDaySelection(date, this._dayDetailsByDate, this._calendarToday))
+    this.commitCalendar(buildDaySelection(date, this._dayDetailsByDate, this._calendarToday))
   },
 
   openSelectedDay() {
@@ -666,6 +720,8 @@ Page(withPageVisibility({
   // page-hidden 由 withPageVisibility 在这里跑完之后才挂。issue #167：记录成功反馈要在那之前收掉，
   // 反馈在 page-hidden 下按住不播，先挂 page-hidden 会让 ♥ 和色带在离场途中消失
   onHide() {
+    const reset = this.releaseDateDial()
+    if (this.data.dialPainted) this.setData(reset)
     this.clearRecordFeedback()
     this.dismissSeenPartnerWelcome()
   },
@@ -676,6 +732,8 @@ Page(withPageVisibility({
   },
 
   onUnload() {
+    this._dialReady = false
+    this.releaseDateDial()
     if (this._unsubscribeRecords) this._unsubscribeRecords()
     syncPill(this).clear()
   },
@@ -694,6 +752,7 @@ Page(withPageVisibility({
     this.setData({
       ...fields,
       ...this._clearedCalendarMarks(),
+      ...this.releaseDateDial(),
       noRoom: true,
       roomStatusTitle: title,
       roomStatusDesc: desc,
