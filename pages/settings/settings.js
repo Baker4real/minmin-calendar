@@ -54,7 +54,7 @@ const SETTINGS_HELP_TOPICS = [
 // 必须在页面实例创建时读。写进 data 字面量会在模块求值时只跑一次，同一次进程里的下一次进入仍是那张快照。
 function cachedRoomFirstFrame() {
   const roomCode = roomSession.getRoomCode()
-  if (roomCode) return { roomCode, roomCodeDisplay: roomCode }
+  if (settingsFlow.isUsableRoomCode(roomCode)) return { roomCode, roomCodeDisplay: roomCode }
   return { roomCode: '', roomCodeDisplay: '读取中…' }
 }
 
@@ -66,10 +66,11 @@ function settingsInitialData() {
     capsuleRight: safeArea.getCapsuleRightInset(),
     ...safeArea.getNavTitlePadding('placeholder'),
     ...cachedRoomFirstFrame(),
+    roomLoading: false,
     roomCodeLoaded: false,
     roomStatus: '',
     roomMemberLabel: '',
-    calendarDensity: 'compact',
+    calendarDensity: getSavedCalendarDensity(),
     // 使用说明弹层：closed → open → leaving → closed，与首页弹层同一生命周期（issue #154）
     helpOpen: false,
     helpMounted: false,
@@ -89,9 +90,9 @@ Page(withPageVisibility({
 
   async onShow() {
     restoreTabBarOnShow(this)
-    suspendInvitation(this, { calendarDensity: getSavedCalendarDensity() })
+    this.setData({ calendarDensity: getSavedCalendarDensity() })
     probeReducedMotion(this)
-    await this.resolveRoom()
+    if (!this.data.roomLoading) await this.resolveRoom(cachedRoomFirstFrame())
   },
 
   onReady() {
@@ -103,8 +104,9 @@ Page(withPageVisibility({
   },
 
   // 房间码解析：同步失败或未绑定都停在这张卡上，由重试/去绑定操作接续（issue #79）
-  async resolveRoom() {
-    const room = await roomSession.getVerifiedActiveRoom()
+  async resolveRoom(firstFrame) {
+    suspendInvitation(this, { ...firstFrame, roomLoading: true, roomCodeLoaded: false })
+    const room = await settingsFlow.readSettingsRoom()
     syncActiveRoom(this, room)
     if (roomPresence.rememberRoomStatus(this.data.roomStatus)) {
       wx.showToast({ title: 'TA 已加入', icon: 'none' })
@@ -112,7 +114,8 @@ Page(withPageVisibility({
   },
 
   retryRoomResolve() {
-    return this.resolveRoom()
+    if (this.data.roomLoading) return
+    return this.resolveRoom({ roomCode: '', roomCodeDisplay: '读取中…' })
   },
 
   goBind() { wx.navigateTo({ url: '/pages/bind/bind' }) },
@@ -132,6 +135,7 @@ Page(withPageVisibility({
   },
 
   async copyRoomCode() {
+    if (!this.data.roomCode) return
     await settingsFlow.copyRoomCode({
       roomCode: this.data.roomCode
     })
@@ -143,6 +147,7 @@ Page(withPageVisibility({
 
   // issue #102 / #139：解除绑定在页底危险区；二次确认仍走 leaveRoom，成功后 reLaunch 回绑定页
   unbind() {
+    if (!this.data.roomCode || this.data.roomLoading) return
     return settingsFlow.leaveRoom({
       roomStatus: this.data.roomStatus,
       roomCode: this.data.roomCode,
@@ -160,6 +165,7 @@ Page(withPageVisibility({
   },
 
   async exportData() {
+    if (this.data.roomLoading) return
     const result = await settingsFlow.exportRecordsAsJson({
       cloud,
       roomSession,
@@ -173,11 +179,12 @@ Page(withPageVisibility({
   },
 
   async clearData() {
+    if (this.data.roomLoading || this.data.confirmationMounted) return
     const confirmation = await settingsFlow.confirmResync({
       confirm: panel => confirmationSheet(this).open(panel)
     })
     if (confirmation.kind !== 'confirmed') return confirmation
-    suspendInvitation(this)
+    suspendInvitation(this, { roomLoading: true, roomCodeLoaded: false, roomCode: '', roomCodeDisplay: '正在重新同步…' })
     const result = await settingsFlow.clearLocalCache({ roomSession })
     syncActiveRoom(this, result.room)
     return result
@@ -244,6 +251,7 @@ function syncActiveRoom(page, room) {
   const roomStatus = waiting ? 'waiting' : room && room.status === 'paired' ? 'paired' : ''
   // roomCodeLoaded：首次解析完成前不出重试/去绑定操作，避免未绑定文案闪出可点入口
   page.setData({
+    roomLoading: false,
     roomCodeLoaded: true,
     roomStatus,
     roomMemberLabel: membershipLabel(roomStatus),

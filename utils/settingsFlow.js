@@ -73,34 +73,26 @@ function roomLeaveRecoveryText(outcome) {
   return `想回原来的房间，用${rejoin}加入`
 }
 
-// issue #150：分享失败后的选择由共享确认面板承载；所有取消路径都只结束流程。
-function copyRoomCode(options = {}) {
+async function copyRoomCode(options = {}) {
   const wxApi = resolveWxApi(options)
   const roomCode = normalizeRoomCode(options.roomCode)
   if (!roomCode) {
     showToast(wxApi, { title: '请先绑定房间', icon: 'none' })
-    return Promise.resolve({ kind: 'unbound' })
+    return { kind: 'unbound' }
   }
 
-  return new Promise(resolve => {
-    if (!wxApi || typeof wxApi.setClipboardData !== 'function') {
-      showToast(wxApi, { title: '复制失败', icon: 'error' })
-      resolve({ kind: 'copy-failed', message: '剪贴板不可用' })
-      return
-    }
-
-    wxApi.setClipboardData({
-      data: roomCode,
-      success: () => {
-        showToast(wxApi, { title: '房间码已复制' })
-        resolve({ kind: 'success', roomCode })
-      },
-      fail: error => {
-        showToast(wxApi, { title: '复制失败', icon: 'error' })
-        resolve({ kind: 'copy-failed', message: roomAccessOutcome.presentUserFailure(getErrorMessage(error)) })
-      }
-    })
-  })
+  if (!wxApi || typeof wxApi.setClipboardData !== 'function') {
+    showToast(wxApi, { title: '复制失败', icon: 'error' })
+    return { kind: 'copy-failed', message: '剪贴板不可用' }
+  }
+  try {
+    await setClipboardData(wxApi, roomCode)
+  } catch (error) {
+    showToast(wxApi, { title: '复制失败', icon: 'error' })
+    return { kind: 'copy-failed', message: roomAccessOutcome.presentUserFailure(getErrorMessage(error)) }
+  }
+  showToast(wxApi, { title: '房间码已复制' })
+  return { kind: 'success', roomCode }
 }
 
 async function exportRecordsAsJson(options = {}) {
@@ -170,15 +162,30 @@ async function confirmResync(options = {}) {
   return { kind: action === 'confirm' ? 'confirmed' : 'cancelled' }
 }
 
+function isUsableRoomCode(code) {
+  return typeof code === 'string' && /^[A-Z0-9]{6}$/.test(code)
+}
+
+// 不论本机是否有码都请求云端。无缓存时 getActiveRoom 会把业务错误也归入未绑定。
+async function readSettingsRoom(roomSession = roomSessionApi) {
+  const room = await roomSession.repairCachedRoom(roomSession.getRoomCode())
+  if (room.kind === 'success' && !room.bound) return { kind: 'no-room', bound: false, roomCode: '' }
+  if (room.bound && !isUsableRoomCode(room.roomCode)) return { kind: 'retryable-failure' }
+  return room
+}
+
 async function clearLocalCache(options = {}) {
   const wxApi = resolveWxApi(options)
   const roomSession = options.roomSession || roomSessionApi
 
-  roomSession.clearLocalRoom()
-  const room = await roomSession.getActiveRoom()
-  if (room && (room.kind === 'success' || room.kind === 'no-room')) {
-    showToast(wxApi, { title: '已重新同步' })
+  try {
+    roomSession.clearLocalRoom()
+  } catch {
+    return { kind: 'failure', room: { kind: 'retryable-failure' } }
   }
+  const room = await readSettingsRoom(roomSession)
+  if (room.kind === 'retryable-failure') return { kind: 'failure', room }
+  showToast(wxApi, { title: '已重新同步' })
   return { kind: 'success', room }
 }
 
@@ -356,6 +363,8 @@ module.exports = {
   consumeRoomLeaveOutcome,
   copyRoomCode,
   exportRecordsAsJson,
+  isUsableRoomCode,
+  readSettingsRoom,
   clearLocalCache,
   confirmResync,
   confirmExport
