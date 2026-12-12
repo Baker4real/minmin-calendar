@@ -23,6 +23,86 @@
 }
 /* 同步胶囊样式与共享顶栏同源；首页只保留自己的页面状态。 */
 
+.review-track {
+  position: relative;
+}
+.review-entry {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-title);
+  white-space: nowrap;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+.review-entry::after {
+  border: 0;
+}
+.review-previous {
+  left: 0;
+}
+.review-next {
+  right: 0;
+}
+.review-entry:active,
+.review-entry.review-entry-hover {
+  transform: scale(0.96);
+  transition: transform var(--duration-press-in) var(--ease-out);
+}
+.review-date {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-control);
+  color: var(--text-primary);
+}
+.review-period {
+  color: var(--aurora-pink);
+}
+.review-memory {
+  color: var(--color-memory);
+}
+.review-weave {
+  width: 92%;
+  height: 44rpx;
+  margin: 6rpx 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  pointer-events: none;
+}
+.review-thread {
+  position: relative;
+  height: 1px;
+  opacity: 0.78;
+}
+.review-thread::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -3px;
+  width: 100%;
+  height: 7px;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 7' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5C40 -4 60 11 100 3.5' stroke='black' fill='none'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 7' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5C40 -4 60 11 100 3.5' stroke='black' fill='none'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+.review-next .review-weave {
+  transform: scaleX(-1);
+}
+.review-gap {
+  display: flex;
+  align-items: center;
+}
 .dial-row {
   display: flex;
   align-items: center;
@@ -1871,6 +1951,7 @@ button.home-share-invite {
   .partner-welcome,
   .home-share-invite,
   .back-today-inline-surface,
+  .review-entry,
   .date-dial,
   .day-summary,
   .home-status,
@@ -1901,6 +1982,8 @@ button.home-share-invite {
   .nav-btn.nav-btn-hover.disabled::before,
   .back-today-inline:active .back-today-inline-surface,
   .back-today-inline.back-today-inline-hover .back-today-inline-surface,
+  .review-entry:active,
+  .review-entry.review-entry-hover,
   .date-dial:active,
   .date-dial.date-dial-hover,
   .day-summary:active,

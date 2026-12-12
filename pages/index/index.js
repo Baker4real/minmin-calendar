@@ -4,7 +4,7 @@ const roomRecordsSync = require('../../utils/roomRecordsSync')
 const roomAccessOutcome = require('../../utils/roomAccessOutcome')
 const wxPrompts = require('../../utils/wxPrompts')
 const recordEditRoute = require('../../utils/recordEditRoute')
-const { buildHomeCalendarState, buildDaySelection } = require('../../utils/homeCalendarState')
+const { buildHomeCalendarState, buildDaySelection, JUMP_YEAR_MIN, JUMP_YEAR_MAX } = require('../../utils/homeCalendarState')
 const { computeCalendarRowHeight } = require('../../utils/calendarRowHeight')
 const safeArea = require('../../utils/safeArea')
 const roomPresence = require('../../utils/roomPresence')
@@ -21,8 +21,6 @@ const { createDateDial } = require('./dateDial')
 
 // 与 pages/settings/settings.js 共享同一存储键；写入方在设置页
 const CALENDAR_DENSITY_STORAGE_KEY = 'calendarDensity'
-const JUMP_YEAR_MIN = 2001
-const JUMP_YEAR_MAX = 2035
 // issue #155：信息弹层按显示的内容命名。遮罩读「关闭」加这个名称，面板以它作对话框名。
 const INFO_SHEET_NAMES = { legend: '日历图例', prediction: '预测说明', recap: '本月小结' }
 // issue #165：翻月滑入的时长，与 app.wxss 的 --duration-enter 同值；这段时间内同方向再翻算接续。
@@ -61,7 +59,10 @@ function calendarGeometry({ viewport = DEFAULT_PAGE_VIEWPORT, days, density, nav
     showPartnerWelcome,
     showRefreshRetry
   })
-  return { calendarRowHeightPx: row.heightPx, calendarInfoMerged: row.infoMerged, dialSizePx: row.dialSizePx }
+  return {
+    calendarRowHeightPx: row.heightPx, calendarInfoMerged: row.infoMerged,
+    dialSizePx: row.dialSizePx, reviewThreadLimit: row.reviewThreadLimit
+  }
 }
 
 const DAY_CELL_TEMPLATE_FIELDS = new Set([
@@ -75,6 +76,7 @@ function calendarRenderState(state) {
     days: state.days.map(day => Object.fromEntries(Object.entries(day).filter(([key]) => DAY_CELL_TEMPLATE_FIELDS.has(key))))
   }
   delete render.dayDetailsByDate
+  delete render.reviewDates
   delete render.monthlyRecap
   delete render.periodQuickAction
   delete render.memoryQuickAction
@@ -100,6 +102,7 @@ Page(withPageVisibility({
   // 自动落点不算一次点按；只有明确选过的日期可以再点打开。
   _explicitDate: '',
   _dayDetailsByDate: INITIAL_HOME_STATE.dayDetailsByDate,
+  _reviewDates: INITIAL_HOME_STATE.reviewDates,
   _periodQuickAction: INITIAL_HOME_STATE.periodQuickAction,
   _memoryQuickAction: INITIAL_HOME_STATE.memoryQuickAction,
   _hasPrediction: INITIAL_HOME_STATE.days.some(day => day.isPredict),
@@ -319,11 +322,10 @@ Page(withPageVisibility({
       if (this.data.dialPainted) this.setData(reset)
     }
     try {
-      if (this._dial && this._dial.size === dialSizePx) {
-        this._dial.show(this.data.dateDial.digits)
+      if (this._dial) {
+        this._dial.show(this.data.dateDial.digits, dialSizePx)
         return
       }
-      if (this._dial) this.releaseDateDial()
       if (!wx.createSelectorQuery || this._dialQuery) return
       const request = this._dialQuery = {}
       wx.createSelectorQuery().in(this).select('.dial-canvas').fields({ node: true, size: true }).exec(result => {
@@ -332,8 +334,8 @@ Page(withPageVisibility({
         const node = result && result[0] && result[0].node
         if (!node) return fallback()
         try {
-          this._dial = createDateDial(node, this.data.dialSizePx, this._pageViewport.pixelRatio || 1, fallback)
-          this._dial.show(this.data.dateDial.digits)
+          this._dial = createDateDial(node, this._pageViewport.pixelRatio || 1, fallback)
+          this._dial.show(this.data.dateDial.digits, this.data.dialSizePx)
           if (!this.data.dialPainted) this.setData({ dialPainted: true })
         } catch (error) {
           fallback()
@@ -429,6 +431,7 @@ Page(withPageVisibility({
     })
     this._calendarToday = today
     this._dayDetailsByDate = state.dayDetailsByDate
+    this._reviewDates = state.reviewDates
     this._monthlyRecap = state.monthlyRecap
     this._periodQuickAction = state.periodQuickAction
     this._memoryQuickAction = state.memoryQuickAction
@@ -645,7 +648,22 @@ Page(withPageVisibility({
     if (date === this._explicitDate) return this.openSelectedDay()
     this._targetDay = util.parseDate(date).getDate()
     this._explicitDate = date
-    this.commitCalendar(buildDaySelection(date, this._dayDetailsByDate, this._calendarToday))
+    this.commitCalendar(buildDaySelection(date, this._dayDetailsByDate, this._calendarToday, this._reviewDates))
+  },
+
+  onReviewTap(e) {
+    const { side, date } = e.currentTarget.dataset
+    if (side !== 'previous' && side !== 'next') return
+    if (this.data.pageObscured || this.data.pageHidden || this.data.noRoom) return
+    // 共享记录先核对房间；订阅已同步替换投影，即使旧按钮还未离屏也只认当前目标。
+    if (!roomRecordsSync.readCurrentRoom().hasLoadedRecords) return
+    const target = this.data.adjacentRecords[side]
+    if (!target || target.date !== date) return
+    if (this._dayDetailsByDate[date]) return this.onDayTap(e)
+    const selected = util.parseDate(date)
+    this._targetDay = selected.getDate()
+    this.applyHomeCalendarState({ year: selected.getFullYear(), month: selected.getMonth() }, { flip: 'none' })
+    this._explicitDate = date
   },
 
   openSelectedDay() {

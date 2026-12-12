@@ -217,6 +217,28 @@ module.exports = {
       </view>
     </view>
     <view class="home-sticky-spacer"></view>
+    <view class="review-track">
+      <block wx:for="{{['previous', 'next']}}" wx:for-item="side" wx:key="*this">
+        <button wx:if="{{adjacentRecords[side]}}" class="review-entry review-{{side}}"
+          style="width:calc((100% - {{dialSizePx}}px) / 2);height:{{dialSizePx}}px"
+          bindtap="onReviewTap" data-side="{{side}}" data-date="{{adjacentRecords[side].date}}"
+          aria-role="button" aria-label="{{adjacentRecords[side].ariaLabel}}"
+          hover-start-time="20" hover-stay-time="70" hover-class="review-entry-hover">
+          <text wx:if="{{adjacentRecords[side].yearLabel}}" class="review-year">{{adjacentRecords[side].yearLabel}}</text>
+          <text class="review-date">{{adjacentRecords[side].dayLabel}}</text>
+          <text wx:if="{{adjacentRecords[side].period}}" class="review-period">经期</text>
+          <text wx:if="{{adjacentRecords[side].memory}}" class="review-memory">欢乐时光</text>
+          <view class="review-weave {{adjacentRecords[side].period ? 'review-period' : 'review-memory'}}" aria-hidden="true">
+            <view wx:for="{{dialMarks}}" wx:key="*this" wx:if="{{item <= adjacentRecords[side].gap && item <= reviewThreadLimit}}" class="review-thread"></view>
+          </view>
+          <view class="review-gap">
+            <view wx:if="{{side === 'previous'}}" class="ui-icon ui-icon-left ui-icon-24" aria-hidden="true"></view>
+            <text>{{adjacentRecords[side].distance}}{{side === 'previous' ? '前' : '后'}}</text>
+            <view wx:if="{{side === 'next'}}" class="ui-icon ui-icon-right ui-icon-24" aria-hidden="true"></view>
+          </view>
+        </button>
+      </block>
+    </view>
     <view class="dial-row">
       <button class="date-dial" style="width:{{dialSizePx}}px;height:{{dialSizePx}}px" bindtap="openSelectedDay" aria-role="button" aria-label="{{dateDial.label}}，查看详情" hover-start-time="20" hover-stay-time="70" hover-class="date-dial-hover">
         <view wx:for="{{dialMarks}}" wx:key="*this" wx:if="{{dateDial.monthLength >= item}}" class="dial-tick {{dateDial.day >= item ? 'lit' : ''}}" style="transform:rotate({{360 * (item - 0.5) / dateDial.monthLength}}deg)" aria-hidden="true"></view>

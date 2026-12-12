@@ -166,6 +166,8 @@ function computeCalendarRowHeight({
   const heightPx = floor2(Math.min(capPx, Math.max(contentMinPx, rawPx)))
   return {
     dialSizePx,
+    // 两侧各 44rpx 的织线槽，每根丝与间隔至少占 2px，长间隔只合并图形。
+    reviewThreadLimit: Math.floor(44 * pxPerRpx / 2),
     heightPx,
     contentMinPx,
     capPx,
