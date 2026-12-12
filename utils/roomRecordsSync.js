@@ -28,8 +28,6 @@ function refreshRetryFields(scope) {
   } : { refreshRetryVisible: false }
 }
 
-const UNKNOWN_LISTED_ROOM = { roomCode: '', roomStatus: '' }
-
 // A collection holding nothing yet: the start, and what a Room change resets it to.
 function emptyCollection() {
   return { records: [], revision: 0, pendingRevision: null, synced: false }
@@ -56,8 +54,10 @@ function createRoomRecordsSync() {
   let failedCollections = []
   let blockedOutcome = null
   let pill = null
-  // The Room pairing as the lists last brought it back, with the room code it belongs to (#191).
-  let listedRoom = UNKNOWN_LISTED_ROOM
+  // Settings 与列表可能同房交错。按发起顺序比较已确认结果，缺失或失败不抢占顺序。
+  let pairingSequence = 0
+  let confirmedPairing = 0
+  let listedStatus = ''
   // Newly arrived partner ids wait here until a visible Home consumes them (#222).
   let newRecordIds = []
   // Load results some caller has already presented a prompt for (#194).
@@ -71,8 +71,9 @@ function createRoomRecordsSync() {
         synced: collections[collection].synced,
         pending: collections[collection].pendingRevision !== null
       }])),
-      roomStatus: listedRoom.roomStatus,
-      roomPaired: listedRoom.roomStatus === 'paired',
+      roomStatus: listedStatus,
+      roomPaired: listedStatus === 'paired',
+      awaitingListedStatus: !!confirmedPairing && !listedStatus,
       newRecordIds: newRecordIds.map(entry => ({ ...entry })),
       hasLoadedRecords,
       loading,
@@ -106,6 +107,25 @@ function createRoomRecordsSync() {
     return getState()
   }
 
+  // 设置查询只能撤销与新确认冲突的旧列表状态，不能代替列表确认作者或开启首页邀请。
+  function beginRoomLookup() {
+    const order = ++pairingSequence
+    const startGeneration = generation
+    return (code, status) => {
+      // 先拒绝跨过换房的旧查询（包括换回同号），再认领这次查询自身确认的新 Room。
+      if (startGeneration !== generation || !code || code !== room.getRoomCode()) return false
+      if (claimRoom(code)) publish(true)
+      if (order < confirmedPairing) return false
+      confirmedPairing = order
+      if (listedStatus && listedStatus !== status) {
+        const hadAuthors = listedStatus === 'paired'
+        listedStatus = ''
+        publish(hadAuthors)
+      }
+      return true
+    }
+  }
+
   // 新增核对只拿本房间已同步的身份，不触发加载或提前发布换房清空。
   // null 表示没有可信快照，空 Set 才表示同步过且没有记录。
   function getSyncedRecordIds(collection) {
@@ -132,7 +152,8 @@ function createRoomRecordsSync() {
     failedCollections = []
     blockedOutcome = null
     pill = null
-    listedRoom = UNKNOWN_LISTED_ROOM
+    confirmedPairing = 0
+    listedStatus = ''
     newRecordIds = []
     roomCode = code
     generation += 1
@@ -155,7 +176,8 @@ function createRoomRecordsSync() {
     failedCollections = []
     blockedOutcome = null
     pill = null
-    listedRoom = UNKNOWN_LISTED_ROOM
+    confirmedPairing = 0
+    listedStatus = ''
     newRecordIds = []
     generation += 1
     inFlight = null
@@ -173,6 +195,7 @@ function createRoomRecordsSync() {
     if (inFlight) return inFlight
     const background = hasLoadedRecords
     const startGeneration = generation
+    const pairingOrder = ++pairingSequence
     let startRevisions = currentRevisions()
     loading = !background
     refreshing = background
@@ -198,7 +221,7 @@ function createRoomRecordsSync() {
           fail(snapshot.outcome, background)
           return { kind: 'retryable-failure', outcome: snapshot.outcome }
         }
-        return resolveSnapshot(snapshot, startRevisions, background)
+        return resolveSnapshot(snapshot, startRevisions, background, pairingOrder)
       } catch (error) {
         console.error('load error', error)
         if (startGeneration !== generation) return { kind: 'superseded' }
@@ -223,7 +246,8 @@ function createRoomRecordsSync() {
       // A repair can still name the same Room. Its prior lists did not authorize this read,
       // and a later network failure or partial success must not bring them back.
       COLLECTIONS.forEach(collection => { collections[collection] = emptyCollection() })
-      listedRoom = UNKNOWN_LISTED_ROOM
+      confirmedPairing = 0
+      listedStatus = ''
     } else {
       COLLECTIONS.forEach(collection => { collections[collection].synced = false })
     }
@@ -269,7 +293,7 @@ function createRoomRecordsSync() {
     })
   }
 
-  function resolveSnapshot(snapshot, startRevisions, startedInBackground) {
+  function resolveSnapshot(snapshot, startRevisions, startedInBackground, pairingOrder) {
     // Adopting list results follows the room code they were read for: a load that started without a
     // local room code reads the Room its lookup finds. Content held for another code goes first,
     // local changes included, so this load's revision baseline and background start no longer apply.
@@ -285,22 +309,26 @@ function createRoomRecordsSync() {
       const outcome = snapshot.collections[collection]
       return outcome.kind === 'success' && outcome.roomCode === roomCode
     })
-    const loadPaired = adopted.reduce((held, collection) => (
-      adoptListedRoomStatus(held, snapshot.collections[collection])
-    ), listedRoom).roomStatus === 'paired'
     const wasLoaded = hasLoadedRecords
-    const wasPaired = listedRoom.roomStatus === 'paired'
+    const wasPaired = listedStatus === 'paired'
     const arrived = []
-    let listedStatus = ''
+    const statuses = new Set(adopted.map(key => snapshot.collections[key].roomStatus).filter(Boolean))
+    let freshStatus = ''
+    if (pairingOrder > confirmedPairing && statuses.size) {
+      // 两类列表给出相反结果时，先收起邀请和作者，等下一次明确的结果。
+      if (statuses.size === 1) {
+        confirmedPairing = pairingOrder
+        freshStatus = [...statuses][0]
+      }
+      listedStatus = freshStatus
+    }
+    const loadPaired = listedStatus === 'paired'
     let recordsChanged = false
     let syncedChanged = false
     let confirmedPending = false
     for (const collection of adopted) {
       const outcome = snapshot.collections[collection]
       const current = collections[collection]
-      // Local record changes invalidate a snapshot's records, not the pairing it brought back.
-      listedRoom = adoptListedRoomStatus(listedRoom, outcome)
-      if (outcome.roomStatus) listedStatus = outcome.roomStatus
       if (current.revision !== revisions[collection]) continue
       // A successful reply only confirms the collection if no local change has
       // invalidated this load's snapshot. Other collections can still advance.
@@ -329,10 +357,10 @@ function createRoomRecordsSync() {
     failedCollections = COLLECTIONS.filter(collection => !adopted.includes(collection))
     pill = resolvedPill({ background, recordsChanged, confirmedPending })
     // Record authors show only when paired, so a pairing change alone is a calendar update.
-    const pairingChanged = (listedRoom.roomStatus === 'paired') !== wasPaired
+    const pairingChanged = loadPaired !== wasPaired
     publish(!wasLoaded || recordsChanged || syncedChanged || pairingChanged)
     const kind = failedCollections.length ? 'partial-success' : 'success'
-    return listedStatus ? { kind, roomStatus: listedStatus } : { kind }
+    return freshStatus ? { kind, roomStatus: freshStatus } : { kind }
   }
 
   function resolvedPill({ background, recordsChanged, confirmedPending }) {
@@ -394,7 +422,7 @@ function createRoomRecordsSync() {
     return consumed
   }
 
-  return { subscribe, load, discard, applyRecordChange, getState, readCurrentRoom, getSyncedRecordIds, claimPrompt, consumeNewRecordIds }
+  return { subscribe, load, discard, applyRecordChange, getState, readCurrentRoom, beginRoomLookup, getSyncedRecordIds, claimPrompt, consumeNewRecordIds }
 }
 
 function refreshingPill() {
@@ -403,16 +431,6 @@ function refreshingPill() {
 
 function syncingPill() {
   return { kind: 'syncing', text: '已更新，正在同步', autoHide: false }
-}
-
-// Pairing comes only from RoomDataClient list results (#191): a brought-back waiting/paired is adopted;
-// a success without one keeps the last value of the same room code and is unpaired for any other code;
-// a failure brings no new value. `held` is { roomCode, roomStatus }; roomStatus '' means unpaired.
-function adoptListedRoomStatus(held, outcome) {
-  const current = held || UNKNOWN_LISTED_ROOM
-  if (!outcome || outcome.kind !== 'success') return current
-  if (outcome.roomStatus) return { roomCode: outcome.roomCode, roomStatus: outcome.roomStatus }
-  return current.roomCode === outcome.roomCode ? current : { roomCode: outcome.roomCode, roomStatus: '' }
 }
 
 function mergeRecordChange(records, record, mode) {
@@ -467,6 +485,7 @@ module.exports = {
   applyRecordChange: shared.applyRecordChange,
   getState: shared.getState,
   readCurrentRoom: shared.readCurrentRoom,
+  beginRoomLookup: shared.beginRoomLookup,
   getSyncedRecordIds: shared.getSyncedRecordIds,
   claimPrompt: shared.claimPrompt,
   consumeNewRecordIds: shared.consumeNewRecordIds,

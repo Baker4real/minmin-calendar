@@ -63,7 +63,7 @@
           <text wx:if="{{roomLoading}}" class="room-progress" aria-role="status" aria-label="{{roomCode ? '正在核对…' : roomCodeDisplay}}">{{roomCode ? '正在核对…' : roomCodeDisplay}}</text>
           <view wx:if="{{!roomLoading}}" class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
         </view>
-        <view class="menu-item {{roomLoading ? 'disabled' : ''}}" bindtap="exportData" aria-role="button" aria-label="导出数据" aria-disabled="{{roomLoading}}" hover-start-time="20" hover-stay-time="70" hover-class="menu-item-hover">
+        <view class="menu-item {{roomLoading ? 'disabled' : ''}}" bindtap="exportData" data-revision="{{roomRevision}}" aria-role="button" aria-label="导出数据" aria-disabled="{{roomLoading}}" hover-start-time="20" hover-stay-time="70" hover-class="menu-item-hover">
           <text class="menu-text">导出数据</text>
           <view wx:if="{{!roomLoading}}" class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
         </view>
