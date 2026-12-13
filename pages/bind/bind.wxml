@@ -7,11 +7,14 @@
   <include src="/pages/shared/aurora.wxml" />
   <!-- sheetDrag is declared by the shared bottom-sheet template -->
   <template is="sharedNavbar" data="{{variant: 'immersive', title: '', pageObscured: pageObscured}}" />
-  <view class="content" aria-hidden="{{pageObscured}}">
+  <view class="content" aria-hidden="{{pageObscured}}" style="--hero-height: {{bound || tab === 'join' || errorMsg || checkFailed || leaveRecoveryNotice ? '280rpx' : '586rpx'}};">
     <!-- issue #167：刚建好房间时 hero-bloom 让品牌心向外漾开一次 -->
     <view class="hero {{justCreated ? 'hero-bloom' : ''}}">
       <!-- 双心与刻度仅作品牌标记，房间状态另用文字说明。 -->
-      <view class="hero-icon" aria-hidden="true"><template is="brandGlassHearts" /></view>
+      <view class="hero-icon" aria-hidden="true">
+        <image src="/images/brand-ribbon.png" mode="aspectFit" class="brand-ribbon" aria-hidden="true" />
+        <template is="brandGlassHearts" />
+      </view>
       <text wx:if="{{openingCalendarHint}}" class="hero-desc opening-calendar">正在打开日历…</text>
       <!-- issue #167：大标题和说明跟下面的卡片同一刻、同一个显现进来 -->
       <view wx:if="{{revealed}}" class="bind-reveal">

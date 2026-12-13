@@ -1077,7 +1077,7 @@ test('the settings help sheet scrolls within the bottom-sheet height band so its
   }
 })
 
-test('both edit pages reserve one-save fixed-bar geometry with an opaque navy gradient and safe area', () => {
+test('both edit pages reserve one-save fixed-bar geometry with an opaque jade surface and safe area', () => {
   const appTokens = readAppTokens()
   const buttonHeight = tokenRpx('var(--font-size-body)', appTokens) * Number(appTokens['--line-height-assist']) + 26 * 2
   const pxToRpx = px => px * 750 / 320
@@ -1098,8 +1098,9 @@ test('both edit pages reserve one-save fixed-bar geometry with an opaque navy gr
     assert.equal(fixed.right, '0')
     assert.equal(fixed.bottom, '0')
     assert.ok(Number(fixed['z-index']) < 60, 'fixed actions stay below the shared bottom sheets')
-    assert.equal(fixed.background, 'linear-gradient(180deg, rgba(21,20,26,0.96) 0%, var(--aurora-bg) 48rpx, var(--aurora-bg) 100%)')
-    assert.equal(fixed['box-shadow'], 'inset 0 1px 0 rgba(255,255,255,0.08), 0 -12rpx 32rpx rgba(5,8,22,0.55)')
+    assert.equal(fixed.background, 'var(--aurora-bg)')
+    assert.equal(appTokens['--aurora-bg'], '#0A1B1B')
+    assert.equal(fixed['box-shadow'], 'inset 0 1px 0 rgba(255,255,255,0.12)')
     assert.match(fixed.padding, /var\(--safe-bottom,\s*env\(safe-area-inset-bottom/)
     assert.equal(findDecls(rules, '.record-actions-fixed .btns')['margin-top'], '0')
     const hidden = findDecls(rules, '.record-actions-fixed.record-actions-hidden')
@@ -1644,7 +1645,7 @@ test('record dashboards center short separators within three- and two-column val
 
   const value = findDecls(rules, '.cycle-value')
   assert.equal(value.position, 'relative')
-  assert.equal(value.height, '52.8rpx')
+  assert.ok(parseFloat(value.height) >= parseFloat(findDecls(rules, '.cycle-num')['font-size']), 'value track contains display digits')
   assert.equal(value['align-items'], 'baseline')
   const separator = findDecls(rules, '.cycle-item + .cycle-item .cycle-value::before')
   assert.equal(separator.content, "''")

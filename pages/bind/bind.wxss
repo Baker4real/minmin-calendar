@@ -8,7 +8,7 @@
 /* 月刻 · 墨玉：启动首屏 */
 
 .content {
-  padding: 128rpx 32rpx calc(var(--space-lg) + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: max(0px, calc(18.5vh - var(--nav-bar-height))) 10rpx calc(var(--space-lg) + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -27,8 +27,27 @@
 }
 .hero-icon {
   position: relative;
-  margin-bottom: var(--space-page-gutter);
+  width: 750rpx;
+  height: var(--hero-height, 586rpx);
+  margin-bottom: 72rpx;
   animation: heroIn 0.6s var(--ease-out) both;
+}
+.hero-icon .brand-ribbon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.hero-icon .brand-glass-hearts {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.hero-icon .brand-heart-frame,
+.hero-icon .brand-glass-hearts > .brand-heart {
+  display: none;
 }
 /* 入场只做淡入 + 轻微放大，不做 overshoot 回弹（issue #58） */
 @keyframes heroIn {
@@ -39,7 +58,7 @@
    再次校验去掉 hero-bloom 不会重播品牌徽章本身的 heroIn。 */
 .hero-title {
   max-width: 100%;
-  font-size: 48rpx;
+  font-size: 56rpx;
   font-weight: var(--font-weight-title);
   line-height: var(--line-height-title);
   letter-spacing: var(--letter-spacing-display);
@@ -55,7 +74,7 @@
   letter-spacing: var(--letter-spacing-assist);
   text-indent: var(--letter-spacing-assist);
   color: rgba(255,255,255,0.72);
-  margin-top: var(--space-sm);
+  margin-top: 28rpx;
   text-align: center;
 }
 
@@ -67,8 +86,12 @@
   .hero {
     margin-bottom: var(--space-page-gutter);
   }
-  .hero-icon {
+  .content .hero-icon {
     margin-bottom: var(--space-xs);
+    height: min(var(--hero-height, 586rpx), max(160rpx, calc(100vh - 376px)));
+  }
+  .hero-desc {
+    margin-top: var(--space-xs);
   }
 }
 
@@ -105,6 +128,16 @@
 }
 .tab-bar.tab-bar-unselected {
   margin-bottom: 0;
+  gap: 24rpx;
+  border-color: transparent;
+  background: transparent;
+}
+.tab-bar-unselected .tab.tab-equal {
+  color: var(--text-primary);
+  border-color: rgba(157,226,207,0.4);
+  background: rgba(157,226,207,0.05);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-body);
 }
 /* #271：共享双层网格只在本页保留全宽与 opacity 的 ease 修饰。 */
 .bind-form-panel {

@@ -15,6 +15,8 @@ const css = (readSource('app.wxss') + readSource(route + '.wxss')).replace(/^pag
 const source = readRaw(route + '.wxml')
 const form = source.slice(source.indexOf('<view class="page safe-top'), source.indexOf('<template is="sharedBottomSheet"'))
 const shared = readRaw('pages/shared/nav-bar.wxml') + readRaw('pages/shared/form-controls.wxml')
+const letter = { exports: {} }
+new Function('module', shared.match(/<wxs module="letter">([\s\S]*?)<\/wxs>/)[1])(letter)
 const templates = new Map([...shared.matchAll(/<template name="(\w+)">([\s\S]*?)<\/template>/g)].map(([, name, body]) => [name, body]))
 
 // Evaluate the actual invocation bindings, including each repeated choice in its own scope.
@@ -29,7 +31,7 @@ function render(data) {
         const body = templates.get(attrs.is).replace(/<template is="brandPairMark"[^>]+\/>/g, '')
           .replace(/<view wx:for="\{\{degreeDots\}\}"[^>]+><\/view>/, dot => dot.repeat(props.degreeDots?.length || 0))
         return renderWxmlAttribute(body, {
-          journal: false, syncStatusMounted: false, refreshing: false, syncStatusText: '', syncStatusPhase: '',
+          journal: false, letter: letter.exports, syncStatusMounted: false, refreshing: false, syncStatusText: '', syncStatusPhase: '',
           showPairMark: false, degreeDots: null, ...props
         })
       }).join('')
@@ -87,6 +89,10 @@ function measure({ state, keyboard, note }) {
   }
   hit(el('[bindtap=save]'))
   check(getComputedStyle(el('[bindtap=save]')).backgroundColor === 'rgb(255, 171, 159)', 'missing coral save')
+  const optional = el('.form-section-title')
+  check(getComputedStyle(optional).color === 'rgb(255, 171, 159)', 'optional group missing coral heading')
+  check(rect(el('.flow-options')).width >= innerWidth * 0.87, 'flow blocks too narrow')
+  check(rect(el('.symptom-options')).right - rect(el('.symptom-options').lastElementChild).right > innerWidth * 0.1, 'symptoms stretch across the whole row')
   const choices = [...document.querySelectorAll('[aria-checked]')]
   check(choices.length === 13, 'missing choices')
   const heights = []

@@ -1068,8 +1068,7 @@ const REGISTERED_GLOWS = [
   'app.wxss .brand-heart-frame',
   'app.wxss .brand-heart-ring-echo',
   'pages/shared/brand-hearts.wxss .brand-heart-frame',
-  'pages/shared/brand-hearts.wxss .brand-heart-ring-echo',
-  'pages/period/period.wxss .memory-heart'
+  'pages/shared/brand-hearts.wxss .brand-heart-ring-echo'
 ]
 const ELEVATION_RGB = new Set(['0,0,0', '5,8,22', '21,20,26', '255,255,255'])
 

@@ -6,29 +6,20 @@
 /* 导航标题使用 pages/shared/nav-bar.wxss 的中性白。 */
 .content {
   padding: 0 var(--space-page-gutter) 30rpx;
+  margin: 0 12rpx;
   position: relative;
   z-index: 1;
 }
 
 .cycle-card {
   background: transparent;
-  padding: 24rpx var(--space-page-row-inset);
-  /* 顶上不再多出 4rpx：与「欢乐时光」段的第一块同样离分段控件一个块间距（issue #164） */
+  padding: var(--space-sm) 0;
   margin: 0 0 var(--space-page-block-gap);
 }
 .overview-heading {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-}
-.overview-heading::after {
-  content: '';
-}
-.overview-heading::after,
-.year-rule {
-  flex: 1;
-  height: 1px;
-  background: var(--glass-border);
 }
 .card-label {
   font-size: var(--font-size-caption);
@@ -43,6 +34,9 @@
   margin-top: var(--space-sm);
 }
 .cycle-item {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-xs);
   min-width: 0;
   box-sizing: border-box;
   text-align: center;
@@ -54,12 +48,11 @@
 .memory-stats {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-/* 三列统一标签在上、数字在下；加载与加载后共用固定高度，单位与数字基线对齐。 */
+/* 阅读顺序保留标签在前，视觉上数字居上。加载与实值同高，单位与数字共基线。 */
 .cycle-value {
   box-sizing: border-box;
   position: relative;
-  height: 52.8rpx;
-  margin-top: var(--space-xs);
+  height: 86rpx;
   display: flex;
   align-items: baseline;
   justify-content: center;
@@ -81,14 +74,14 @@
   background: rgba(255,255,255,0.07);
 }
 .cycle-num {
-  line-height: 52.8rpx;
-  font-size: var(--font-size-title);
-  font-weight: var(--font-weight-control);
+  line-height: 86rpx;
+  font-size: 68rpx;
+  font-weight: var(--font-weight-body);
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 .memory-overview .cycle-num {
-  color: var(--color-memory);
+  color: var(--text-primary);
 }
 .cycle-unit {
   margin-left: 6rpx;
@@ -128,17 +121,19 @@
   min-height: 88rpx;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   box-sizing: border-box;
-  gap: var(--space-sm);
-  padding: 0 var(--space-page-row-inset);
-  margin-bottom: 12rpx;
+  gap: var(--space-xs);
+  position: relative;
+  z-index: 1;
+  width: 174rpx;
+  align-self: start;
   transition: opacity var(--duration-press) ease;
   font-size: var(--font-size-body-lg);
   font-weight: var(--font-weight-title);
   line-height: var(--line-height-title);
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .period-year-title:active,
@@ -147,6 +142,25 @@
   transition: opacity var(--duration-press-in) ease;
 }
 
+/* 年份和首月各有自己的热区。折叠年份后第一列仍保留在原位。 */
+.period-year {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.period-year-title,
+.period-year > .fold-grid {
+  grid-area: 1 / 1;
+}
+.period-year .month-card:first-child .month-header {
+  margin-left: calc(174rpx + var(--space-page-row-inset));
+  padding-left: var(--space-xs);
+}
+.period-year .month-header.month-header-expanded {
+  border: 0;
+}
+.period-year .month-header-expanded + .fold-grid .fold-inner {
+  border-top: 1px solid var(--glass-border);
+}
 /* 年份收起时，仍展开的月份不能把外层关闭的指针命中重新打开。 */
 .period-year .month-card .fold-grid-expanded {
   pointer-events: inherit;
@@ -213,14 +227,12 @@
 /* 按月长切出等宽日格。矮刻度与整高珊瑚格共用遮罩，不为每一天挂节点。 */
 .period-ruler {
   --day-width: calc(100% / var(--month-days));
-  --ticks: repeating-linear-gradient(to right, transparent 0, transparent 2rpx,
-    currentColor 2rpx, currentColor calc(var(--day-width) - 2rpx),
-    transparent calc(var(--day-width) - 2rpx), transparent var(--day-width));
+  --ticks: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 14' preserveAspectRatio='none'%3E%3Crect x='2' width='18' height='14' rx='7'/%3E%3C/svg%3E");
   position: relative;
-  height: 12rpx;
-  margin: var(--space-sm) 0 0;
-  -webkit-mask-image: var(--ticks);
-  mask-image: var(--ticks);
+  height: 14rpx;
+  margin: 26rpx 0 0;
+  -webkit-mask: var(--ticks) 0 0 / var(--day-width) 100% repeat-x;
+  mask: var(--ticks) 0 0 / var(--day-width) 100% repeat-x;
   pointer-events: none;
 }
 .period-ruler::before,
@@ -229,9 +241,9 @@
   position: absolute;
 }
 .period-ruler::before {
-  inset: 4rpx 0;
-  background: var(--text-secondary);
-  opacity: 0.56;
+  inset: 3rpx 0;
+  background: var(--color-memory);
+  opacity: 0.28;
 }
 .period-ruler::after {
   top: 0;
@@ -253,16 +265,16 @@
 .item-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
-  margin-top: 12rpx;
+  gap: var(--space-sm);
+  margin-top: 24rpx;
 }
 .item-tag {
-  min-height: 38rpx;
+  min-height: 44rpx;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
-  padding: 4rpx 10rpx;
+  padding: 4rpx var(--space-sm);
   white-space: nowrap;
   border-radius: var(--radius-sm);
   box-sizing: border-box;
@@ -295,7 +307,9 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--aurora-pink);
-  background: rgba(255,171,159,0.12);
+}
+.item-duration.ongoing,
+.item-duration.unknown-end {
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-full);
 }
@@ -410,7 +424,7 @@
 /* Memory Segment – 欢乐时光月份分组：每月一张卡复用 app 级 .premium-card 玻璃面。
    卡头按压按 #270 的双拍过渡，下折角与网格状态按 #274 的共享时长连续变化。 */
 .month-card {
-  margin-bottom: var(--space-page-block-gap);
+  margin: 0 calc(0rpx - var(--space-page-row-inset)) var(--space-page-block-gap);
 }
 .month-card:last-child {
   margin-bottom: 0;
@@ -466,7 +480,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 最长完整日期为八个等宽数字加年月日，单、双位日号共享同一正文起点。 */
+/* 月份由分组标题给出；两位日号与星期共用左栏。 */
 .memory-left {
   flex: 1;
   display: flex;
@@ -480,16 +494,32 @@
 }
 .memory-heart {
   flex-shrink: 0;
-  line-height: 48rpx;
-  font-size: 36rpx;
+  width: 26rpx;
+  height: 24rpx;
   color: var(--color-memory);
-  text-shadow: 0 0 10px rgba(157,226,207,0.3);
+  background: currentColor;
+  clip-path: polygon(0 20%, 18% 0, 35% 0, 50% 16%, 65% 0, 82% 0, 100% 20%, 100% 45%, 50% 100%, 0 45%);
+}
+.memory-heart::before,
+.memory-heart::after {
+  content: '';
+  display: block;
+  height: 50%;
+}
+.memory-heart::before {
+  background: rgba(255,255,255,0.7);
+  clip-path: polygon(0 0, 50% 80%, 100% 0, 100% 100%, 50% 80%, 0 100%);
+}
+.memory-heart::after {
+  background: rgba(10,27,27,0.3);
+  clip-path: polygon(50% 0, 100% 0, 50% 100%);
 }
 .memory-date {
   display: flex;
   flex-direction: column;
+  align-items: center;
   flex-shrink: 0;
-  min-width: calc(8ch + 3em);
+  width: 96rpx;
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
@@ -497,7 +527,12 @@
   color: var(--text-secondary);
   white-space: nowrap;
 }
-.memory-weekday {
+.memory-day {
+  font-size: 52rpx;
+  line-height: var(--line-height-title);
+  color: var(--text-primary);
+}
+.memory-byline {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
@@ -510,8 +545,34 @@
   line-height: var(--line-height-assist);
   color: var(--text-secondary);
 }
-.memory-author {
+.memory-byline {
   margin-bottom: var(--space-xs);
+}
+.memory-segment .list-item {
+  padding-top: var(--space-md);
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid var(--glass-border);
+}
+.memory-segment .memory-arrow {
+  align-self: center;
+  margin-top: 0;
+}
+.segment-control .segment-thumb-index-1 {
+  background: rgba(157,226,207,0.14);
+  border-color: rgba(157,226,207,0.45);
+}
+.segment-control .segment-option:last-child.active,
+.memory-segment > .btn-premium {
+  color: var(--color-memory);
+}
+.memory-segment > .btn-premium {
+  background: var(--aurora-bg);
+  border: 1px solid rgba(157,226,207,0.55);
+  box-shadow: none;
+  padding: calc(26rpx - 1px) 0;
+}
+.memory-segment > .btn-premium::before {
+  box-shadow: none;
 }
 .memory-note {
   font-size: var(--font-size-body);

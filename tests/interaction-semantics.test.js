@@ -143,12 +143,11 @@ test('memory letter heads its single date button with the silent optical pair', 
   const date = nodes.find(node => node.classes.includes('form-picker'))
   const header = []
   walk(date.children, node => header.push(node))
-  const mark = header.find(node => node.classes.includes('nav-pair-mark'))
-  assert.ok(mark, 'the date row contains the small brand mark')
+  const mark = header.find(node => node.classes.includes('brand-ribbon'))
+  assert.ok(mark, 'the date row contains the woven pair mark')
   assert.equal(mark.attrs['aria-hidden'], 'true')
-  for (const tone of ['mint', 'rose']) {
-    assert.equal(mark.children.filter(node => node.classes.includes('nav-pair-heart-' + tone)).length, 1)
-  }
+  assert.equal(mark.attrs.src, '/images/brand-ribbon.png')
+  assert.equal(mark.attrs.mode, 'aspectFit')
   assert.ok(header.indexOf(mark) < header.findIndex(node => node.classes.includes('memory-date-value')))
 })
 

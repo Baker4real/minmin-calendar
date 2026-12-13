@@ -11,9 +11,10 @@
   bottom: var(--keyboard-inset);
 }
 
-/* 书写区之外仍占 72rpx：上 16 + 页尾间距 8 + 丝线 36 + 下 12。 */
+/* 眉题由 88 到 182rpx，页尾由 36 到 174rpx，额外 232rpx 从空信笺余量中扣除。 */
 .premium-card {
-  padding: var(--space-sm) var(--space-page-row-inset) 12rpx;
+  margin: 0 calc(0rpx - var(--space-page-gutter));
+  padding: var(--space-sm) 36rpx 12rpx;
   box-sizing: border-box;
 }
 .record-author {
@@ -21,7 +22,8 @@
 }
 .memory-date-letter {
   gap: var(--space-sm);
-  padding: 12rpx var(--space-sm);
+  padding: 12rpx 0;
+  min-height: 182rpx;
   background: transparent;
   border-color: transparent;
   border-bottom-color: rgba(255,255,255,0.08);
@@ -29,30 +31,24 @@
   box-shadow: none;
   transition: border-color var(--duration-press) ease, background-color var(--duration-press) ease;
 }
-.memory-letter-threads {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  margin-top: var(--space-xs);
-  height: 36rpx;
+.memory-date-letter .brand-ribbon {
+  flex: none;
+  width: 176rpx;
+  height: 138rpx;
   pointer-events: none;
 }
-.memory-letter-threads::before,
-.memory-letter-threads::after {
-  content: '';
-  width: 200rpx;
-  height: 100%;
-  background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 200 36%22 fill=%22none%22 stroke-width=%222%22%3E%3Cpath stroke=%22%239DE2CF%22 opacity=%22.68%22 d=%22M0 18C84 18 120 2 199 20%22/%3E%3Cpath stroke=%22%23FFAB9F%22 opacity=%22.6%22 d=%22M0 18C116 18 128 33 199 13%22/%3E%3C/svg%3E") center / contain no-repeat;
-}
-.memory-letter-threads::after {
-  transform: rotate(180deg);
-}
-.memory-heart {
-  flex-shrink: 0;
-  font-size: 36rpx;
-  line-height: 1;
+.memory-date-year {
+  display: block;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-body);
   color: var(--color-memory);
+}
+/* 交织的曲线只占页尾，随正文一起滚动。每束内层逐步收放，转向处汇合。 */
+.memory-letter-threads {
+  margin: var(--space-xs) -36rpx 0;
+  height: 174rpx;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' viewBox='0 0 750 174' fill='none' stroke-width='.65'%3E%3Cdefs%3E%3ClinearGradient id='c'%3E%3Cstop stop-color='%239DE2CF'/%3E%3Cstop offset='.33' stop-color='%23FFAB9F'/%3E%3Cstop offset='.65' stop-color='%23E3F3EB'/%3E%3Cstop offset='1' stop-color='%239DE2CF'/%3E%3C/linearGradient%3E%3Cg id='w' stroke='url(%23c)'%3E%3Cpath d='M-5 73Q93 -48 211 40T425 123T619 95T755 82 M-5 73Q99 -42 211 40T425 123T619 100T755 82 M-5 74Q105 -36 211 40T425 123T619 105T755 82 M-5 74Q111 -30 211 40T425 123T619 110T755 82 M-5 75Q117 -24 211 40T425 123T619 115T755 82 M-5 75Q123 -18 211 40T425 123T619 120T755 82 M-5 76Q129 -12 211 40T425 123T619 125T755 82 M-5 76Q135 -6 211 40T425 123T619 130T755 82 M-5 77Q141 0 211 40T425 123T619 135T755 82 M-5 77Q147 6 211 40T425 123T619 140T755 82 M-5 78Q153 12 211 40T425 123T619 145T755 82 M-5 78Q159 18 211 40T425 123T619 150T755 82'/%3E%3C/g%3E%3C/defs%3E%3Cg opacity='.44'%3E%3Cuse xlink:href='%23w'/%3E%3Cuse xlink:href='%23w' transform='translate(0 2)'/%3E%3Cuse xlink:href='%23w' transform='translate(0 4)'/%3E%3Cuse xlink:href='%23w' transform='translate(750 174) rotate(180)'/%3E%3Cuse xlink:href='%23w' transform='translate(750 172) rotate(180)'/%3E%3Cuse xlink:href='%23w' transform='translate(750 170) rotate(180)'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 .memory-date-copy {
   flex: 1;
@@ -60,7 +56,7 @@
   text-align: left;
 }
 .memory-date-value {
-  font-size: var(--font-size-title);
+  font-size: var(--font-size-month-title);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-assist);
@@ -69,7 +65,7 @@
 .memory-date-action {
   flex-shrink: 0;
   white-space: nowrap;
-  font-size: var(--font-size-caption);
+  font-size: var(--font-size-body);
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
   color: var(--aurora-pink);
@@ -82,6 +78,7 @@
 .memory-note-input {
   min-height: 280rpx;
   color: var(--text-primary);
+  line-height: 68rpx;
   padding: var(--space-sm);
   background: transparent;
   border-color: transparent;

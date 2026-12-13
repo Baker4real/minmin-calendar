@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '../..')
 const out = path.join(root, '.scratch', 'memory-letter')
 const route = 'pages/memory/edit/edit'
 const css = (readSource('app.wxss') + readSource(route + '.wxss')).replace(/^page\s*\{/gm, 'body {')
-const expanded = readSource(route + '.wxml')
+const expanded = readSource(route + '.wxml').replace('/images/brand-ribbon.png', 'data:image/png;base64,' + fs.readFileSync(path.join(process.env.JADE_ASSET_ROOT || root, 'images/brand-ribbon.png')).toString('base64'))
 const form = expanded.match(/<view class="page safe-top[\s\S]*?(?=<view [^>]*class="sheet-host )/)[0]
 const calls = wxmlOpeningTags(readRaw(route + '.wxml') + readRaw('pages/shared/form-controls.wxml'))
 
@@ -20,15 +20,18 @@ function render(data) {
     const call = calls.find(node => node.attrs.is === name)
     return evaluateWxmlExpression(call.attrs.data.slice(1, -1), data)
   }
-  // The navbar and letter use the same nested brand template with distinct inputs.
+  // The navbar and date field have distinct template scopes.
   const [nav, content] = form.split('<view class="content"')
   const header = renderWxmlAttribute(nav, {
     pageHidden: false, ...data, ...props('sharedNavbar'), showPairMark: false, syncStatusMounted: false,
     syncStatusPhase: '', syncStatusText: '', refreshing: false
   })
+  const wxs = readRaw('pages/shared/form-controls.wxml').match(/<wxs module="letter">([\s\S]*?)<\/wxs>/)[1]
+  const module = { exports: {} }
+  new Function('module', wxs)(module)
   const letter = renderWxmlAttribute(content, {
     authorLabel: '', actionsHidden: false, ...data, ...props('sharedDateField'), ...props('sharedRecordActions'),
-    ...props('brandPairMark')
+    letter: module.exports
   })
   return header + '<view class="content"' + letter.replace(/<textarea\b[^>]*\/>/, tag => tag.slice(0, -2) + '></textarea>') + '</view>'
 }
@@ -66,13 +69,16 @@ function measure({ keyboard, note }) {
   const title = el('.nav-title-text')
   check(title.getClientRects().length === 1 && bounds('.nav-title-text').bottom <= bounds('.nav-bar').bottom, 'wrapped navbar title at ' + innerWidth)
   check(date.bottom < bounds('textarea').top, 'header overlaps note')
-  for (const selector of ['.nav-pair-mark', '.memory-date-value', '.memory-date-action']) {
+  for (const selector of ['.brand-ribbon', '.memory-date-value', '.memory-date-action']) {
     const rect = bounds(selector)
     const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
     check(rect.width && hit?.closest('[bindtap=openMemoryDatePicker]'), 'missed date: ' + selector + ' at y=' + rect.y)
   }
   const footer = bounds('.memory-letter-threads')
   const body = bounds('textarea')
+  check(footer.width >= innerWidth - 1 && footer.height > innerWidth * 0.2, 'letter needs a full-width ribbon below the note')
+  check(date.height > innerWidth * 0.21 && bounds('.brand-ribbon').width > innerWidth * 0.2, 'letter needs a large pair mark')
+  check(el('.memory-date-copy').innerText.includes('2026') && el('.memory-date-copy').innerText.includes('周五'), 'year and weekday missing from letter')
   check(footer.top > body.bottom && (!counter || (bounds('.note-count').top >= body.bottom && bounds('.note-count').bottom < footer.top)), 'writing over threads')
   const bar = bounds('.record-actions-fixed')
   check(Math.abs(innerHeight - keyboard - bar.bottom) < 1, 'save bar behind keyboard')
@@ -109,7 +115,7 @@ async function replay(browser, width, height) {
       if (keyboard) await app.dispatch(editor, 'onNoteFocus', { detail: { height: keyboard } })
       await app.dispatch(editor, 'onNoteInput', { detail: { value: note } })
       await app.settle()
-      const html = render(app.rendered(editor))
+      const html = render(app.rendered(editor)).replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
       await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}textarea{font-family:inherit;resize:none}textarea::placeholder{color:var(--text-placeholder)}' + style + '</style>' + html)
       results[name] = await page.evaluate(measure, { keyboard, note })
       await page.screenshot({ path: path.join(out, name + '-' + width + '.png'), clip: { x: 0, y: 0, width, height: height - keyboard } })

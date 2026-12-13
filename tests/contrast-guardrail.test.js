@@ -529,10 +529,11 @@ test('edit-form field errors reuse the one warning red and clear 4.5:1 on the fo
   }
 })
 
-test('the light heart stays the happy-time color and uses text glow on memory rows', () => {
+test('the faceted memory heart stays mint without a filter on memory rows', () => {
   assert.equal(wxssRuleBody('pages/settings/settings.wxss', '.menu-heart'), null)
   assert.equal(declarationOf('pages/period/period.wxss', '.memory-heart', 'color'), LIGHT_HEART)
-  assert.equal(declarationOf('pages/period/period.wxss', '.memory-heart', 'text-shadow'), '0 0 10px rgba(157,226,207,0.3)')
+  assert.equal(declarationOf('pages/period/period.wxss', '.memory-heart', 'background'), 'currentColor')
+  assert.match(declarationOf('pages/period/period.wxss', '.memory-heart', 'clip-path'), /^polygon\(/)
   assert.equal(declarationOf('pages/period/period.wxss', '.memory-heart', 'filter'), undefined)
 })
 

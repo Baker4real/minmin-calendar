@@ -19,13 +19,11 @@
         <view wx:if="{{authorLabel}}" class="record-author">{{authorLabel}}</view>
       </view>
       <view class="form-item">
-        <textarea class="form-input memory-note-input form-control{{noteFocused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}" style="min-height: {{noteMinHeightPx}}px;" placeholder-class="input-placeholder" placeholder="记下今天想留住的小事…" value="{{note}}" bindinput="onNoteInput" bindfocus="onNoteFocus" bindblur="onNoteBlur" bindkeyboardheightchange="onNoteKeyboardHeightChange" maxlength="500" auto-height show-confirm-bar="{{true}}" adjust-position="{{true}}" cursor-spacing="{{noteCursorSpacing}}" disabled="{{saving}}" aria-disabled="{{saving}}" aria-label="欢乐时光内容"/>
+        <textarea class="form-input memory-note-input form-control{{noteFocused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}" style="min-height: max(280rpx, calc({{noteMinHeightPx}}px - 232rpx));" placeholder-class="input-placeholder" placeholder="记下今天想留住的小事…" value="{{note}}" bindinput="onNoteInput" bindfocus="onNoteFocus" bindblur="onNoteBlur" bindkeyboardheightchange="onNoteKeyboardHeightChange" maxlength="500" auto-height show-confirm-bar="{{true}}" adjust-position="{{true}}" cursor-spacing="{{noteCursorSpacing}}" disabled="{{saving}}" aria-disabled="{{saving}}" aria-label="欢乐时光内容"/>
         <view wx:if="{{noteCountText}}" class="memory-note-meta">
           <text class="note-count">{{noteCountText}}</text>
         </view>
-        <view class="memory-letter-threads" aria-hidden="true">
-          <text class="memory-heart" aria-hidden="true">♥</text>
-        </view>
+        <view class="memory-letter-threads" aria-hidden="true"></view>
       </view>
     </view>
 

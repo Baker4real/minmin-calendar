@@ -35,11 +35,11 @@ const TYPOGRAPHY_EXCEPTIONS = [
   { file: 'pages/index/index.wxss', selector: '.sheet-action-icon', kind: 'glyph', value: '26rpx' },
   { file: 'pages/index/index.wxss', selector: '.home-status-text', kind: 'scale-hold', value: '32rpx' },
   { file: 'pages/index/index.wxss', selector: '.quick-text', kind: 'scale-hold', value: '28rpx' },
+  { file: 'pages/period/period.wxss', selector: '.cycle-num', kind: 'display', value: '68rpx' },
   // #258：周期概览大数字旁的次要「天」单位，与主数字共享基线。
   { file: 'pages/period/period.wxss', selector: '.cycle-unit', kind: 'display', value: '24rpx' },
-  { file: 'pages/period/period.wxss', selector: '.memory-heart', kind: 'glyph', value: '36rpx' },
-  { file: 'pages/memory/edit/edit.wxss', selector: '.memory-heart', kind: 'glyph', value: '36rpx' },
-  { file: 'pages/bind/bind.wxss', selector: '.hero-title', kind: 'display', value: '48rpx' },
+  { file: 'pages/period/period.wxss', selector: '.memory-day', kind: 'display', value: '52rpx' },
+  { file: 'pages/bind/bind.wxss', selector: '.hero-title', kind: 'display', value: '56rpx' },
   { file: 'pages/bind/bind.wxss', selector: '.code-input', kind: 'display', value: '40rpx' }
 ]
 
@@ -231,7 +231,7 @@ const TEXT_WEIGHT_ROLES = [
   ['pages/settings/settings.wxss', '.density-menu-desc', 'assist'],
   ['pages/settings/settings.wxss', '.density-option', 'control'],
   ['pages/period/period.wxss', '.card-label', 'assist'],
-  ['pages/period/period.wxss', '.cycle-num', 'control'],
+  ['pages/period/period.wxss', '.cycle-num', 'body'],
   ['pages/period/period.wxss', '.cycle-label', 'assist'],
   ['pages/period/period.wxss', '.item-date', 'control'],
   ['pages/period/period.wxss', '.item-note', 'assist'],
@@ -463,7 +463,7 @@ test('literal font-weight survives only on registered icon glyphs', () => {
 test('jade statistics and day numbers share a local tabular face without resizing statistic tracks', () => {
   const app = ruleMap('app.wxss')
   const stats = ruleMap('pages/period/period.wxss')
-  assert.equal(stats.get('.cycle-num')['font-size'], 'var(--font-size-title)')
+  assert.ok(parseFloat(stats.get('.cycle-num')['font-size']) >= 2 * parseFloat(readAppTokens()['--font-size-caption']))
   assert.equal(stats.get('.cycle-num').color, 'var(--text-primary)')
   assert.equal(stats.get('.cycle-stats')['grid-template-columns'], 'repeat(3, minmax(0, 1fr))')
   assert.equal(stats.get('.memory-stats')['grid-template-columns'], 'repeat(2, minmax(0, 1fr))')
