@@ -2,8 +2,8 @@
 // the starting point holds both handles and the end of a cubic segment.
 const SPINES = [
   [[50, 5], [102, 5, 102, 139, 50, 139], [-2, 139, -2, 5, 50, 5]],
-  [[16, 34], [29, 27, 48, 15, 56, 5], [55, 37, 55, 114, 56, 139]],
-  [[12, 36], [18, -12, 94, -3, 87, 40], [83, 69, 33, 99, 9, 138], [34, 134, 74, 140, 94, 134]],
+  [[16, 36], [35, 30, 41, 18, 50, 18], [62, 18, 52, 42, 52, 61], [52, 95, 45, 115, 55, 147]],
+  [[10, 40], [17, 4, 93, 4, 80, 47], [77, 59, 64, 68, 57, 75], [42, 90, 38, 110, 6, 135], [0, 146, 4, 148, 19, 145], [42, 141, 62, 137, 86, 139]],
   [[12, 28], [26, -8, 92, 0, 84, 36], [81, 53, 65, 64, 38, 68], [105, 60, 104, 132, 55, 138], [34, 141, 16, 132, 9, 115]],
   [[97, 97], [65, 98, 34, 97, 4, 97], [21, 74, 52, 27, 70, 6], [69, 56, 69, 108, 70, 140]],
   [[88, 8], [68, 12, 41, 9, 22, 8], [20, 30, 17, 49, 15, 68], [57, 41, 97, 67, 87, 106], [78, 144, 25, 152, 10, 115]],
@@ -58,11 +58,11 @@ function glyph(digit) {
     const ds = Math.hypot(b.x - a.x, b.y - a.y)
     const nx = (b.y - a.y) / ds
     const ny = (a.x - b.x) / ds
-    const width = 8 + 5 * Math.abs(nx)
+    const width = 9 + 2.5 * Math.abs(nx)
     for (let strand = 0; strand < THREADS; strand++) {
       const f = strand / (THREADS - 1)
       const wave = Math.sin(Math.PI * (4 * i / STEPS + 1.5 * f))
-      const offset = width * (2 * f - 1 + 0.31 * wave)
+      const offset = width * (2 * f - 1 + 0.28 * wave)
       const base = (strand * (STEPS + 1) + i) * 2
       lines[base] = x + nx * offset
       lines[base + 1] = y + ny * offset
@@ -74,26 +74,27 @@ function glyph(digit) {
 
 function draw(ctx, pair) {
   ctx.clearRect(0, 0, EM, EM)
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
+  ctx.lineJoin = 'bevel'
+  ctx.lineCap = 'butt'
+  ctx.lineWidth = 2.4
   pair.forEach((lines, index) => {
     const left = 93 + index * 114
-    const silk = ctx.createLinearGradient(left + 20, 94, left + 76, 232)
+    const silk = ctx.createLinearGradient(left + 20, 100, left + 72, 235)
     silk.addColorStop(0, index ? '#E3F3EB' : '#9DE2CF')
     silk.addColorStop(0.25, index ? '#FFAB9F' : '#9DE2CF')
-    silk.addColorStop(0.47, index ? '#FFAB9F' : '#E3F3EB')
-    silk.addColorStop(0.71, index ? '#E3F3EB' : '#FFAB9F')
+    silk.addColorStop(0.46, index ? '#FFAB9F' : '#E3F3EB')
+    silk.addColorStop(0.68, index ? '#E3F3EB' : '#FFAB9F')
     silk.addColorStop(1, '#9DE2CF')
     let p = 0
+    ctx.strokeStyle = silk
     for (let strand = 0; strand < THREADS; strand++) {
-      // A narrow specular ridge across each bundle leaves individual filaments visible.
-      const highlight = strand % 10 === 5
-      ctx.strokeStyle = highlight ? '#E3F3EB' : silk
-      ctx.globalAlpha = highlight ? 0.9 : 0.64 + 0.21 * Math.cos(strand * 0.45)
-      ctx.lineWidth = 1.36
+      // Three pearl strands run between the two translucent halves of the ribbon.
+      if (strand === 14) ctx.strokeStyle = '#E3F3EB'
+      if (strand === 17) ctx.strokeStyle = silk
+      ctx.globalAlpha = 0.27 + 0.25 * Math.cos(strand * Math.PI / 15) ** 4
       ctx.beginPath()
-      ctx.moveTo(left + lines[p++], 93 + lines[p++])
-      for (let i = 0; i < STEPS; i++) ctx.lineTo(left + lines[p++], 93 + lines[p++])
+      ctx.moveTo(left + lines[p++], 94 + lines[p++])
+      for (let i = 0; i < STEPS; i++) ctx.lineTo(left + lines[p++], 94 + lines[p++])
       ctx.stroke()
     }
   })
