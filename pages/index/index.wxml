@@ -280,7 +280,7 @@ module.exports = {
       <button class="date-dial" style="width:{{dialSizePx}}px;height:{{dialSizePx}}px" bindtap="openSelectedDay" aria-role="button" aria-label="{{dateDial.label}}，查看详情" hover-start-time="20" hover-stay-time="70" hover-class="date-dial-hover">
         <view wx:for="{{dialMarks}}" wx:key="*this" wx:if="{{dateDial.monthLength >= item}}" class="dial-tick {{dateDial.day >= item ? 'lit' : ''}}" style="transform:rotate({{360 * (item - 0.5) / dateDial.monthLength}}deg)" aria-hidden="true"></view>
         <view class="dial-light" style="transform:rotate({{360 * dateDial.day / dateDial.monthLength}}deg)" aria-hidden="true"></view>
-        <canvas wx:if="{{!calendarReducedMotion && !pageObscured && !pageHidden}}" class="dial-canvas {{dialPainted ? 'painted' : ''}}" type="2d" aria-hidden="true" disable-scroll="{{false}}"></canvas>
+        <canvas wx:if="{{!calendarReducedMotion && !pageObscured && !pageHidden && !dialUnderHeader}}" class="dial-canvas {{dialPainted ? 'painted' : ''}}" type="2d" aria-hidden="true" disable-scroll="{{false}}"></canvas>
         <text wx:if="{{!dialPainted}}" class="dial-number day-num" aria-hidden="true">{{dateDial.digits}}</text>
         <text class="dial-weekday" aria-hidden="true">{{dateDial.weekday}}</text>
       </button>

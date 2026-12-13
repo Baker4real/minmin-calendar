@@ -134,6 +134,7 @@ const homePage = withPageVisibility({
     weekDays: ['日','一','二','三','四','五','六'],
     dialMarks: Array.from({ length: 31 }, (_, index) => index + 1),
     dialPainted: false,
+    dialUnderHeader: false,
     jumpMonth: 0,
     ...buildJumpYearState(INITIAL_VIEW_DATE.getFullYear(), INITIAL_VIEW_DATE),
     ...monthNavState(INITIAL_VIEW_DATE.getFullYear(), INITIAL_VIEW_DATE.getMonth()),
@@ -344,9 +345,18 @@ const homePage = withPageVisibility({
     return this.data.dialPainted ? { dialPainted: false } : {}
   },
 
+  onPageScroll({ scrollTop }) {
+    // 微信原生画布可能穿过吸顶月份。仅在圆盘越过吸顶边界时切换一次，滚动中不逐帧下发数据。
+    // 丝线数字从盘面约 20% 处开始。按最小盘径提前留出缓冲，避免轻微滑动时闪烁。
+    const dialUnderHeader = scrollTop > 16
+    if (this.data.dialUnderHeader === dialUnderHeader) return
+    if (dialUnderHeader) this.setData({ dialUnderHeader, ...this.releaseDateDial() })
+    else this.setData({ dialUnderHeader }, () => this.syncDateDial())
+  },
+
   syncDateDial() {
     const { hasLoadedHomeData, pageHidden, pageObscured, noRoom, calendarReducedMotion, dialSizePx } = this.data
-    if (!this._dialReady || !hasLoadedHomeData || pageHidden || pageObscured || noRoom || calendarReducedMotion || this._dialFailed) return
+    if (!this._dialReady || !hasLoadedHomeData || pageHidden || pageObscured || this.data.dialUnderHeader || noRoom || calendarReducedMotion || this._dialFailed) return
     const fallback = () => {
       this._dialFailed = true
       const reset = this.releaseDateDial()

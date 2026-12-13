@@ -117,6 +117,34 @@ test('Jade review reverses mid-morph without a stale month, frame stream or extr
   assert.doesNotMatch(JSON.stringify([commits, commands]), /合成私密标记|example-|ROOM01/)
 })
 
+test('scrolling under the month heading releases native canvas once and restores the latest selection', async t => {
+  const surface = await dateDialSurface()
+  const { app, home, data, frames, tag } = surface
+  t.after(() => app.teardown())
+  const visible = name => evaluateWxmlExpression(tag(name).attrs['wx:if'].slice(2, -2), data())
+  const scroll = async scrollTop => {
+    home.onPageScroll({ scrollTop })
+    await app.settle()
+  }
+  await surface.tap('day-cell', { date: '2026-06-12' })
+  await surface.frame(20)
+  await scroll(4)
+  assert.equal(data().dialPainted, true, 'a slight scroll leaves the unobscured silk intact')
+  await scroll(86)
+  assert.equal(visible('dial-canvas'), false)
+  assert.equal(visible('dial-number'), true)
+  assert.equal(frames.size, 0)
+  const calls = home.setDataCalls.length
+  for (const y of [90, 94, 114, 86]) await scroll(y)
+  assert.equal(home.setDataCalls.length, calls, 'scrolling within one region must not stream updates')
+  await surface.tap('day-cell', { date: '2026-06-20' })
+  assert.equal(data().dialPainted, false)
+  await scroll(0)
+  assert.equal(data().dialPainted, true)
+  assert.equal(data().dateDial.digits, '20')
+  assert.equal(app.cloud.calls.length, 2)
+})
+
 test('Jade freezes on sheet cover and background, rejects late frames and resumes on the selected day', async t => {
   const surface = await dateDialSurface()
   t.after(() => surface.app.teardown())
