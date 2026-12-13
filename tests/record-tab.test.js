@@ -312,6 +312,7 @@ test('a save or delete on the record tab shows on Home before any refresh answer
     return pending
   }
 
+  await app.dispatch(tab, 'selectSegment', dataset({ segment: 'memory' }))
   await app.dispatch(tab, 'addMemory')
   await changeEditorDate(app, app.currentPage, 'onDateChange', saved.date)
   app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reply({ code: 0, id: saved._id, record: saved })
@@ -1184,6 +1185,57 @@ test('a queued period action after switching to memories cannot navigate or retr
   assert.deepEqual([listCalls(app).length, app.currentPage.route], [2, 'pages/period/period'])
 })
 
+test('returning to periods keeps only visited memory rows mounted, hidden and inert', async t => {
+  const app = setup(t)
+  const memories = [{ _id: 'old', date: '2025-10-10', note: '旧月' }, { _id: 'new', date: '2026-10-01', note: '本月' }]
+  list(app, 'memories').reply(listed(memories, 'paired'))
+  const page = app.launch(route)
+  await app.flush()
+  const panel = allElements(tabTemplate).find(node => node.classes.includes('memory-segment'))
+  const mounted = index => draws({ ...page.data, group: page.data.memoryGroups[index] }, node => node.attrs.bindtap === 'editMemory')
+  const select = segment => app.dispatch(page, 'selectSegment', dataset({ segment }))
+  assert.equal(mounted(0), false)
+  await select('memory')
+  assert.equal(mounted(0), true)
+  assert.equal(mounted(1), false)
+  await select('period')
+  assert.equal(mounted(0), true)
+  assert.equal(mounted(1), false)
+  for (const name of ['hidden', 'aria-hidden']) assert.equal(renderWxmlAttribute(panel.attrs[name], page.data), 'true')
+  await app.dispatch(page, 'loadMemoryData')
+  await app.dispatch(page, 'addMemory')
+  await app.dispatch(page, 'editMemory', dataset({ id: 'new' }))
+  assert.deepEqual([listCalls(app).length, app.currentPage.route], [2, 'pages/period/period'])
+  await select('memory')
+  for (const name of ['hidden', 'aria-hidden']) assert.equal(renderWxmlAttribute(panel.attrs[name], page.data), 'false')
+  await app.dispatch(page, 'toggleMonth', dataset({ key: '2025-10' }))
+  await select('period')
+  assert.equal(mounted(1), true)
+  app.storage.roomCode = 'ROOM02'
+  require('../utils/roomRecordsSync').readCurrentRoom()
+  assert.equal(draws(page.data, node => node === panel), false)
+  assert.deepEqual(page.data.memoryGroups, [])
+})
+
+for (const { segment, retry } of segments) {
+  test(`hidden ${segment} panel ignores queued add, retry and segment taps after leaving for Settings`, async t => {
+    const app = setup(t, { segment })
+    list(app, 'periods').reply(listed([segments[0].record], 'paired'))
+    list(app, 'memories').reply(listed([segments[1].record], 'paired'))
+    const page = app.launch(route)
+    await app.flush()
+    app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+    app.wx.switchTab({ url: '/pages/settings/settings' })
+    await app.flush()
+    assert.equal(page.data.pageHidden, true)
+    const before = listCalls(app).length
+    await app.dispatch(page, retry)
+    await app.dispatch(page, segment === 'period' ? 'addPeriod' : 'addMemory')
+    await app.dispatch(page, 'selectSegment', dataset({ segment: segment === 'period' ? 'memory' : 'period' }))
+    assert.deepEqual([listCalls(app).length, app.currentPage.route, page.data.segment], [before, 'pages/settings/settings', segment])
+  })
+}
+
 test('1000 records: ten switches keep folded years out of the remounted list and send no extra list requests', async (t) => {
   const { buildRecords } = await import('./tools/recordTabPerformance.mjs')
   const { periods, memories } = buildRecords(1000, '2026-09-30')
@@ -1518,6 +1570,7 @@ test('when the Room needs rebinding, only the record tab in front prompts once, 
   list(app, 'periods').reply({ code: -1, errorCode: 'ROOM_ACCESS_DENIED' })
   list(app, 'memories').reply({ code: -1, errorCode: 'ROOM_ACCESS_DENIED' })
   app.cloud.when('getMyRoom').reply({ code: 1, msg: '未加入任何房间' })
+  await app.dispatch(tab, 'selectSegment', dataset({ segment: 'memory' }))
   const refresh = tab.onPullDownRefresh()
   const retry = app.dispatch(tab, 'loadMemoryData')
   await Promise.all([refresh, retry])
@@ -2102,6 +2155,12 @@ test('period quick entry resolves the current ongoing record by id instead of a 
     record: { _id: 'live', startDate: '2026-10-19', status: 'ongoing', note: '共享记录里的新值' }
   })
   await app.dispatch(page, 'addPeriod')
+  assert.equal(app.currentPage, page, 'ignore stale input while hidden')
+  const refresh = list(app, 'periods').defer()
+  app.show()
+  await app.settle()
+  await app.dispatch(page, 'addPeriod')
+  refresh.resolve(listed([], 'paired'))
   assert.equal(app.currentPage.data.id, 'live')
   assert.equal(app.currentPage.data.startDate, '2026-10-19')
   assert.equal(app.currentPage.data.note, '共享记录里的新值')
