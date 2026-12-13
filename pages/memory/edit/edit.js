@@ -93,6 +93,7 @@ Page(withPageVisibility({
   },
 
   onNoteFocus(e) {
+    if (this.data.pageHidden) return
     this.setData({ noteFocused: true, keyboardHeight: e.detail.height || 0 })
   },
 
@@ -113,11 +114,13 @@ Page(withPageVisibility({
   },
 
   save() {
-    if (this.data.datePickerMounted) return
+    if (this.data.pageHidden || this.data.datePickerMounted) return
     return this._editSession.save()
   },
 
-  delete() {
+  delete(event) {
+    if (this.data.pageHidden || this.data.confirmationMounted) return
+    this._confirmationStartedAt = event?.timeStamp
     return this._editSession.delete()
   },
 
@@ -130,7 +133,11 @@ Page(withPageVisibility({
   },
 
   onConfirmationAction(e) {
-    confirmationSheet(this).action(e.currentTarget.dataset.action)
+    const { action } = e.currentTarget.dataset
+    if (this.data.pageHidden && action !== 'cancel') return
+    const startedAt = this._confirmationStartedAt
+    if (Number.isFinite(startedAt) && Number.isFinite(e.timeStamp) && e.timeStamp < startedAt) return
+    confirmationSheet(this).action(action)
   },
 
   onConfirmationMask() {

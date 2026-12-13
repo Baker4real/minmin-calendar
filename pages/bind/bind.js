@@ -119,18 +119,23 @@ Page(withPageVisibility({
         if (this.data.verifying) this.setData({ openingCalendarHint: true })
       }, OPENING_CALENDAR_HINT_DELAY)
     }
-    const preload = firstCheck && roomSession.getRoomCode()
+    const cachedRoom = roomSession.getRoomCode()
     const checking = roomSession.getVerifiedActiveRoom()
-    if (preload) roomRecordsSync.load()
+    const confirmLaunch = cachedRoom && roomRecordsSync.beginLaunchCheck({ preload: firstCheck })
     const room = await checking
     if (this._openingCalendarHintTimer) {
       clearTimeout(this._openingCalendarHintTimer)
       this._openingCalendarHintTimer = null
     }
-    if (preload && !room.bound) roomRecordsSync.discard()
+    if (cachedRoom && firstCheck && !room.bound) roomRecordsSync.discard()
     const inviteCode = this.pendingInviteCode || ''
     this.pendingInviteCode = ''
     if (room.bound) {
+      const accepted = confirmLaunch && confirmLaunch(room)
+      // 同房已重新等候，撤销上一次加入留下的欢迎。邀请仍要等列表确认。
+      if (accepted && room.status === 'waiting' && roomPresence.isPartnerWelcomePending()) {
+        roomPresence.rememberRoomStatus('waiting')
+      }
       // issue #102：已绑定冷启动直达首页，不再停在绑定页多点一次「进入应用」
       // 分享返回不自动跳走；原房间仍在等待时才保留邀请与恢复提示。
       const justCreated = returningFromShare && this.data.justCreated &&
@@ -243,7 +248,7 @@ Page(withPageVisibility({
   // issue #140 / #218：静态邀请图不含页面内容；只有等待中的有效 Room 在路径里带房间码
   onShareAppMessage() {
     // R8：分享返回后的那次 onShow 仍校验房间，但保留建房卡，不自动离开；下一次显示恢复正常。
-    if (this.data.checkingRoom || !canInviteToRoom(this.data)) return buildRoomShareCard()
+    if (this.data.checkingRoom || !this.data.justCreated || !canInviteToRoom(this.data)) return buildRoomShareCard()
     this.inviteSharePending = true
     return buildRoomShareCard(this.data)
   },
@@ -252,6 +257,7 @@ Page(withPageVisibility({
     wx.switchTab({
       url: '/pages/index/index',
       fail: () => {
+        roomRecordsSync.cancelLaunchHandoff()
         // 跳转失败时停留在已绑定卡，竖起旗标让「进入应用」成为用户可见的最小兜底
         this.setData({ bound: true, homeJumpFailed: true, revealed: true, verifying: false })
       }
