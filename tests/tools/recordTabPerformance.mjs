@@ -81,13 +81,27 @@ export function listRequestsSince(log, cursor) {
 }
 
 export function assertSameConditions(first, next) {
-  const { width, height } = next.viewport
-  if (![width, height].every(value => Number.isFinite(value) && value > 0) ||
-      width !== first.viewport.width || height !== first.viewport.height || first.today !== next.today ||
-      next.runtime?.status !== 'confirmed' || first.runtime?.status !== 'confirmed' ||
-      ['nonce', 'sourceFingerprint', 'projectPath', 'wsPort'].some(key => !next.runtime[key] || first.runtime[key] !== next.runtime[key])) {
-    throw new Error('missing or inconsistent record performance conditions')
+  const differences = []
+  const firstViewport = first?.viewport || {}
+  const nextViewport = next?.viewport || {}
+  const viewport = `${nextViewport.width ?? '?'}x${nextViewport.height ?? '?'}`
+  if (![nextViewport.width, nextViewport.height].every(value => Number.isFinite(value) && value > 0)) {
+    differences.push(`viewport=${viewport}`)
+  } else if (nextViewport.width !== firstViewport.width || nextViewport.height !== firstViewport.height) {
+    differences.push(`viewport ${firstViewport.width ?? '?'}x${firstViewport.height ?? '?'} -> ${viewport}`)
   }
+  if (!first?.today || !next?.today) differences.push('today missing')
+  else if (first.today !== next.today) differences.push('today changed')
+  if (first?.runtime?.status !== 'confirmed' || next?.runtime?.status !== 'confirmed') {
+    differences.push('runtime.status unconfirmed')
+  }
+  for (const key of ['nonce', 'sourceFingerprint', 'projectPath', 'wsPort']) {
+    const before = first?.runtime?.[key]
+    const after = next?.runtime?.[key]
+    if (!after) differences.push(`runtime.${key}=missing`)
+    else if (before !== after) differences.push(`runtime.${key} changed`)
+  }
+  if (differences.length) throw new Error(`missing or inconsistent record performance conditions: ${differences.join('; ')}`)
 }
 
 export function assertRecordSample(data, fixture) {

@@ -151,7 +151,9 @@ automator 驱动时，由页面内 `wx.navigateTo` 打开的页面常常退不�
 
 ### 大量记录性能门槛
 
-`npm run devtools:record-performance -- --runtime-proof .scratch/runtime-probe.json --out .scratch/record-performance/final --mount-mode lazy` 在当前模拟器、同一编译挑战和替身 Room 下分别构造 500／1000 条记录（40% Period、60% Memory，至少 24 个 Memory 月份）。每档执行 5 次 Home → 记录 tab 就绪测量和 10 次分段切换，保留原始值与中位数；1000 条时就绪中位数 `>1500ms` 或切换中位数 `>300ms` 时采用折叠分组懒挂载，等于阈值不触发。门槛只决定是否实现，不把后续仍受导航与 automator 通道影响的总耗时写成性能达标。首次 eager 测量超阈值输出 `lazy-mount-required`；优化后用 `--mount-mode lazy`，同样的数据如实输出 `lazy-mounted-above-threshold`，避免重复实施。每档结束都核对真实存储和 `wx.cloud` 已恢复。
+`npm run devtools:record-performance -- --runtime-proof .scratch/runtime-probe.json --out .scratch/record-performance/final --mount-mode lazy` 在当前模拟器、同一编译挑战和替身 Room 下分别构造 500／1000 条记录（40% Period、60% Memory，至少 24 个 Memory 月份）。每档执行 5 次 Home → 记录 tab 就绪测量和 10 次分段切换，保留原始值与中位数。按两档各指标中较大的中位数判定，计时包含导航和自动化通信。就绪 `>1500ms` 或切换 `>300ms` 为超线。首次 eager 超线输出 `lazy-mount-required`，懒挂载复测仍超线输出 `lazy-mounted-above-threshold`，未超线输出 `keep-mounted`。每档结束核对真实存储和 `wx.cloud` 已恢复。
+
+出现 `record performance conditions` 时，按报错字段核对视口、日期、编译挑战、源码指纹、项目路径或自动化端口。恢复一致后整组重测。面板交互先等目标状态提交，再限时等待原生节点数量或布局更新，避免在渲染完成前读到上一帧。
 
 ### 替身 Room
 
@@ -167,7 +169,8 @@ automator 驱动时，由页面内 `wx.navigateTo` 打开的页面常常退不�
 
 实现者与评审者按改动面核对以下各项；不适用项写明理由。`npm run verify` 和 Chromium 坐标回归不能替代微信运行态验收。
 
-- **实际视口**：从 `systemInfo` 或 MCP 回读 `windowWidth/windowHeight`，记录页面、视口、状态和证据位置，不从截图尺寸或机型名称推断。运行态只在模拟器当前机型上验收，不切换机型，也不做兼容性测试（维护者 2026-11-06 的决定）；小屏由 `npm run test:hit` 与 `tests/narrow-screen-geometry.test.js` 覆盖，交付报告把小屏运行态写成「按维护者决定不做」。
+- **实际视口**：从 `systemInfo` 或 MCP 回读 `windowWidth/windowHeight`，记录页面、视口、状态和证据位置，不从截图尺寸或机型名称推断。运行态只在微信开发者工具当前模拟器机型上验收，不切换机型，也不做兼容性测试。真机实测不属于默认关闭或发布门槛，除非用户另行要求；小屏由 `npm run test:hit` 与 `tests/narrow-screen-geometry.test.js` 覆盖，交付报告把其他机型运行态写成「按项目边界不做」。
+- **能力边界**：模拟器自动化和官方 Element 事件可以证明当前模拟器的状态、页面数据和公开交互路径。它们不能证明物理触控、系统读屏、真实分享或设备专属能力，这些项目继续单独列为未验证。
 - **页面状态与密度**：日历改动覆盖完整、清爽两种密度，并按改动面覆盖单日、连续段和今天态；其他页面改动覆盖受影响状态。只读 GUI 截图只能证明当时可见画面。
 - **关键交互**：按改动面走完相关端到端流程；选择器 `tap()` 的状态变化不证明实际坐标可达。
 - **交付报告**：逐项写明已验证与未验证内容。缺少密度或关键交互证据时，明确列出缺口，不写笼统的「全部验证通过」。

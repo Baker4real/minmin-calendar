@@ -50,8 +50,35 @@ test('record performance rejects missing proof, viewport drift and mixed builds 
     { runtime: { ...baseline.runtime, sourceFingerprint: 'two' } },
     { runtime: { ...baseline.runtime, wsPort: 9421 } }
   ]) assert.throws(() => assertSameConditions(baseline, { ...baseline, ...changed }), /conditions/)
+  assert.throws(
+    () => assertSameConditions(baseline, { ...baseline, viewport: { width: 375, height: 844 } }),
+    /viewport 390x844 -> 375x844/
+  )
+  assert.throws(
+    () => assertSameConditions(baseline, { ...baseline, runtime: { ...baseline.runtime, sourceFingerprint: 'two' } }),
+    /runtime\.sourceFingerprint changed/
+  )
   const missing = { ...baseline, viewport: { width: 0, height: 0 } }
-  assert.throws(() => assertSameConditions(missing, missing), /conditions/)
+  assert.throws(() => assertSameConditions(missing, missing), /viewport=0x0/)
+})
+
+test('record performance diagnoses missing conditions without printing private runtime values', async () => {
+  const { assertSameConditions } = await import('./tools/recordTabPerformance.mjs')
+  const sample = {
+    today: '2026-09-30', viewport: { width: 390, height: 762 },
+    runtime: { status: 'confirmed', nonce: 'private-1', sourceFingerprint: 'one', projectPath: 'private-root', wsPort: 9420 }
+  }
+  const changed = { ...sample, runtime: { ...sample.runtime, nonce: 'private-2', projectPath: 'private-other' } }
+  assert.throws(() => assertSameConditions(sample, changed), error => {
+    assert.match(error.message, /runtime\.nonce changed/)
+    assert.match(error.message, /runtime\.projectPath changed/)
+    assert.doesNotMatch(error.message, /private/)
+    return true
+  })
+  assert.throws(() => assertSameConditions(sample, { ...sample, viewport: null }), /viewport/)
+  const undated = { ...sample, today: undefined }
+  assert.throws(() => assertSameConditions(sample, undated), /today missing/)
+  assert.throws(() => assertSameConditions(undated, undated), /today missing/)
 })
 
 test('record performance refuses a ready page with missing rows or the wrong initial segment', async () => {

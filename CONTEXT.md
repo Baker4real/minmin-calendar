@@ -127,4 +127,4 @@ intent: 查找双人共享日历的领域语言、房间生命周期、技术边
 
 After date, room, calendar, or page behavior changes, run the command set in `README.md` Verification. Expand test and source paths to absolute paths when the shell cannot resolve relatives.
 
-Manual WeChat DevTools verification is still needed for layout and end-to-end room flow behavior.
+Verify layout and end-to-end Room flows on the current WeChat DevTools simulator with a stand-in Room. See the [UI checklist](docs/devtools-verification.md#ui-收尾清单) for the scope of that evidence.
