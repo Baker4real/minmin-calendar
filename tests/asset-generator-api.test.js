@@ -59,6 +59,28 @@ test('both ribbon marks share a light arch, an open centre and a luminous joined
   }
 })
 
+test('the crossed fold stays luminous and the horizontal threads extend beyond both lobes', async () => {
+  // Sample patches of the finished PNGs. A hairline across the middle of a
+  // patch should not pass as a full fan of threads, even if it is pure white.
+  for (const [file, scale, centerX, centerY] of [['app-icon.png', 1, 512, 512], ['invite-card.png', .605, 500, 286]]) {
+    const { data, width } = (await Jimp.read(path.join(root, 'images', file))).bitmap
+    function meanChannel(x, y, w, h, channel) {
+      const left = Math.round(centerX + (x - 512) * scale)
+      const top = Math.round(centerY + (y - 512) * scale)
+      const cols = Math.round(w * scale)
+      const rows = Math.round(h * scale)
+      let sum = 0
+      for (let row = top; row < top + rows; row++) {
+        for (let col = left; col < left + cols; col++) sum += data[(row * width + col) * 4 + channel]
+      }
+      return sum / (cols * rows)
+    }
+    assert.ok(meanChannel(490, 675, 44, 40, 1) > 180, `${file} dark centre fold`)
+    assert.ok(meanChannel(64, 540, 20, 18, 0) > 90, `${file} missing coral fan`)
+    assert.ok(meanChannel(940, 540, 20, 18, 1) > 90, `${file} missing mint fan`)
+  }
+})
+
 test('the shared ribbon leaves the centre transparent and keeps translucent threads on both sides', async () => {
   const { data, width, height } = (await Jimp.read(path.join(root, 'images/brand-ribbon.png'))).bitmap
   assert.deepEqual([width, height], [512, 400])

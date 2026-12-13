@@ -27,14 +27,14 @@ const { ribbonSvg } = require('./jadeRibbon.cjs')
 const colors = { coral, mint, pearl }
 
 function artworkSvg(width, height, applicationIcon = false) {
-  const transform = applicationIcon ? '' : 'translate(500 280) scale(.57) translate(-512 -512)'
+  const transform = applicationIcon ? '' : 'translate(500 286) scale(.605) translate(-512 -512)'
   const lettering = applicationIcon ? '' : `
     <text x="500" y="625" text-anchor="middle" fill="${pearl}"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="66" font-weight="600">美少女的日历</text>
     <text x="500" y="709" text-anchor="middle" fill="${mint}"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="40" font-weight="400">把这一份温柔，留给我们</text>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-    <g transform="${transform}">${ribbonSvg(colors, applicationIcon ? 15 : 6)}</g>
+    <g transform="${transform}">${ribbonSvg(colors, applicationIcon ? 'icon' : 'invite')}</g>
     ${lettering}
   </svg>`
 }
