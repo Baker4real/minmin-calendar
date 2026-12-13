@@ -225,7 +225,7 @@ const homePage = withPageVisibility({
     this.refreshReducedMotion()
     // 返回时可能并入保存前发起的下拉。等这次加载落地再丢弃身份，旧回调不清除下一次保存。
     const pending = this._returnFeedback
-    const load = this.loadRecords()
+    const load = this.loadRecords('home-show')
     if (!pending) return load
     return load.finally(() => {
       if (this._returnFeedback === pending) this._returnFeedback = null
@@ -250,8 +250,8 @@ const homePage = withPageVisibility({
   },
 
   // 首页发起的每次加载都经这里，前台还是静默刷新由共享记录自己判断（#193）
-  loadRecords() {
-    return roomRecordsSync.load().then(result => {
+  loadRecords(source) {
+    return roomRecordsSync.load(source).then(result => {
       this.presentLoadResult(result)
       return result
     })

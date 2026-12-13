@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { createMiniProgram } = require('./helpers/miniProgram')
+const { listCalls, listed, markedDates } = require('./helpers/recordPages')
 const path = require('node:path')
 const test = require('node:test')
 const { readSource } = require('./sourceFiles')
@@ -1075,6 +1076,161 @@ test('cached-room launch validates and preloads records together, then Home join
   assert.equal(home.data.days.find(day => day.date === '2026-06-20').isPeriod, true)
   assert.equal(home.data.loading, false)
   assert.equal(app.cloud.calls.filter(call => call.name === 'dataOp').length, 2)
+})
+
+test('Home uses a completed same-Room launch once, presents its pairing and refreshes on return', async t => {
+  const app = bindPlatform(t, {
+    storage: { roomCode: 'ROOM01', roomStatusSeen: { roomCode: 'ROOM01', status: 'waiting' } },
+    periods: listed([
+      { _id: 'launch-p', startDate: '2026-06-20', endDate: '2026-06-20', status: 'known-end' }
+    ], 'paired'),
+    memories: listed([], 'paired')
+  })
+  const check = app.cloud.when('getMyRoom').defer()
+  const lists = () => listCalls(app).map(call => call.data.collection)
+  const bind = app.launch('/pages/bind/bind')
+  await app.settle()
+  assert.deepEqual(lists(), ['periods', 'memories'])
+  assert.equal(bind.data.revealed, false)
+  assert.equal(homeJumps(app).length, 0)
+
+  check.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+  await app.settle()
+  const home = app.currentPage
+  assert.equal(home.route, 'pages/index/index')
+  assert.deepEqual(lists(), ['periods', 'memories'])
+  assert.deepEqual(markedDates(app, home, 'isPeriod'), ['2026-06-20'])
+  assert.equal(home.data.partnerWelcome, true)
+  assert.equal(home.data.refreshing, false)
+
+  app.hide()
+  app.show()
+  await app.settle()
+  assert.deepEqual(lists(), ['periods', 'memories', 'periods', 'memories'])
+  assert.equal(home.data.partnerWelcome, false)
+})
+
+test('launch can hand Home a same-Room read it joined before validation finished', async t => {
+  const app = bindPlatform(t, { storage: { roomCode: 'ROOM01' } })
+  const pending = app.cloud.when({ name: 'dataOp', data: { collection: 'periods' } }).defer()
+  app.launch('/pages/period/period')
+  await app.settle()
+  const check = app.cloud.when('getMyRoom').defer()
+  app.launch('/pages/bind/bind')
+  await app.settle()
+  assert.equal(listCalls(app).length, 2)
+  pending.resolve(listed([], 'waiting'))
+  await app.settle()
+  check.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
+  await app.settle()
+  assert.equal(app.currentPage.route, 'pages/index/index')
+  assert.equal(listCalls(app).length, 2)
+  assert.equal(app.currentPage.data.partnerInvite, true)
+})
+
+test('a launch verified in a different Room reads that Room and ignores even a late old list', async t => {
+  for (const timing of ['completed', 'in flight']) {
+    await t.test(timing, async t => {
+      const app = bindPlatform(t, { storage: { roomCode: 'ROOM01' } })
+      const check = app.cloud.when('getMyRoom').defer()
+      const old = app.cloud.when({ name: 'dataOp', data: { collection: 'periods', roomCode: 'ROOM01' } }).defer()
+      const reply = () => old.resolve(listed([
+        { _id: 'old', startDate: '2026-06-20', endDate: '2026-06-20', status: 'known-end' }
+      ], 'paired'))
+      app.launch('/pages/bind/bind')
+      await app.settle()
+      if (timing === 'completed') reply()
+      await app.settle()
+      check.resolve({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
+      await app.settle()
+      const home = app.currentPage
+      assert.equal(home.route, 'pages/index/index')
+      assert.deepEqual(listCalls(app).map(call => call.data.roomCode),
+        ['ROOM01', 'ROOM01', 'ROOM02', 'ROOM02'])
+      if (timing === 'in flight') reply()
+      await app.settle()
+      assert.deepEqual(markedDates(app, home, 'isPeriod'), [])
+      assert.ok(!home.setDataCalls.some(frame => frame.days?.some(day => day.isPeriod)), 'no old Room frame')
+    })
+  }
+})
+
+test('Home retries an incomplete launch even when the cached Room is confirmed', async t => {
+  for (const failure of ['partial', 'both']) {
+    await t.test(failure, async t => {
+      const app = bindPlatform(t, {
+        storage: { roomCode: 'ROOM01' },
+        periods: new Error('network down'),
+        memories: failure === 'both' ? new Error('network down') : listed([])
+      })
+      const check = app.cloud.when('getMyRoom').defer()
+      app.launch('/pages/bind/bind')
+      await app.settle()
+      assert.equal(listCalls(app).length, 2)
+      app.cloud.when('dataOp').reply(listed([], 'waiting'))
+      check.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
+      await app.settle()
+      assert.equal(listCalls(app).length, 4)
+      assert.equal(app.currentPage.data.hasLoadedHomeData, true)
+      assert.equal(app.currentPage.data.partnerInvite, true)
+    })
+  }
+})
+
+test('a newer Settings pairing cannot be undone by a completed waiting launch', async t => {
+  const app = bindPlatform(t, {
+    storage: { roomCode: 'ROOM01' }, periods: listed([], 'waiting'), memories: listed([], 'waiting')
+  })
+  const check = app.cloud.when('getMyRoom').defer()
+  app.launch('/pages/bind/bind')
+  await app.settle()
+  const paired = { code: 0, room: { roomCode: 'ROOM01', status: 'paired' } }
+  app.cloud.when('getMyRoom').reply(paired)
+  app.wx.switchTab({ url: '/pages/settings/settings' })
+  await app.settle()
+  app.cloud.when('dataOp').reply(listed([], 'paired'))
+  check.resolve(paired)
+  await app.settle()
+  assert.equal(app.currentPage.route, 'pages/index/index')
+  assert.equal(app.currentPage.data.partnerInvite, false)
+  assert.equal(app.share(app.currentPage).path, '/pages/bind/bind')
+})
+
+test('a confirmed edit after the launch lists landed needs a fresh read on first Home show', async t => {
+  const app = bindPlatform(t, { storage: { roomCode: 'ROOM01' } })
+  const check = app.cloud.when('getMyRoom').defer()
+  app.launch('/pages/bind/bind')
+  await app.settle()
+  const added = { _id: 'late-save', date: '2026-06-15', note: 'saved' }
+  require('../utils/roomRecordsSync').applyRecordChange({ collection: 'memories', mode: 'add', record: added })
+  const fresh = app.cloud.when({ name: 'dataOp', data: { collection: 'memories' } }).defer()
+  check.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
+  await app.settle()
+  const home = app.currentPage
+  assert.deepEqual(markedDates(app, home, 'isMemory'), ['2026-06-15'])
+  assert.equal(listCalls(app).length, 4)
+  fresh.resolve(listed([added, { _id: 'another', date: '2026-06-16', note: 'new' }]))
+  await app.settle()
+  assert.deepEqual(markedDates(app, home, 'isMemory'), ['2026-06-15', '2026-06-16'])
+})
+
+test('a failed automatic Home jump leaves the manual entry free to refresh after preload settles', async t => {
+  const app = bindPlatform(t, { storage: { roomCode: 'ROOM01' }, failHome: true })
+  const check = app.cloud.when('getMyRoom').defer()
+  const bind = app.launch('/pages/bind/bind')
+  await app.settle()
+  check.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
+  await app.settle()
+  assert.equal(bind.data.homeJumpFailed, true)
+  assert.equal(listCalls(app).length, 2)
+  app.failNavigation('switchTab', false)
+  app.cloud.when({ name: 'dataOp', data: { collection: 'memories' } }).reply(listed([
+    { _id: 'since-failure', date: '2026-06-12', note: 'new' }
+  ]))
+  await app.dispatch(bind, 'goHome')
+  await app.settle()
+  assert.equal(listCalls(app).length, 4)
+  assert.deepEqual(markedDates(app, app.currentPage, 'isMemory'), ['2026-06-12'])
 })
 
 test('invalid cached-room checks discard the launch load and keep the existing failure paths', async (t) => {

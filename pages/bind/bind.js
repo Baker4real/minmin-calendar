@@ -121,7 +121,7 @@ Page(withPageVisibility({
     }
     const preload = firstCheck && roomSession.getRoomCode()
     const checking = roomSession.getVerifiedActiveRoom()
-    if (preload) roomRecordsSync.load()
+    if (preload) roomRecordsSync.load('launch')
     const room = await checking
     if (this._openingCalendarHintTimer) {
       clearTimeout(this._openingCalendarHintTimer)
@@ -252,6 +252,7 @@ Page(withPageVisibility({
     wx.switchTab({
       url: '/pages/index/index',
       fail: () => {
+        roomRecordsSync.cancelLaunchHandoff()
         // 跳转失败时停留在已绑定卡，竖起旗标让「进入应用」成为用户可见的最小兜底
         this.setData({ bound: true, homeJumpFailed: true, revealed: true, verifying: false })
       }
