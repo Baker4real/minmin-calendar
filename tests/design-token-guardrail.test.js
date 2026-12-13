@@ -1111,7 +1111,7 @@ test('glows sit only on the places DESIGN.md registers', () => {
 
   const design = readSource(path.join(repoRoot, 'DESIGN.md'), 'utf8')
   for (const registered of [
-    'text-shadow: 0 0 10px rgba(157,226,207,0.3)',
+    '欢乐时光列表的 `.memory-heart` 使用薄荷切面心，无文字阴影',
     '统计区不投影',
     '`.jump-option::after`',
     '经期编辑页选中的状态、经量和症状芯片'
