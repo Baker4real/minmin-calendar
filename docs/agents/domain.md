@@ -14,7 +14,7 @@ This repository uses a single-context documentation layout.
 | Purpose | Path |
 |---------|------|
 | Domain context | `CONTEXT.md` |
-| 视觉规则（现行 Aurora Bloom） | `DESIGN.md`；动效、弹层、按压与交互语义在 `docs/motion-and-interaction.md` |
+| 现行视觉规则（月刻 · 墨玉） | [色彩与布局](../../DESIGN.md)、[动效与交互](../motion-and-interaction.md) |
 | Architecture decisions | `docs/adr/` |
 | 已批准的设计记录 | `docs/specs/` |
 | 历史实施分解 | `docs/plans/` |
@@ -35,7 +35,8 @@ This repository uses a single-context documentation layout.
 
 ## Current Domain Boundaries
 
-- [月刻 · 墨玉规格与拆分记录](../specs/2026-12-12-jade-calendar-redesign.md) 是改版目标，不是当前微信运行证据。按该规格做原型或核对样图时，先运行 `node tests/fixtures/jade-calendar.cjs` 获取合成数据在五月、六月和七月的实际投影。日期标记按天，欢乐时光按条，跨月预测看相邻两月，不从截图反推窗口。实施与否以当前代码、工单状态和验收记录为准。
+- [月刻 · 墨玉基础改版](../specs/2026-12-12-jade-calendar-redesign.md)记录圆盘、跨月回顾和月度唱片的设计依据。[全站精修与流光丝缎](../specs/2026-12-14-jade-silk-polish.md)记录后续设计与工单。两份规格中的示意图只用于设计对照。实际行为以当前代码、工单状态和微信验收记录为准。
+- 核对六月样图时，运行 `node tests/fixtures/jade-calendar.cjs` 获取五月至七月的合成数据投影。日期标记按天，欢乐时光按条，跨月预测看相邻两月。
 
 - The app is a private two-person calendar, not a public social product.
 - "Happy time" is represented by memory records and should not share marker semantics with "today."

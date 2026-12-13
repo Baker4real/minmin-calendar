@@ -98,6 +98,51 @@ function breakdownBlockers(cell, maxCount) {
   }).sort()
 }
 
+function checkStoryCoverage(stories, tickets, integrationId) {
+  const expected = [...stories.matchAll(/^(\d+)\.\s+/gm)].map(match => Number(match[1]))
+  assert.ok(expected.length && expected.every((id, i) => id === i + 1), 'User Stories must be numbered from 1')
+  assert.ok(tickets.some(ticket => ticket.id === integrationId), `missing integration ticket ${integrationId}`)
+  const uncovered = new Set(expected)
+  for (const { id, coverage } of tickets) {
+    assert.ok(coverage, `${id}: missing 覆盖故事 in What to build`)
+    for (const term of coverage.split('、')) {
+      const range = /^(\d+)(?:–(\d+))?$/.exec(term)
+      const first = Number(range?.[1])
+      const last = Number(range?.[2] ?? first)
+      assert.ok(first > 0 && first <= last && last <= expected.length, `${id}: invalid story range ${term}`)
+      if (id !== integrationId) {
+        for (let n = first; n <= last; n++) uncovered.delete(n)
+      }
+    }
+  }
+  assert.equal(uncovered.size, 0, `unassigned stories: ${[...uncovered].join(', ')}`)
+}
+
+test('an integration ticket cannot cover a story missing from implementation tickets', () => {
+  const stories = '1. one\n2. two\n3. three'
+  const tickets = [{ id: '01', coverage: '1–2' }, { id: '02', coverage: '1–3' }]
+  assert.throws(() => checkStoryCoverage(stories, tickets, '02'), /unassigned stories: 3/)
+  tickets[0].coverage = '1–2、4'
+  assert.throws(() => checkStoryCoverage(stories, tickets, '02'), /invalid story range 4/)
+})
+
+function checkIntegrationPaths(tickets, integrationId) {
+  // 本批依赖必须指向更早编号，逆序一次即可逐层追溯。外部 Issue 不参与本批覆盖。
+  const reached = new Set([integrationId])
+  for (const { id, refs } of [...tickets].reverse()) {
+    if (reached.has(id)) refs.forEach(ref => reached.add(ref))
+  }
+  const missing = tickets.map(ticket => ticket.id).filter(id => !reached.has(id))
+  assert.equal(missing.length, 0, `unreachable tickets: ${missing.join(', ')}`)
+}
+
+test('integration reaches every local ticket through direct or indirect blockers', () => {
+  const tickets = [{ id: '01', refs: [] }, { id: '02', refs: ['01'] }, { id: '03', refs: ['02', '#100'] }]
+  checkIntegrationPaths(tickets, '03')
+  tickets[2].refs = ['01', '#100']
+  assert.throws(() => checkIntegrationPaths(tickets, '03'), /unreachable tickets: 02/)
+})
+
 test('every committed docs/specs/*.tickets.txt satisfies ticket hygiene and matches its companion spec replica', () => {
   const specsDir = path.join(repoRoot, 'docs', 'specs')
   const ticketFiles = fs.readdirSync(specsDir).filter(name => name.endsWith('.tickets.txt')).sort()
@@ -207,14 +252,24 @@ test('every committed docs/specs/*.tickets.txt satisfies ticket hygiene and matc
         }
       }
 
-      parsedTickets.push({ id, summary: title.slice(id.length + 1).trim(), refs })
+      const coverage = /覆盖故事 ([^。\n]+)。/.exec(body.split('\n## Acceptance criteria\n')[0])?.[1]
+      parsedTickets.push({ id, summary: title.slice(id.length + 1).trim(), refs, coverage })
     }
 
+    const metadata = companion.split('\n---\n', 1)[0]
+    const integrationId = /^integration_ticket: "(\d{2,})"$/m.exec(metadata)?.[1]
+    if (/^integration_ticket:/m.test(metadata)) {
+      assert.ok(integrationId, `${companionName}: invalid integration_ticket`)
+      checkStoryCoverage(section(companion, 'User Stories'), parsedTickets, integrationId)
+      checkIntegrationPaths(parsedTickets, integrationId)
+    }
     const breakdownHeading = '\n## 拆分记录（仓库副本独有，不在父票正文里）\n'
     const breakdownIndex = companion.indexOf(breakdownHeading)
     if (breakdownIndex >= 0) {
       const breakdown = companion.slice(breakdownIndex + breakdownHeading.length)
-      const tableRows = [...breakdown.matchAll(/^\|\s*(\d{2,})\s*\|\s*\[#(\d+)\]\(https:\/\/github\.com\/Baker4real\/minmin-calendar\/issues\/\2\)\s*\|\s*([^|\n]+?)\s*\|[ \t]*([^|\n]*)\|/gm)]
+      const storyColumn = /^\|\s*顺序\s*\|\s*Issue\s*\|\s*标题\s*\|\s*Blocked by\s*\|\s*用户故事\s*\|/m.test(breakdown)
+      assert.equal(storyColumn, Boolean(integrationId), `${companionName}: pair integration_ticket with the 用户故事 column`)
+      const tableRows = [...breakdown.matchAll(/^\|\s*(\d{2,})\s*\|\s*\[#(\d+)\]\(https:\/\/github\.com\/Baker4real\/minmin-calendar\/issues\/\2\)\s*\|\s*([^|\n]+?)\s*\|[ \t]*([^|\n]*)\|(?:([^|\n]*)\|)?/gm)]
       if (tableRows.length !== parsedTickets.length) {
         violations.push(`${name}: ticket count (${parsedTickets.length}) does not match ${companionName} 拆分记录 rows (${tableRows.length})`)
       } else {
@@ -226,6 +281,9 @@ test('every committed docs/specs/*.tickets.txt satisfies ticket hygiene and matc
           const ticket = parsedTickets[idx]
           if (row[1] !== ticket.id || row[3].trim() !== ticket.summary) {
             violations.push(`${name}#${ticket.id}: "${ticket.summary}" diverges from ${companionName} 拆分记录 row "${row[1]} ${row[3].trim()}"`)
+          }
+          if (storyColumn && row[5]?.trim() !== ticket.coverage) {
+            violations.push(`${companionName} row ${ticket.id}: story column should be ${ticket.coverage}`)
           }
           const expected = ticket.refs.map(ref => ref.startsWith('#') ? ref : issues.get(ref)).sort()
           const actual = breakdownBlockers(row[4].trim(), expected.length)

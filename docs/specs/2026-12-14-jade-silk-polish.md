@@ -4,6 +4,7 @@ title: "月刻 · 墨玉｜全站精修与流光丝缎"
 tags: [project-docs, spec, ui, ux, accessibility, jade-calendar, 月刻, 墨玉, 流光丝缎]
 status: accepted
 label: ready-for-agent
+integration_ticket: "17"
 intent: "整理全站精修、流光丝缎经期标记、选日补记、月度唱片及三批验收场景"
 ---
 
