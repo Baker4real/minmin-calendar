@@ -47,16 +47,19 @@ function gradient(name, colors, horizontal = false) {
 }
 
 function dial(pearl, size) {
-  // Add three hairlines between the 31 date marks. Only the 48px icon preview
-  // needs a wider, translucent base behind the long marks to survive filtering.
-  const fine = [1, 2, 3].map(j => `<path transform="rotate(${360 * j / 124})" d="M0 -391 v8" opacity=".24"/>`).join('')
-  const marks = Array.from({ length: 31 }, (_, i) => {
-    const major = Math.min(i, 31 - i) % 2 === 1
-    const bevel = major && size === 'icon' ? '<rect x="-14" y="-389" width="28" height="27" fill="url(#bevel)" stroke="none"/>' : ''
-    // The invite's stronger primary ticks end above the protected text field.
+  // The square icon uses a symmetric dial. The invite and badge keep 31 dates.
+  const count = size === 'icon' ? 32 : 31
+  const fine = [1, 2, 3].map(j => `<path transform="rotate(${360 * j / (4 * count)})" d="M0 -391 v8" opacity=".24"/>`).join('')
+  const marks = Array.from({ length: count }, (_, i) => {
+    const major = Math.min(i, count - i) % 2 === 1
     const inviteMark = major && size === 'invite'
-    const stroke = `<path d="M0 -${inviteMark ? 385 : 391}v${major ? 21 : 12}" stroke-width="${major ? 3.3 : 2.5}" opacity="${inviteMark ? .6 : .28}"/>`
-    return `<g transform="rotate(${360 * i / 31})">${bevel}${stroke}${fine}</g>`
+    // Taper the exposed marks to a bright spine. Keep ordinary strokes where
+    // the ribbons cross the dial so they stay translucent over the threads.
+    const exposed = Math.abs(Math.cos(2 * Math.PI * i / count)) > .4
+    const stroke = major && size === 'icon' && exposed
+      ? '<path d="M0 -393 Q15 -376 0 -359 Q-15 -376 0 -393Z" stroke="none" fill="url(#needle)"/>'
+      : `<path d="M0 -${inviteMark ? 385 : 391}v${major ? 21 : 12}" stroke-width="${major ? 3.3 : 2.5}" opacity="${inviteMark ? .6 : .28}"/>`
+    return `<g transform="rotate(${360 * i / count})">${stroke}${fine}</g>`
   }).join('')
   return `<g transform="translate(512 512)" stroke="${pearl}">
     <g opacity=".25" stroke-width="1.2"><ellipse rx="405" ry="362"/><ellipse rx="396" ry="344"/><ellipse rx="388" ry="326"/></g>
@@ -65,7 +68,7 @@ function dial(pearl, size) {
 
 function ribbonSvg({ coral, mint, pearl }, size = 'badge') {
   const defs = [
-    gradient('bevel', [[0, pearl, 0], [.25, pearl, .38], [.5, pearl, .47], [.75, pearl, .38], [1, pearl, 0]], true),
+    gradient('needle', [[0, pearl, 0], [.16, pearl, .35], [.4, pearl, .52], [.5, pearl, .92], [.6, pearl, .52], [.84, pearl, .35], [1, pearl, 0]], true),
     gradient('rim', [[0, '#DA8573'], [.45, '#E3E1CA'], [.62, '#D6F3E9'], [1, '#75C4B3']], true),
     gradient('arch', [[0, pearl], [.4, '#E4DCC7'], [.75, '#FFF8E9'], [1, '#F1FCF1']], true),
     gradient('coral', [[0, coral], [.12, '#FFC5A0'], [.39, size === 'badge' ? coral : '#DFAB88'], [.52, '#E69D76'], [.62, size === 'badge' ? coral : '#FFCB9C'], [.79, '#FF8C78'], [1, '#FFF1CE']]),
