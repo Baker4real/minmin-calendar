@@ -178,7 +178,7 @@ function smoothstep(min, max, value) {
 // #296: only the dark outer radial field gets denser palette-level microdither.
 // Bright brand colors, the hearts and both lettering baselines keep the original sparse treatment.
 function inviteDitherProfile(x, y, width, height, color) {
-  const inHeart = x >= 300 && x <= 700 && y >= 180 && y <= 475
+  const inHeart = x >= 300 && x <= 700 && y >= 130 && y <= 475
   const inLettering = x >= 250 && x <= 750 && y >= 535 && y <= 750
   if (inHeart || inLettering) return { protected: true, threshold: null }
   const radius = Math.hypot((x - width / 2) / (width / 2), (y - height / 2) / (height / 2))

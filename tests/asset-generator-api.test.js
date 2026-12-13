@@ -42,6 +42,32 @@ test('jade icon and invite keep distinct coral and mint hearts inside a legible 
   }
 })
 
+test('both ribbon marks share a light arch, an open centre and a luminous joined tip', async () => {
+  for (const [file, cx, cy, radius] of [['app-icon.png', 512, 512, 410], ['invite-card.png', 500, 280, 208]]) {
+    const { data, width } = (await Jimp.read(path.join(root, 'images', file))).bitmap
+    const green = (x, y) => data[(Math.round(cy + y * radius) * width + Math.round(cx + x * radius)) * 4 + 1]
+    for (const x of [-.04, 0, .04]) {
+      assert.ok(green(x, -.49) > 110, `${file} top arch`)
+      assert.ok(green(x, 0) < 65, `${file} open centre`)
+      assert.ok(green(x, .52) > 110, `${file} joined tip`)
+    }
+  }
+})
+
+test('the shared ribbon leaves the centre transparent and keeps translucent threads on both sides', async () => {
+  const { data, width, height } = (await Jimp.read(path.join(root, 'images/brand-ribbon.png'))).bitmap
+  assert.deepEqual([width, height], [512, 400])
+  assert.equal(data[(200 * width + 256) * 4 + 3], 0)
+  for (const start of [24, 386]) {
+    const translucent = new Set()
+    for (let x = start; x < start + 102; x++) {
+      const alpha = data[(190 * width + x) * 4 + 3]
+      if (alpha > 0 && alpha < 255) translucent.add(alpha)
+    }
+    assert.ok(translucent.size >= 8, 'each ribbon needs a graded, translucent fold')
+  }
+})
+
 test('asset noise exposes only the consumed dither and shared high-pass implementation', () => {
   assert.deepEqual(Object.keys(noise).sort(), ['addIndexedBlueNoise', 'highPass', 'inviteDitherProfile'])
   assert.equal(noise.highPass(2, 3, 2651000), noise.highPass(2, 3, 2651000))

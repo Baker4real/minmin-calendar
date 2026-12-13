@@ -25,54 +25,18 @@ const { Jimp } = workspaceRequire(root)('jimp-modern')
 
 const HEART = 'M 0 82 C -11 69 -82 19 -82 -34 C -82 -76 -28 -92 0 -50 C 28 -92 82 -76 82 -34 C 82 19 11 69 0 82 Z'
 
-function heart(id, color, side, applicationIcon) {
-  // A broad strand survives the app launcher. The card has room for finer, separate threads.
-  const strand = applicationIcon ? 11 : 7
-  return `
-    <linearGradient id="${id}-silk" x1="0" y1="0" x2=".25" y2="1">
-      <stop stop-color="${color}"/>
-      <stop offset=".26" stop-color="${pearl}"/>
-      <stop offset=".48" stop-color="${color}"/>
-      <stop offset="1" stop-color="${color}"/>
-    </linearGradient>
-    <g id="${id}" transform="translate(${side * 57} 6) rotate(${side * 6})"
-        fill="none" stroke="${color}" stroke-linejoin="round">
-      <path d="${HEART}" stroke="${theme['--aurora-bg']}" stroke-width="${strand + 18}"/>
-      <path d="${HEART}" stroke="url(#${id}-silk)" stroke-width="${strand + 10}"/>
-      <path d="${HEART}" stroke="${theme['--aurora-bg']}" stroke-width="${strand + 6}"/>
-      <path d="${HEART}" stroke-width="${strand}"/>
-    </g>`
-}
-
-function dial(applicationIcon) {
-  const marks = Array.from({ length: 31 }, (_, i) => {
-    const major = i === 0 || i === 8 || i === 23
-    const length = major ? 22 : 14
-    const weight = applicationIcon ? 9 : 4
-    return `<path transform="rotate(${360 * i / 31})" d="M0 -208 v${length}" stroke-width="${weight}" stroke-opacity="${major ? 1 : .72}"/>`
-  })
-  return `<g stroke="${pearl}" stroke-linecap="round">${marks.join('')}</g>`
-}
+const { ribbonSvg } = require('./jadeRibbon.cjs')
+const colors = { coral, mint, pearl }
 
 function artworkSvg(width, height, applicationIcon = false) {
-  const transform = applicationIcon ? 'translate(512 512) scale(2.05)' : 'translate(500 280)'
+  const transform = applicationIcon ? '' : 'translate(244 24) scale(.5)'
   const lettering = applicationIcon ? '' : `
     <text x="500" y="625" text-anchor="middle" fill="${pearl}"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="66" font-weight="600">美少女的日历</text>
-    <text x="500" y="716" text-anchor="middle" fill="${mint}"
+    <text x="500" y="735" text-anchor="middle" fill="${mint}"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="40" font-weight="400">把这一份温柔，留给我们</text>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-    <defs>
-      ${heart('mint', mint, 1, applicationIcon)}
-      ${heart('coral', coral, -1, applicationIcon)}
-      <clipPath id="lower-crossing"><rect x="-160" y="0" width="320" height="110"/></clipPath>
-    </defs>
-    <g transform="${transform}">
-      ${dial(applicationIcon)}
-      <use href="#mint"/>
-      <use href="#coral"/>
-      <use href="#mint" clip-path="url(#lower-crossing)"/>
-    </g>
+    <g transform="${transform}">${ribbonSvg(colors, true)}</g>
     ${lettering}
   </svg>`
 }
@@ -85,9 +49,9 @@ function hexRgb(hex) {
 
 function createBackground(width, height, seed, withNoise) {
   const image = new Jimp({ width, height })
-  const top = hexRgb(theme['--aurora-mid'])
-  const middle = hexRgb(theme['--aurora-bg'])
-  const bottom = hexRgb(theme['--aurora-bg2'])
+  const top = hexRgb('#102E2A')
+  const middle = hexRgb('#0E2925')
+  const bottom = hexRgb('#0C2724')
   for (let y = 0; y < height; y++) {
     const t = y / (height - 1)
     const from = t < .7 ? top : middle
@@ -117,19 +81,22 @@ function compositeOver(background, overlay) {
   }
 }
 
-async function renderArtwork(browser, width, height, applicationIcon = false, withNoise = true) {
+async function renderSvg(browser, width, height, svg) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
   try {
-    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${artworkSvg(width, height, applicationIcon)}</body></html>`)
+    await page.setContent(`<!doctype html><meta charset="utf-8"><style>body{margin:0}svg{display:block}</style>${svg}`)
     await page.evaluate(() => document.fonts.ready)
-    const screenshot = await page.screenshot({ type: 'png', omitBackground: true })
-    const overlay = await Jimp.read(screenshot)
-    const image = createBackground(width, height, applicationIcon ? 2651024 : 2651000, withNoise)
-    compositeOver(image, overlay)
-    return image.getBuffer('image/png', { colorType: 2, deflateLevel: 9, deflateStrategy: 3 })
+    return await page.screenshot({ type: 'png', omitBackground: true })
   } finally {
     await page.close()
   }
+}
+
+async function renderArtwork(browser, width, height, applicationIcon = false, withNoise = true) {
+  const overlay = await Jimp.read(await renderSvg(browser, width, height, artworkSvg(width, height, applicationIcon)))
+  const image = createBackground(width, height, applicationIcon ? 2651024 : 2651000, withNoise)
+  compositeOver(image, overlay)
+  return image.getBuffer('image/png', { colorType: 2, deflateLevel: 9, deflateStrategy: 3 })
 }
 
 // Zero-mean high-pass noise removes low-frequency clumps. Its RMS is about one percent of 255.
@@ -260,6 +227,10 @@ async function main() {
     candidate = await renderArtwork(browser, 1000, 800)
     smoothCandidate = await renderArtwork(browser, 1000, 800, false, false)
     appIcon = await renderArtwork(browser, 1024, 1024, true)
+    const ribbon = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="400" viewBox="-32 87 1088 850">${ribbonSvg(colors)}</svg>`
+    const mark = await Jimp.read(await renderSvg(browser, 512, 400, ribbon))
+    mark.quantize({ colors: 256, imageQuantization: 'nearest' })
+    generated.set('images/brand-ribbon.png', await mark.getBuffer('image/png', { colorType: 6, deflateLevel: 9 }))
   } finally {
     await browser.close()
   }
@@ -267,7 +238,8 @@ async function main() {
   fs.writeFileSync(path.join(out, 'app-icon-24bit.png'), appIcon)
   generated.set('images/app-icon.png', appIcon)
 
-  const prospectiveMediaTotal = inviteSize => inviteSize + ICON_FILES.reduce((sum, rel) => sum + generated.get(rel).length, 0)
+  const prospectiveMediaTotal = inviteSize => inviteSize + generated.get('images/brand-ribbon.png').length +
+    ICON_FILES.reduce((sum, rel) => sum + generated.get(rel).length, 0)
   const truecolorMediaTotal = prospectiveMediaTotal(candidate.length)
   let invite = candidate
   let selection = '24-bit RGB'
