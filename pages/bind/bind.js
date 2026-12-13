@@ -244,7 +244,7 @@ Page(withPageVisibility({
   // issue #140 / #218：静态邀请图不含页面内容；只有等待中的有效 Room 在路径里带房间码
   onShareAppMessage() {
     // R8：分享返回后的那次 onShow 仍校验房间，但保留建房卡，不自动离开；下一次显示恢复正常。
-    if (this.data.checkingRoom || !canInviteToRoom(this.data)) return buildRoomShareCard()
+    if (this.data.checkingRoom || !this.data.justCreated || !canInviteToRoom(this.data)) return buildRoomShareCard()
     this.inviteSharePending = true
     return buildRoomShareCard(this.data)
   },

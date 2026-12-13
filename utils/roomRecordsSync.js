@@ -68,6 +68,11 @@ function createRoomRecordsSync() {
     return !!confirmedPairing && !listedStatus
   }
 
+  function needsPairingRefresh(request) {
+    // 旧版两份列表都没有配对字段时，不因缺失本身重复请求。
+    return request.sawListedStatus && awaitingListedStatus()
+  }
+
   function getState() {
     const scope = failedCollections.length === 2 ? 'all' : failedCollections[0]
     return {
@@ -191,20 +196,20 @@ function createRoomRecordsSync() {
     publish(true)
   }
 
-  // 跳转失败后手动进入仍要刷新，不清空当前记录或打断仍在途的共享读取。
+  // 取消已完成结果的复用。手动进入仍能并入在途请求，并在配对过期时补读。
   function cancelLaunchHandoff() {
     launchLoad = null
   }
 
-  // 只有借用的读取早于启动校验。校验能撤销冲突的配对状态，不能自行开启邀请或作者。
+  // 自发预载和借用的在途读取都要核对启动校验。校验只能撤销冲突，不能开启邀请或作者。
   function preloadForLaunch() {
-    const previous = inFlight
     load()
-    launchLoad = inFlight
-    if (previous !== launchLoad) return null
+    const request = inFlight
+    launchLoad = request
+    request.forLaunch = true
     const confirm = beginRoomLookup()
     return ({ roomCode, status }) => {
-      if (status && confirm(roomCode, status)) previous.validation = { order: confirmedPairing, status }
+      if (status && confirm(roomCode, status)) request.validation = { order: confirmedPairing, status }
     }
   }
 
@@ -220,11 +225,11 @@ function createRoomRecordsSync() {
     // One promise per Room serializes all callers, which also keeps an older load from
     // arriving after a newer one. Local changes have their own revision gate.
     if (inFlight) {
-      if (source === 'home-show' && preload === inFlight) inFlight.homeJoinedLaunch = true
+      if (source === 'home-show' && inFlight.forLaunch) inFlight.homeJoinedLaunch = true
       return inFlight.promise
     }
     if (source === 'home-show' && preload && hasLoadedRecords && !failedCollections.length &&
-        !hasPending() && !awaitingListedStatus()) return preload.promise
+        !hasPending() && !needsPairingRefresh(preload)) return preload.promise
     const background = hasLoadedRecords
     const startGeneration = generation
     const pairingOrder = ++pairingSequence
@@ -234,7 +239,7 @@ function createRoomRecordsSync() {
     blockedOutcome = null
     if (!background) failedCollections = []
     pill = background ? (hasPending() ? syncingPill() : refreshingPill()) : null
-    const request = { homeJoinedLaunch: false }
+    const request = { homeJoinedLaunch: false, sawListedStatus: !!listedStatus }
     request.promise = Promise.resolve().then(async () => {
       try {
         let snapshot = await readSnapshot()
@@ -254,24 +259,23 @@ function createRoomRecordsSync() {
           fail(snapshot.outcome, background)
           return { kind: 'retryable-failure', outcome: snapshot.outcome }
         }
-        return resolveSnapshot(snapshot, startRevisions, background, pairingOrder, request.validation)
+        const result = resolveSnapshot(snapshot, startRevisions, background, pairingOrder, request)
+        // 同房记录仍可采用。首页已并入而配对被新确认作废时，串行补读一次。
+        if (inFlight === request && request.homeJoinedLaunch && pairingOrder < confirmedPairing && needsPairingRefresh(request)) {
+          inFlight = null
+          return load()
+        }
+        return result
       } catch (error) {
         console.error('load error', error)
         if (startGeneration !== generation) return { kind: 'superseded' }
         const outcome = { kind: 'retryable-failure', message: error && error.message ? error.message : String(error || '未知错误') }
         fail(outcome, background)
         return { kind: 'retryable-failure', outcome }
+      } finally {
+        // 采用列表与结束在途必须在同一轮完成，避免校验落在两者之间。
+        if (inFlight === request) inFlight = null
       }
-    }).then(result => {
-      // 旧列表仍能提供同房记录。首页已并入时，等它结束再补读配对，失败仍可保留记录并重试。
-      if (inFlight === request && request.homeJoinedLaunch && result.kind === 'success' &&
-          pairingOrder < confirmedPairing && awaitingListedStatus()) {
-        inFlight = null
-        return load()
-      }
-      return result
-    }).finally(() => {
-      if (inFlight === request) inFlight = null
     })
     inFlight = request
     publish(cleared)
@@ -334,7 +338,7 @@ function createRoomRecordsSync() {
     })
   }
 
-  function resolveSnapshot(snapshot, startRevisions, startedInBackground, pairingOrder, validation) {
+  function resolveSnapshot(snapshot, startRevisions, startedInBackground, pairingOrder, request) {
     // Adopting list results follows the room code they were read for: a load that started without a
     // local room code reads the Room its lookup finds. Content held for another code goes first,
     // local changes included, so this load's revision baseline and background start no longer apply.
@@ -354,10 +358,12 @@ function createRoomRecordsSync() {
     const wasPaired = listedStatus === 'paired'
     const arrived = []
     const statuses = new Set(adopted.map(key => snapshot.collections[key].roomStatus).filter(Boolean))
+    const { validation } = request
+    if (statuses.size) request.sawListedStatus = true
     let freshStatus = ''
     // 较早的列表仅在与仍有效的启动校验一致时可用，更新的设置确认仍有优先权。
-    if (validation?.order === confirmedPairing && statuses.size === 1 && statuses.has(validation.status)) {
-      freshStatus = [...statuses][0]
+    if (validation?.order === confirmedPairing && statuses.size) {
+      if (statuses.size === 1 && statuses.has(validation.status)) freshStatus = [...statuses][0]
       listedStatus = freshStatus
     } else if (pairingOrder > confirmedPairing && statuses.size) {
       // 两类列表给出相反结果时，先收起邀请和作者，等下一次明确的结果。
