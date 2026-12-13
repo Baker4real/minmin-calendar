@@ -14,7 +14,7 @@ const { syncPill } = require('../../utils/syncPill')
 const { withPageVisibility } = require('../../utils/pageVisibility')
 
 Page(withPageVisibility({
-  data: { safeTop: safeArea.getSafeTop(), safeBottom: safeArea.getSafeBottom(), navBarHeight: safeArea.getNavBarHeight(), capsuleRight: safeArea.getCapsuleRightInset(), ...safeArea.getNavTitlePadding('placeholder'), segment: 'period', segmentMotion: 'a', keepPeriodPanel: false, periodCount: 0, periodGroups: [], periodQuickLabel: '记经期', periodQuickMode: 'add', periodQuickAriaLabel: '记经期', predictionThresholdText: '记两次经期后就能估下次', avgCycle: null, avgDuration: null, loading: true, refreshing: false, loadFailed: false, hasLoaded: false, memoryCount: 0, memoryYearCount: 0, memoryGroups: [], memoryContentMounts: {}, periodContentMounts: {}, memoryLoading: true, memoryLoadFailed: false, memoryHasLoaded: false, syncStatusVisible: false, syncStatusText: '', syncStatusMounted: false, syncStatusPhase: 'closed' },
+  data: { safeTop: safeArea.getSafeTop(), safeBottom: safeArea.getSafeBottom(), navBarHeight: safeArea.getNavBarHeight(), capsuleRight: safeArea.getCapsuleRightInset(), ...safeArea.getNavTitlePadding('placeholder'), segment: 'period', segmentMotion: 'a', keepPeriodPanel: false, keepMemoryPanel: false, periodCount: 0, periodGroups: [], periodQuickLabel: '记经期', periodQuickMode: 'add', periodQuickAriaLabel: '记经期', predictionThresholdText: '记两次经期后就能估下次', avgCycle: null, avgDuration: null, loading: true, refreshing: false, loadFailed: false, hasLoaded: false, memoryCount: 0, memoryYearCount: 0, memoryGroups: [], memoryContentMounts: {}, periodContentMounts: {}, memoryLoading: true, memoryLoadFailed: false, memoryHasLoaded: false, syncStatusVisible: false, syncStatusText: '', syncStatusMounted: false, syncStatusPhase: 'closed' },
 
   // 欢乐时光月份卡的展开选择（issue #109）：页面内存按月份键记「用户点过卡头」的月份，
   // 值为 memoryMonthGroups.EXPANDED / COLLAPSED；尚无选择时仅首月默认展开。
@@ -69,6 +69,7 @@ Page(withPageVisibility({
 
   // 两个分段渲染同一份共享记录，切换分段不读取
   selectSegment(e) {
+    if (this.data.pageHidden) return
     this.showSegment(e.currentTarget.dataset.segment)
   },
 
@@ -103,11 +104,12 @@ Page(withPageVisibility({
 
   // 两个分段的重试（失败画面与行内重试行）都请共享记录加载一次
   loadData() {
-    if (this.data.segment !== 'period') return
+    if (this.data.pageHidden || this.data.segment !== 'period') return
     return this.loadRecords()
   },
 
   loadMemoryData() {
+    if (this.data.pageHidden || this.data.segment !== 'memory') return
     return this.loadRecords()
   },
 
@@ -158,6 +160,7 @@ Page(withPageVisibility({
       update.periodContentMounts = {}
       update.memoryContentMounts = {}
       update.keepPeriodPanel = false
+      update.keepMemoryPanel = false
     }
     const patch = changedFields(this.data, update)
     if (Object.keys(patch).length) this.setData(patch)
@@ -207,9 +210,8 @@ Page(withPageVisibility({
   },
 
   addPeriod() {
-    if (this.data.segment !== 'period') return
+    if (this.data.pageHidden || this.data.segment !== 'period') return
     const state = roomRecordsSync.readCurrentRoom()
-    if (this.data.pageHidden && !state.hasLoadedRecords) return
     const periods = state.collections.periods.records
     const today = util.formatDate(new Date())
     const quickEntry = buildPeriodQuickEntry(periods, { today, periodsSynced: state.collections.periods.synced, roomPaired: state.roomPaired })
@@ -266,7 +268,7 @@ Page(withPageVisibility({
   },
 
   addMemory() {
-    if (this.data.pageHidden && !roomRecordsSync.readCurrentRoom().hasLoadedRecords) return
+    if (this.data.pageHidden || this.data.segment !== 'memory') return
     const today = util.formatDate(new Date())
     wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl({ date: today }) })
   },
@@ -321,10 +323,12 @@ Page(withPageVisibility({
 
 function segmentPatch(data, segment) {
   const patch = { segment, segmentMotion: data.segmentMotion === 'a' ? 'b' : 'a' }
-  // 经期默认全部展开。切出时复用已经显示的面板，卸载仅为收起动画暂留的行。
+  // 切出时保留已显示的列表，未访问的分段、月份仍延迟挂载。经期卸载仅为收起动画暂留的行。
   if (segment === 'memory') {
-    if (data.periodCount && !data.loading) patch.keepPeriodPanel = true
+    if (data.periodCount && !data.loading && !data.keepPeriodPanel) patch.keepPeriodPanel = true
     if (Object.keys(data.periodContentMounts).length) patch.periodContentMounts = {}
+  } else if (data.memoryCount && !data.keepMemoryPanel) {
+    patch.keepMemoryPanel = true
   }
   return patch
 }
