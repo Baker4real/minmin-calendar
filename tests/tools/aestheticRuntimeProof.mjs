@@ -62,11 +62,13 @@ async function main() {
       const quietPeriodCards = (await page.$$('.month-card.quiet-card')).length
       await h.tapText('.segment-option', '欢乐时光', { settle: 0 })
       const totalMemories = (await page.data()).memoryCount
-      const mountedBefore = (await page.$$('.list-item')).length
-      const headers = await page.$$('.month-header')
+      const periodPanel = await page.$('.period-segment')
+      if (!periodPanel || await periodPanel.style('display') !== 'none') throw new Error('inactive periods still occupy space')
+      const mountedBefore = (await page.$$('.memory-segment .list-item')).length
+      const headers = await page.$$('.memory-segment .month-header')
       await headers.at(-1).tap()
       await sleep(0)
-      const mountedAfter = (await page.$$('.list-item')).length
+      const mountedAfter = (await page.$$('.memory-segment .list-item')).length
       const settings = await settingsSurface(h, 'paired')
       await h.goto('pages/memory/edit/edit?date=2026-11-27', { settle: 0 })
       page = await h.page()

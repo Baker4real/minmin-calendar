@@ -27,7 +27,7 @@ const rowsFor = (page, segment) => segment === 'period'
 
 // Whether the tab's WXML draws an element for the rendered data: its own wx:if / wx:elif holds, no earlier branch
 // of its chain holds (WXML draws one branch per chain), and the same goes for every element around it.
-// Ask only about the segment on screen: the memory segment is a bare wx:else, which the tree does not read.
+// This tests mounting. A retained panel's hidden and aria-hidden bindings are checked separately.
 const tabWxml = readSource(path.join(__dirname, '../pages/period/period.wxml'), 'utf8')
 const tabWxss = readSource(path.join(__dirname, '../pages/period/period.wxss'), 'utf8')
 const tabTemplate = wxmlElementTree(tabWxml)
@@ -1135,6 +1135,53 @@ test('period years collapse independently, retain month choices across refresh a
   await app.flush()
   assert.ok(app.currentPage.data.periodGroups.every(year => year.expanded))
   assert.ok(periodExpansion(app.currentPage).every(([, expanded]) => expanded))
+})
+
+test('only an already visited period list survives segment changes and it is hidden from touch and reading', async t => {
+  const app = setup(t, { segment: 'memory' })
+  const record = { _id: 'p1', startDate: '2026-08-02', endDate: '2026-08-03', note: '仅当前房间' }
+  list(app, 'periods').reply(listed([record], 'paired'))
+  const page = app.launch(route)
+  await app.flush()
+  const tree = allElements(tabTemplate).find(node => node.classes.includes('period-year-list'))
+  const mounted = () => draws(page.data, node => node === tree)
+  const select = segment => app.dispatch(page, 'selectSegment', dataset({ segment }))
+  assert.equal(mounted(), false, 'opening memories directly does not build period rows')
+  await select('period')
+  assert.equal(mounted(), true)
+  await select('memory')
+  assert.equal(mounted(), true, 'the previously rendered period list should survive the return trip')
+  const boundary = tree.parent
+  assert.ok(boundary)
+  for (const name of ['hidden', 'aria-hidden']) assert.equal(renderWxmlAttribute(boundary.attrs[name], page.data), 'true')
+  await app.dispatch(page, 'editPeriod', dataset({ id: record._id }))
+  await app.dispatch(page, 'togglePeriodYear', dataset({ key: '2026' }))
+  assert.equal(app.currentPage, page)
+  assert.equal(page.data.periodGroups[0].expanded, true)
+  await select('period')
+  for (const name of ['hidden', 'aria-hidden']) assert.equal(renderWxmlAttribute(boundary.attrs[name], page.data), 'false')
+  assert.deepEqual(listCalls(app).map(call => call.data.collection), bothLists(1))
+  await select('memory')
+  app.storage.roomCode = 'ROOM02'
+  require('../utils/roomRecordsSync').readCurrentRoom()
+  await app.flush()
+  assert.equal(mounted(), false)
+  assert.deepEqual(page.data.periodGroups, [])
+  list(app, 'periods').reply(listed([{ ...record, _id: 'p2', note: '新的房间' }], 'paired'))
+  await page.onPullDownRefresh()
+  assert.equal(page.data.periodCount, 1)
+  assert.equal(mounted(), false, 'a different Room has not visited the period list')
+})
+
+test('a queued period action after switching to memories cannot navigate or retry either list', async t => {
+  const app = setup(t)
+  list(app, 'periods').reply(listed([{ _id: 'p', startDate: '2026-06-01', endDate: '2026-06-05' }], 'paired'))
+  const page = app.launch(route)
+  await app.flush()
+  await app.dispatch(page, 'selectSegment', dataset({ segment: 'memory' }))
+  await app.dispatch(page, 'loadData')
+  await app.dispatch(page, 'addPeriod')
+  assert.deepEqual([listCalls(app).length, app.currentPage.route], [2, 'pages/period/period'])
 })
 
 test('1000 records: ten switches keep folded years out of the remounted list and send no extra list requests', async (t) => {
