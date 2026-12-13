@@ -3,7 +3,7 @@ const path = require('node:path')
 const test = require('node:test')
 const { readSource: readFile } = require('./sourceFiles')
 
-const { auroraPeakHex, contrastGrounds, contrastRatio, meetsContrast, surfaceFill } = require('./contrast')
+const { contrastGrounds, contrastRatio, meetsContrast, surfaceFill } = require('./contrast')
 const { declarations: cascadedDeclarations, findOffScaleTextOpacities, listWxssFiles, parseWxssRules } = require('./designTokens')
 
 test('white on black is the WCAG 21:1 reference pair and meets 4.5:1', () => {
@@ -15,16 +15,20 @@ test('white on rose #FFAB9F fails the 4.5:1 guardrail', () => {
   assert.equal(meetsContrast('#FFFFFF', '#FFAB9F'), false)
 })
 
-test('the aurora peak lays every bloom at full strength over the brightest base stop', () => {
-  const css = `
-    .page::before { background: linear-gradient(180deg, #000000 0%, #202020 60%, #101010 100%); }
-    .aurora-bloom-a { background: radial-gradient(closest-side, rgba(255,255,255,0.5), rgba(255,255,255,0)); }
-    .aurora-bloom-b { background: radial-gradient(closest-side, rgba(0,0,0,0.1), rgba(0,0,0,0.25) 40%, rgba(0,0,0,0)); }
-    .page.page-hidden .aurora-bloom-a { animation-play-state: paused; }
-  `
-  // 最亮色标 #202020 叠满 bloom-a 的 50% 白 = #909090；bloom-b 只会让这里变暗，最亮处没有它
-  assert.equal(auroraPeakHex(css), '#909090')
-  assert.deepEqual(contrastGrounds(`page { background: #15141A; }\n${css}`), [['canvas', '#15141A'], ['aurora peak', '#909090']])
+test('canvas sampling rejects unaccounted overlays and missing gradient stops', () => {
+  const css = 'page { background: #202020; } .page::before { background: linear-gradient(180deg, #303030 0%, #202020 60%, #101010 100%); }'
+  assert.deepEqual(contrastGrounds(css), [['canvas', '#202020'], ['top', '#303030'], ['bottom', '#101010']])
+  assert.throws(() => contrastGrounds(css + '.aurora-bloom-a { background: rgba(255,255,255,0.5); }'), /unexpected canvas layers/)
+  assert.throws(() => contrastGrounds(css.replace('#202020 60%, ', '')), /unexpected canvas layers/)
+})
+
+test('jade canvas tests all three stops and the native underlay without decorative blooms', () => {
+  const css = readSource('app.wxss')
+  assert.deepEqual(contrastGrounds(css), [
+    ['canvas', '#0A1B1B'], ['top', '#143A32'], ['bottom', '#091B1B']
+  ])
+  assert.doesNotMatch(css, /radial-gradient|\.aurora-bloom-/)
+  assert.match(surfaceFill(css, '.page::before'), /^linear-gradient\(180deg, var\(--aurora-mid\) 0%, var\(--aurora-bg\) \d+%, var\(--aurora-bg2\) 100%\)$/)
 })
 
 test('a surface fill is the cascaded background, or the background-color a tint layer writes', () => {
@@ -53,6 +57,36 @@ const WARNING_RED_BORDER = 'rgba(249,115,115,0.28)'
 function readSource(relativePath) {
   return readFile(path.join(repoRoot, relativePath), 'utf8')
 }
+
+test('jade navigation text and pressed tools clear 4.5:1 with blur and on the opaque fallback', () => {
+  const file = 'pages/shared/nav-bar.wxss'
+  const header = parseWxssRules(readSource(file)).filter(rule => rule.selectors.includes('.header-gradient'))
+  assert.equal(header.length, 2)
+  const fallback = layerPaint(header[0].decls.background)
+  assert.equal(fallback.a, 1)
+  const grounds = contrastGrounds(readSource('app.wxss')).map(([, value]) => hex(value))
+  // A white area scrolling under the navbar bounds the brightest possible blurred backdrop.
+  const surfaces = [fallback, ...gradientStops(header[1].decls.background).flatMap(stop =>
+    [...grounds, hex('#FFFFFF')].map(ground => composite(ground, stop, stop.a)))]
+  for (const surface of surfaces) {
+    for (const selector of ['.nav-title', '.nav-tool', '.nav-back']) {
+      const text = layerPaint(exactDeclaration(file, selector, 'color'))
+      assert.ok(contrastOn(text, surface) >= 4.5, selector)
+      if (selector === '.nav-title') continue
+      for (const target of [selector + '-surface', selector + ':active ' + selector + '-surface']) {
+        const tint = layerPaint(surfaceFill(readSource(file), target))
+        assert.ok(contrastOn(text, composite(surface, tint, tint.a)) >= 4.5, target)
+      }
+    }
+  }
+  for (const panel of stackSurfaces([[file, '.sync-pill']])) {
+    assert.ok(contrastOn(layerPaint(exactDeclaration(file, '.sync-pill', 'color')), panel) >= 4.5)
+    for (const selector of ['.sync-dot', '.sync-pill.syncing .sync-dot']) {
+      const fill = layerPaint(surfaceFill(readSource(file), selector))
+      assert.ok(contrastOn(fill, panel) >= 3, selector)
+    }
+  }
+})
 
 test('contrast-checked neutral text uses only the five opacity tiers', () => {
   const violations = []
@@ -83,7 +117,7 @@ test('non-interactive titles use the neutral text color, not rose', () => {
   // 导航标题只有共享基类的一处中性白；六个有标题的页面不再各自覆盖。
   assert.equal(
     declarationOf('pages/shared/nav-bar.wxss', '.nav-title', 'color'),
-    NEUTRAL_TITLE_COLOR,
+    'var(--text-primary)',
     'the shared nav title must be neutral'
   )
   const NAV_TITLE_PAGES = [
@@ -108,8 +142,8 @@ test('non-interactive titles use the neutral text color, not rose', () => {
   for (const file of ['pages/period/period.wxss']) {
     assert.equal(wxssRuleBody(file, '.load-failed-text'), null,
       `${file} load-failed title must not override the neutral empty-state color`)
-    const emptyText = layerPaint(declarationOf(file, '.record-empty', 'color'))
-    assert.deepEqual([emptyText.r, emptyText.g, emptyText.b], [1, 1, 1], `${file} empty-state text stays neutral white`)
+    assert.equal(declarationOf(file, '.record-empty', 'color'), 'var(--text-secondary)')
+    assert.deepEqual(layerPaint('var(--text-secondary)'), layerPaint('#B1C9C1'))
   }
 
   // 设置分组标题
@@ -246,17 +280,25 @@ test('the in-cell 预 stays at least 4.5:1 on the grid, outside the today capsul
   assert.ok(ratio >= 4.5, `预 on the grid ${toHex(surface)} is ${ratio.toFixed(2)}:1`)
 })
 
-// issue #162：今天胶囊是浅玫瑰底 + 薰衣草细描边 + 玫瑰数字。数字在胶囊合成面上 ≥4.5:1；
-// 胶囊底和网格只差约 1.3:1，形状靠描边：描边叠在胶囊底上，对胶囊外的面 ≥3:1
+// #306：今天保持玫瑰字，独立细圈不染底；选中才铺珠母贝。
 const TODAY_CAPSULE = '.day-cell.today .day-num::before'
 
-test('today capsule keeps the rose date at 4.5:1 and its lavender edge at 3:1 on the grid, the workday wash and the legend sample', () => {
+test('today ring and selection lens meet contrast on the grid, workday wash, and legend sample', () => {
   const file = 'pages/index/index.wxss'
   const fill = cssColor(exactDeclaration(file, TODAY_CAPSULE, 'background'))
-  assert.deepEqual([fill.r, fill.g, fill.b].map(channel => Math.round(channel * 255)), [255, 171, 159], 'the capsule fill is a rose wash')
+  assert.equal(fill.a, 0, 'today alone never fills the date')
   const stroke = strokeColor(exactDeclaration(file, TODAY_CAPSULE, 'border'))
   assert.deepEqual([stroke.r, stroke.g, stroke.b].map(channel => Math.round(channel * 255)), [196, 160, 210], 'the capsule edge is lavender')
   const date = resolvePaint(exactDeclaration(file, '.day-cell.today .day-num', 'color'))
+  const lens = '.day-cell.selected .day-num::before'
+  const lensFill = layerPaint(exactDeclaration(file, lens, 'background-color'))
+  const lensStops = gradientStops(exactDeclaration(file, lens, 'background-image'))
+  assert.ok(lensStops.length >= 2, 'measure the pearl reflection at every colored stop')
+  const selectedDate = layerPaint(exactDeclaration(file, '.day-cell.selected .day-num', 'color'))
+  const combined = '.day-cell.today.selected .day-num::before'
+  const combinedStroke = strokeColor(exactDeclaration(file, combined, 'border'))
+  assert.equal(exactDeclaration(file, combined, 'padding'), '1px')
+  assert.equal(exactDeclaration(file, combined, 'background-clip'), 'content-box', 'the ring borders a dark gap')
   // 今天是调休日时，胶囊叠在调休格的低对比底上
   const wash = cssColor(exactDeclaration(file, '.day-cell.workday', 'background'))
   const workdaySurface = composite(gridSurface(), wash, wash.a)
@@ -273,12 +315,17 @@ test('today capsule keeps the rose date at 4.5:1 and its lavender edge at 3:1 on
     const dateRatio = contrastRatio(date, toHex(capsule))
     assert.ok(dateRatio >= 4.5, `today's date on the capsule over the ${name} ${toHex(capsule)} is ${dateRatio.toFixed(2)}:1`)
     const edgeRatio = contrastRatio(toHex(edge), toHex(outside))
+    assert.ok(contrastOn(combinedStroke, outside) >= 3, name + ': the combined ring remains distinct')
+    for (const reflection of [lensFill, ...lensStops.map(stop => composite(lensFill, stop, stop.a))]) {
+      assert.ok(contrastOn(selectedDate, reflection) >= 4.5, name + ': ink on the lens')
+      assert.ok(contrastRatio(toHex(reflection), toHex(outside)) >= 3, name + ': the lens remains distinct')
+    }
     assert.ok(edgeRatio >= 3, `the capsule edge ${toHex(edge)} on the ${name} ${toHex(outside)} is ${edgeRatio.toFixed(2)}:1`)
   }
 })
 
 // issue #165 的状态强调光晕整层叠在胶囊或「预」上（epic #161：新增光效要检查合成后的关键标记）。光晕的峰值是
-// 关键帧里透明度最高的一帧，那一刻今天的日期和「预」仍 ≥4.5:1。网格面在画布和极光最亮处都算；调休格的淡白底和
+// 关键帧里透明度最高的一帧，那一刻今天的日期和「预」仍 ≥4.5:1。网格面在墨玉画布各色标都算；调休格的淡白底和
 // 经期色带按上一条的口径（画布）。光晕的描边落在框边上，不压在日期和「预」字上，不进这笔账
 test('the emphasis halos keep today\'s date and the 预 at 4.5:1 at their peak', () => {
   const file = 'pages/index/index.wxss'
@@ -365,6 +412,36 @@ test('settings clear-local-data uses warning-red text and warning-red border bef
   assert.equal(declarationOf('app.wxss', '.btn-danger', 'border'), `1px solid ${WARNING_RED_BORDER}`)
 })
 
+test('jade help and confirmation text, close and drag handle stay legible on both mask composites', () => {
+  const file = 'pages/settings/settings.wxss'
+  const css = readSource(file)
+  const masks = parseWxssRules(css).filter(rule => rule.selectors.includes('.day-sheet-mask') && rule.decls.background)
+  assert.equal(masks.length, 2)
+  const grounds = contrastGrounds(readSource('app.wxss')).map(([, value]) => hex(value)).concat(hex('#FFFFFF'))
+  const text = ['.sheet-title', '.sheet-subtitle', '.help-topic-title', '.help-copy', '.confirmation-copy', '.confirmation-date']
+  for (const mask of masks) {
+    const ink = layerPaint(mask.decls.background)
+    const panels = stackSurfaces([[file, '.day-action-sheet']], grounds.map(bg => composite(bg, ink, ink.a)))
+    assert.ok(panels.length > 0)
+    for (const panel of panels) {
+      for (const selector of text) {
+        assert.ok(contrastOn(layerPaint(exactDeclaration(file, selector, 'color')), panel) >= 4.5, selector)
+      }
+      for (const selector of ['.sheet-handle', '.sheet-drag-zone:active .sheet-handle']) {
+        const ratio = contrastOn(layerPaint(surfaceFill(css, selector)), panel)
+        assert.ok(ratio >= 3, [selector, toHex(panel), ratio].join(' '))
+      }
+      for (const [target, active] of [['.sheet-close-surface', '.sheet-close:active '], ['.confirmation-secondary', '']]) {
+        const label = layerPaint(exactDeclaration(file, target, 'color'))
+        for (const selector of [target, active ? active + target : target + ':active']) {
+          const tint = layerPaint(surfaceFill(css, selector))
+          assert.ok(contrastOn(label, composite(panel, tint, tint.a)) >= 4.5, selector)
+        }
+      }
+    }
+  }
+})
+
 test('confirmation danger action keeps warning-red text above 4.5:1 on every dark panel surface', () => {
   const color = declarationOf('app.wxss', '.btn-danger', 'color')
   assert.equal(color, WARNING_RED)
@@ -394,7 +471,7 @@ test('prediction hero keeps its emphasized summary above 4.5:1 on every sheet co
   }
 })
 
-test('day detail empty text clears 4.5:1 on canvas and aurora-peak sheet composites', () => {
+test('day detail empty text clears 4.5:1 on canvas and jade canvas sheet composites', () => {
   for (const selector of ['.detail-empty-title', '.detail-empty-desc']) {
     const text = layerPaint(declarationOf('pages/index/index.wxss', selector, 'color'))
     for (const surface of stackSurfaces([
@@ -495,28 +572,15 @@ test('in-progress duration chip text clears 4.5:1 on the list-card composite', (
   }
 })
 
-// issue #158：周期概览卡是玫瑰 → 薰衣草渐变叠在玻璃回退上。标签在画布、玻璃回退
-// 和渐变两端的合成面上都要 ≥4.5:1，颜色走现有 --text-secondary 档，不另写透明度
-test('cycle overview labels clear 4.5:1 on canvas, glass fallback and both gradient ends', () => {
+test('cycle overview labels clear 4.5:1 across the entire jade canvas and actual overview surface', () => {
   const file = 'pages/period/period.wxss'
-  const layers = backgroundLayers(exactDeclaration(file, '.cycle-card', 'background'))
-  assert.equal(layers.length, 2, 'the cycle card paints one gradient over one base color')
-  const base = layerPaint(layers[1])
-  const stops = gradientStops(layers[0])
-  assert.equal(stops.length, 2, 'the cycle card gradient has a rose end and a lavender end')
-  // 画布之外还有极光最亮处（issue #163）：卡面下面是哪一块背景都要过线
-  const surfaces = contrastGrounds(readSource('app.wxss')).flatMap(([groundName, value]) => {
-    const ground = hex(value)
-    const fallbackSurface = composite(ground, base, base.a)
-    return [
-      [groundName, ground],
-      [`glass fallback ${layers[1]} on ${groundName}`, fallbackSurface],
-      ...stops.map(stop => [`gradient end ${stop.source} on ${groundName}`, composite(fallbackSurface, stop, stop.a)])
-    ]
-  })
+  const surfaces = [
+    ...contrastGrounds(readSource('app.wxss')).map(([name, value]) => [name, hex(value)]),
+    ...stackSurfaces([[file, '.cycle-card']]).map(surface => ['overview', surface])
+  ]
 
   const failures = []
-  for (const selector of ['.card-label', '.cycle-label']) {
+  for (const selector of ['.card-label', '.cycle-label', '.cycle-num', '.cycle-unit', '.memory-overview .cycle-num']) {
     const text = layerPaint(exactDeclaration(file, selector, 'color'))
     for (const [name, surface] of surfaces) {
       const ratio = contrastOn(text, surface)
@@ -533,7 +597,7 @@ test('cycle overview labels clear 4.5:1 on canvas, glass fallback and both gradi
 
 // issue #158：承载操作后果、记录内容或关键说明的辅助文字不弱于 --text-secondary 档，
 // 并在实际合成表面上 ≥4.5:1。stacks 列出元素可能落在的表面栈：自下而上叠在背景上
-// （画布和极光最亮处各算一次，issue #163），空栈就是背景本身。只登记关键文字，
+// （墨玉画布各色标各算一次，issue #163），空栈就是背景本身。只登记关键文字，
 // 其余文字同样归并到五档中性文字透明度（DESIGN.md）。
 const KEY_ASSIST_TEXT = [
   { file: 'pages/period/period.wxss', selector: '.item-note', stacks: [[['app.wxss', '.premium-card']]], note: '经期列表行的作者与备注' },
@@ -578,7 +642,7 @@ test('edit form field labels and hints ride the secondary text token', () => {
   }
 })
 
-test('period editor selected flow and symptom text clears 4.5:1 on card and aurora-peak composites', () => {
+test('period editor selected flow and symptom text clears 4.5:1 on card and jade canvas composites', () => {
   const file = 'pages/period/edit/edit.wxss'
   const failures = []
   for (const selector of ['.flow-chip.active', '.symptom-chip.active']) {
@@ -604,10 +668,10 @@ test('non-key grouping labels use the nearest secondary tier and still clear 4.5
   }
 })
 
-// issue #163：内容画在极光之上。直接压在背景上的文字和叠在半透明行上的文字，在画布和极光最亮处
+// issue #163：内容画在墨玉画布之上。直接压在背景上的文字和叠在半透明行上的文字，在墨玉画布各色标
 // 都要 ≥4.5:1。那几条半透明行（刷新重试、记录分段与记录 tab 重试行、绑定页错误条与重试）因此都叠在
 // var(--glass-fallback) 上，淡白或淡红只是上面的一层平涂。上面关键辅助文字表里登记过的不重复。
-const TEXT_ON_AURORA = [
+const TEXT_ON_CANVAS = [
   { file: 'pages/index/index.wxss', selector: '.partner-welcome', stacks: [[['pages/index/index.wxss', '.partner-welcome']]], note: '首页配对欢迎轻玻璃横幅' },
   { file: 'pages/index/index.wxss', selector: '.partner-invite', stacks: [[['pages/index/index.wxss', '.partner-invite']]], note: '首页等待邀请轻玻璃横幅' },
   { file: 'pages/index/index.wxss', selector: '.month-summary', stacks: [[['pages/index/index.wxss', '.month-summary']]], note: '首页本月小结轻玻璃横幅' },
@@ -628,9 +692,9 @@ const TEXT_ON_AURORA = [
   { file: 'pages/shared/retry-row.wxss', selector: '.list-retry', stacks: [[['pages/period/period.wxss', '.list-retry'], ['pages/period/period.wxss', '.list-retry.list-retry-hover::before']]], note: '记录 tab 刷新失败重试行（按下）' }
 ]
 
-test('text on the aurora and on translucent rows clears 4.5:1 at the aurora brightest point', () => {
+test('text on jade and on translucent rows clears 4.5:1 across all canvas stops', () => {
   const failures = []
-  for (const item of TEXT_ON_AURORA) {
+  for (const item of TEXT_ON_CANVAS) {
     const text = layerPaint(exactDeclaration(item.file, item.selector, 'color'))
     for (const surface of item.stacks.flatMap(stackSurfaces)) {
       const ratio = contrastOn(text, surface)
@@ -657,9 +721,9 @@ test('settings membership badges and help topic titles clear 4.5:1 on their real
   assert.deepEqual(failures, [])
 })
 
-// 表面栈自下而上叠在两处背景（画布和极光最亮处，见 tests/contrast.js）上；渐变层在每个色标处各算一次
-function stackSurfaces(stack) {
-  let surfaces = contrastGrounds(readSource('app.wxss')).map(([, value]) => hex(value))
+// 表面栈自下而上叠在各处背景（墨玉画布各色标，见 tests/contrast.js）上；渐变层在每个色标处各算一次
+function stackSurfaces(stack, grounds) {
+  let surfaces = grounds || contrastGrounds(readSource('app.wxss')).map(([, value]) => hex(value))
   for (const [file, selector] of stack) {
     const layers = backgroundLayers(surfaceFill(readSource(file), selector)).reverse()
     for (const layer of layers) {

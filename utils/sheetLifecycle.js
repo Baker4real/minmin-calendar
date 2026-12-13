@@ -135,14 +135,14 @@ function restoreTabBarOnShow(page) {
   }
 }
 
-// 一页里的底部弹层共用一套遮挡规则。打开或离场才算遮挡，进场第一拍仍是 closed，页面还没被盖住。
+// 从挂载首拍锁住背景，直到最后一个面板卸载。
 // 遮挡期间藏起原生 tabBar，还有弹层挂载时留着系统返回拦截（sheetExitGuard）。
-function sheetPageDecorator({ phaseKeys, mountedKeys }) {
+function sheetPageDecorator({ mountedKeys }) {
   return function decorate(page, patch) {
     const next = { ...page.data, ...patch }
-    const pageObscured = phaseKeys.some((key) => next[key] === 'open' || next[key] === 'leaving')
+    const pageObscured = mountedKeys.some((key) => Boolean(next[key]))
     syncSheetTabBar(page, pageObscured)
-    return { ...patch, pageObscured, sheetExitGuard: mountedKeys.some((key) => Boolean(next[key])) }
+    return { ...patch, pageObscured, sheetExitGuard: pageObscured }
   }
 }
 

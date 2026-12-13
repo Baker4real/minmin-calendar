@@ -19,6 +19,102 @@ test('Jade calendar example keeps the full prediction window and counts notes se
   assert.equal(june.monthlyRecap.memoryCount, 4)
 })
 
+test('Jade review finds strict neighbours across May and June and counts civil days on both sides', () => {
+  const example = require('./fixtures/jade-calendar.cjs')()
+  const neighbours = (month, targetDay) => buildHomeCalendarState({ ...example, year: 2026, month, targetDay }).adjacentRecords
+  const first = neighbours(5, 1)
+  assert.equal(first.previous.date, '2026-05-28')
+  assert.equal(first.previous.dateLabel, '5月28⁠日')
+  assert.equal(first.previous.gap, 4)
+  assert.equal(neighbours(4, 28).next.date, '2026-06-01')
+  const { previous, next } = neighbours(5, 12)
+  assert.equal(previous.date, '2026-06-03')
+  assert.equal(previous.dateLabel, '3⁠日')
+  assert.equal(previous.gap, 9)
+  assert.equal(next.date, '2026-06-20')
+  assert.equal(next.gap, 8)
+  assert.equal(neighbours(5, 20).next, null)
+  assert.equal(neighbours(4, 4).previous, null)
+})
+
+test('Jade review merges both starts once and skips coverage, invalid, future and out-of-calendar dates', () => {
+  const records = {
+    year: 2024, month: 2, targetDay: 1, today: '2024-03-02',
+    periods: [
+      { startDate: '2023-12-31', endDate: '2024-03-01' },
+      { startDate: '2024-02-29', endDate: '2024-02-28' },
+      { startDate: '2024-03-03', status: 'unknown-end' },
+      { startDate: '2024-02-30', status: 'ongoing' }
+    ],
+    memories: ['2024-02-30', '2023-12-31', '2024-03-04', '2023-12-31', '2000-12-31', '2036-01-01']
+      .map(date => ({ date, note: '私密正文', createdByMe: true }))
+  }
+  const review = overrides => buildHomeCalendarState({ ...records, ...overrides }).adjacentRecords
+  const { previous, next } = review()
+  assert.equal(previous.dateLabel, '2023年12月31⁠日')
+  assert.equal(previous.gap, 61)
+  assert.equal(previous.period, true)
+  assert.equal(previous.memory, true)
+  assert.doesNotMatch(JSON.stringify(previous), /私密正文|createdByMe/)
+  assert.equal(next, null)
+  const origin = review({ year: 2023, month: 11, targetDay: 31 })
+  assert.equal(origin.previous, null)
+  assert.equal(origin.next, null)
+  assert.equal(review({ today: '2036-01-02', year: 2035, month: 11 }).next, null)
+  const example = require('./fixtures/jade-calendar.cjs')()
+  const june = review({ ...example, year: 2026, month: 5, targetDay: 12 })
+  assert.equal(june.previous.period, false, 'June 3 is covered, not a period start')
+  assert.equal(june.previous.memory, true)
+  assert.equal(review({ ...example, year: 2026, month: 5, targetDay: 3 }).next.date, '2026-06-12')
+})
+
+test('Jade review pauses both sides until each collection has synced in this room', () => {
+  const example = require('./fixtures/jade-calendar.cjs')()
+  for (const [periodsSynced, memoriesSynced] of [[true, false], [false, true], [false, false]]) {
+    const data = buildHomeCalendarState({ ...example, year: 2026, month: 5, targetDay: 12, periodsSynced, memoriesSynced })
+    assert.equal(data.adjacentRecords.previous, null)
+    assert.equal(data.adjacentRecords.next, null)
+    assert.match(data.selectedDaySummary, /未同步/)
+  }
+})
+
+test('Jade projects the target day within 28 to 31 day months without moving today', () => {
+  for (const [year, month, targetDay, expected] of [
+    [2026, 1, 31, '2026-02-28'], [2024, 1, 31, '2024-02-29'],
+    [2026, 3, 31, '2026-04-30'], [2026, 2, 31, '2026-03-31'],
+    [2026, 2, 20, '2026-03-20'], [2026, 2, undefined, '2026-03-22']
+  ]) {
+    const state = buildHomeCalendarState({ year, month, today: '2026-03-22', targetDay })
+    assert.equal(state.selectedDate, expected)
+    assert.equal(state.showBackToToday, expected !== '2026-03-22')
+    assert.equal(state.memoryQuickAction.url, '/pages/memory/edit/edit?date=2026-03-22')
+  }
+})
+
+test('Jade day summaries count covering records, omit zero categories and never count an unsynced collection', () => {
+  const example = require('./fixtures/jade-calendar.cjs')()
+  const summaries = overrides => buildHomeCalendarState({ ...example, year: 2026, month: 5, ...overrides }).dayDetailsByDate
+  const june = summaries()
+  assert.equal(june['2026-06-03'].summary, '经期 1 条 · 欢乐时光 1 条')
+  assert.equal(june['2026-06-12'].summary, '欢乐时光 2 条')
+  assert.equal(june['2026-06-22'].summary, '无记录')
+  assert.equal(june['2026-06-29'].summary, '无记录', 'prediction is not a record')
+  const overlap = summaries({ periods: [...example.periods, { _id: 'other', startDate: '2026-06-03', endDate: '2026-06-06' }] })
+  assert.equal(overlap['2026-06-02'].summary, '经期 1 条')
+  assert.equal(overlap['2026-06-03'].summary, '经期 2 条 · 欢乐时光 1 条')
+  assert.equal(overlap['2026-06-04'].summary, '经期 2 条')
+  assert.equal(overlap['2026-06-06'].summary, '经期 1 条')
+  for (const [periodsSynced, memoriesSynced, covered, blank] of [
+    [false, true, '经期未同步 · 欢乐时光 1 条', '经期未同步'],
+    [true, false, '经期 1 条 · 欢乐时光未同步', '欢乐时光未同步'],
+    [false, false, '经期未同步 · 欢乐时光未同步', '经期未同步 · 欢乐时光未同步']
+  ]) {
+    const partial = summaries({ periodsSynced, memoriesSynced })
+    assert.equal(partial['2026-06-03'].summary, covered)
+    assert.equal(partial['2026-06-22'].summary, blank)
+  }
+})
+
 test('F2: unsynced local ongoing records keep their band and details without day counts or reminders', () => {
   const state = buildHomeCalendarState({
     year: 2026, month: 5, today: '2026-06-26', periodsSynced: false,
@@ -413,9 +509,9 @@ test('buildHomeCalendarState returns fallback prediction state and explicit day 
   assert.deepEqual(state.predictionExplanation, insights.buildPredictionExplanation(prediction, periods, { today: '2026-08-03' }))
   assert.deepEqual(
     state.legendItems.map(item => item.key),
-    ['today', 'period', 'memory', 'predict', 'holiday', 'workday']
+    ['today', 'selected', 'period', 'memory', 'predict', 'holiday', 'workday']
   )
-  assert.equal(new Set(state.legendItems.map(item => item.key)).size, 6)
+  assert.equal(new Set(state.legendItems.map(item => item.key)).size, 7)
   assert.match(state.legendItems.find(item => item.key === 'predict').text, /下次可能开始的日子/)
   assert.doesNotMatch(state.legendItems.find(item => item.key === 'predict').text, /预测区间/)
   assert.match(state.legendItems.find(item => item.key === 'memory').text, /欢乐时光/)
@@ -474,7 +570,7 @@ test('buildHomeCalendarState reuses cycle and insight helpers for predictable re
   assert.deepEqual(state.predictionExplanation, insights.buildPredictionExplanation(prediction, periods, { today: '2026-08-10' }))
   assert.deepEqual(
     state.legendItems.map(item => item.key),
-    ['today', 'period', 'memory', 'predict', 'holiday', 'workday']
+    ['today', 'selected', 'period', 'memory', 'predict', 'holiday', 'workday']
   )
   assert.equal(Object.hasOwn(state, 'cycleReminders'), false)
   assert.deepEqual(
@@ -1067,7 +1163,7 @@ test('day detail period entries read out their range, status and paired author',
   ])
 })
 
-test('day detail period entries show the shared note summary and read it after the author', () => {
+test('day detail period entries show full multiline notes and read a short summary after the author', () => {
   const periods = [
     { _id: 'p-note', startDate: '2026-08-12', endDate: '2026-08-12', status: 'known-end', note: '  第一天\n  有点累  ', createdByMe: true },
     { _id: 'p-long', startDate: '2026-08-12', endDate: '2026-08-12', status: 'known-end', note: '傍晚沿着河边慢慢走\n聊了很多以后想去的地方还买了两杯热可可', createdByMe: false },
@@ -1083,8 +1179,8 @@ test('day detail period entries show the shared note summary and read it after t
   }).dayDetailsByDate['2026-08-12']
 
   assert.deepEqual(detail.periods.map(item => item.note), [
-    '第一天 有点累',
-    '傍晚沿着河边慢慢走 聊了很多以后想去的地…',
+    '第一天\n  有点累',
+    '傍晚沿着河边慢慢走\n聊了很多以后想去的地方还买了两杯热可可',
     ''
   ])
   assert.deepEqual(detail.periods.map(item => item.ariaLabel), [
@@ -1268,9 +1364,16 @@ test('legend items use the same marker description the calendar cells draw', () 
   const state = buildHomeCalendarState({ year: 2026, month: 7, today: '2026-08-10' })
   const legend = Object.fromEntries(state.legendItems.map(item => [item.key, item]))
 
-  // issue #188：今天始终是日期外的一枚小胶囊，经期色带独立表示经期
+  for (const sample of state.legendItems) {
+    assert.ok(sample.day >= 1 && sample.day <= 31, sample.key)
+    assert.ok(sample.lunarCellText, sample.key)
+    assert.equal(sample.periodSegment, sample.key === 'period' ? 'single' : 'none')
+  }
   assert.equal(legend.today.cellClass, 'today')
-  assert.deepEqual(legend.today.parts, [{ kind: 'num', className: 'day-num', text: '8' }])
+  assert.equal(legend.today.day, 8)
+  assert.equal(legend.selected.cellClass, 'selected')
+  assert.equal(legend.selected.title, '选中日')
+  assert.match(legend.selected.text, /选中.*今天/)
   assert.match(legend.today.text, /圈.*日期.*今天/)
   assert.match(legend.today.text, /经期.*下方.*色带/)
   assert.doesNotMatch(legend.today.text, /光圈|玫瑰底|整格/)
@@ -1278,17 +1381,19 @@ test('legend items use the same marker description the calendar cells draw', () 
   assert.equal(legend.period.cellClass, 'period period-single')
   assert.deepEqual(legend.period.parts, [{ kind: 'band', className: 'period-band', text: '' }])
   assert.doesNotMatch(legend.period.text, /圆点|●/)
+  assert.match(legend.period.text, /开口.*进行中/)
+  assert.match(legend.period.text, /不详.*起点/)
 
-  assert.deepEqual(legend.memory.parts, [{ kind: 'mark', className: 'mark memory-mark', text: '♥' }])
-  assert.deepEqual(legend.predict.parts, [{ kind: 'mark', className: 'mark predict-mark', text: '预' }])
+  assert.equal(legend.memory.isMemory, true)
+  assert.equal(legend.predict.isPredict, true)
   assert.equal(legend.predict.title, '下次可能开始的日子')
   assert.match(legend.predict.text, /估算.*不是经期记录/)
   assert.doesNotMatch(legend.predict.text, /预测区间/)
 
-  assert.deepEqual(legend.holiday.parts, [{ kind: 'tag', className: 'day-tag holiday-tag', text: '中秋' }])
+  assert.equal(legend.holiday.holidayName, '中秋')
   assert.match(legend.holiday.text, /金色.*节日名称/)
   assert.doesNotMatch(legend.holiday.text, /金底/)
-  assert.deepEqual(legend.workday.parts, [{ kind: 'tag', className: 'day-tag workday-tag', text: '班' }])
+  assert.equal(legend.workday.isWorkday, true)
 })
 
 // issue #159：首页「记经期」和当日弹层的经期动作画的就是图例里那段单日色带，不再另有一个圆点

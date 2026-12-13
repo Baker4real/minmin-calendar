@@ -3,7 +3,6 @@
 @import '../shared/retry-row.wxss';
 @import '../shared/empty-state.wxss';
 
-/* ===== Aurora Bloom: Period ===== */
 /* 导航标题使用 pages/shared/nav-bar.wxss 的中性白。 */
 .content {
   padding: 0 var(--space-page-gutter) 30rpx;
@@ -11,15 +10,11 @@
   z-index: 1;
 }
 
-/* Cycle Card – 玫瑰薰衣草渐变 + Glass */
 .cycle-card {
-  background: linear-gradient(135deg, rgba(255,171,159,0.18), rgba(196,160,210,0.12)), var(--glass-fallback);
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: var(--radius-card);
+  background: transparent;
   padding: 24rpx var(--space-page-row-inset);
   /* 顶上不再多出 4rpx：与「欢乐时光」段的第一块同样离分段控件一个块间距（issue #164） */
   margin: 0 0 var(--space-page-block-gap);
-  box-shadow: 0 16rpx 64rpx rgba(255,171,159,0.15);
 }
 .overview-heading {
   display: flex;
@@ -87,9 +82,9 @@
 }
 .cycle-num {
   line-height: 52.8rpx;
-  font-size: 44rpx;
+  font-size: var(--font-size-title);
   font-weight: var(--font-weight-control);
-  color: rgba(255,255,255,0.92);
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 .memory-overview .cycle-num {
@@ -110,7 +105,7 @@
   border-radius: var(--radius-sm);
   background: rgba(255,255,255,0.08);
 }
-/* 统计标签走次要文字档：在画布、玻璃回退和渐变两端都 ≥4.5:1（issue #158） */
+/* 统计标签在画布各色标上均需达到 4.5:1。 */
 .cycle-label {
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
@@ -152,7 +147,10 @@
   transition: opacity var(--duration-press-in) ease;
 }
 
-/* 双层网格由 shared/disclosure.wxss 提供；本页只保留折角外观。 */
+/* 年份收起时，仍展开的月份不能把外层关闭的指针命中重新打开。 */
+.period-year .month-card .fold-grid-expanded {
+  pointer-events: inherit;
+}
 .fold-caret {
   color: var(--text-secondary);
   transform: rotate(0deg);
@@ -182,12 +180,12 @@
   background: rgba(255,255,255,0.05);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
-.item-left {
-  flex: 1;
-  min-width: 0;
+.period-year .list-item {
+  display: block;
 }
 /* 只有日期行给状态让位，备注与分类使用整行宽度。 */
-.item-heading {
+.item-left {
+  min-width: 0;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -211,6 +209,36 @@
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   color: var(--text-secondary);
+}
+/* 按月长切出等宽日格。矮刻度与整高珊瑚格共用遮罩，不为每一天挂节点。 */
+.period-ruler {
+  --day-width: calc(100% / var(--month-days));
+  --ticks: repeating-linear-gradient(to right, transparent 0, transparent 2rpx,
+    currentColor 2rpx, currentColor calc(var(--day-width) - 2rpx),
+    transparent calc(var(--day-width) - 2rpx), transparent var(--day-width));
+  position: relative;
+  height: 12rpx;
+  margin: var(--space-sm) 0 0;
+  -webkit-mask-image: var(--ticks);
+  mask-image: var(--ticks);
+  pointer-events: none;
+}
+.period-ruler::before,
+.period-ruler::after {
+  content: "";
+  position: absolute;
+}
+.period-ruler::before {
+  inset: 4rpx 0;
+  background: var(--text-secondary);
+  opacity: 0.56;
+}
+.period-ruler::after {
+  top: 0;
+  bottom: 0;
+  left: calc((var(--first-day) - 1) * var(--day-width));
+  right: calc(100% - var(--last-day) * var(--day-width));
+  background: var(--aurora-pink);
 }
 .item-note {
   font-size: var(--font-size-caption);
@@ -302,9 +330,7 @@
   to { opacity: 1; transform: translateX(0); }
 }
 .skeleton-card {
-  background: linear-gradient(var(--glass-bg), var(--glass-bg)), var(--glass-fallback);
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: var(--radius-card);
+  background: transparent;
 }
 .skeleton-year,
 .skeleton-month {
@@ -440,12 +466,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 心形与第一行文字对齐，多行正文不会把心形推到题注旁。 */
+/* 最长完整日期为八个等宽数字加年月日，单、双位日号共享同一正文起点。 */
 .memory-left {
   flex: 1;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-sm);
+  gap: var(--space-md);
   min-width: 0;
 }
 .memory-info {
@@ -460,40 +486,44 @@
   text-shadow: 0 0 10px rgba(157,226,207,0.3);
 }
 .memory-date {
-  margin-top: var(--space-xs);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: calc(8ch + 3em);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.memory-date:first-child {
-  margin-top: 0;
-  font-size: var(--font-size-body);
-  color: var(--text-primary);
-  line-height: var(--line-height-body);
+.memory-weekday {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
 }
-.memory-author {
+.memory-author,
+.memory-no-note {
+  display: block;
   font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
   color: var(--text-secondary);
 }
+.memory-author {
+  margin-bottom: var(--space-xs);
+}
 .memory-note {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-body);
   color: rgba(255,255,255,0.92);
-  white-space: normal;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .memory-arrow {
+  align-self: flex-start;
+  margin-top: var(--space-xs);
   flex-shrink: 0;
   color: var(--text-secondary);
 }
@@ -514,8 +544,8 @@
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-body);
-  background: linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback);
-  border-radius: var(--radius-card);
+  background: transparent;
+  border-width: 0;
 }
 .memory-segment .record-empty-heart {
   background-color: var(--color-memory);

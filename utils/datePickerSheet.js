@@ -6,7 +6,6 @@ const { getWindowWidth } = require('./wxWindow')
 
 const DEFAULT_MIN_DATE = '1900-01-01'
 const decorate = sheetPageDecorator({
-  phaseKeys: ['confirmationPhase', 'datePickerPhase'],
   mountedKeys: ['confirmationMounted', 'datePickerMounted']
 })
 
@@ -153,7 +152,7 @@ function datePickerSheet(page) {
   let pickGeneration = 0
 
   function settlePick(pick) {
-    if (activePick !== pick || !pick.ended || pick.changePending) return
+    if (activePick !== pick || !pick.ended || pick.pendingChange) return
     // Retain the ended pick: a late final change still belongs to this generation and must relock.
     page.setData({ datePickerPicking: Boolean(confirmBarrier) })
   }
@@ -178,6 +177,7 @@ function datePickerSheet(page) {
 
   page._datePickerSheet = {
     open(config) {
+      if (page.data.datePickerVisible || page.data.confirmationMounted) return
       confirmBarrier = null
       activePick = {
         generation: ++pickGeneration,
@@ -186,19 +186,23 @@ function datePickerSheet(page) {
         gesture: false,
         ended: true,
         changed: false,
-        changePending: false,
+        pendingChange: null,
         endBarrierPending: false
       }
       confirmDraft = config.onConfirm
       const content = buildDatePickerContent(config)
+      if (page.data.noteFocused) {
+        content.noteFocused = false
+        if (typeof wx.hideKeyboard === 'function') wx.hideKeyboard()
+      }
       range = { min: content._datePickerMin, max: content._datePickerMax }
       delete content._datePickerMin
       delete content._datePickerMax
       lifecycle.open(page, content)
     },
     pickStart(event) {
-      if (!range || !lifecycle.isMounted(page) || page.data.datePickerPhase === 'leaving') return
-      const openedAt = activePick ? activePick.openedAt : null
+      if (!activePick || stalePickEvent(event, activePick) || !lifecycle.isMounted(page) || page.data.datePickerPhase === 'leaving') return
+      const openedAt = activePick.openedAt
       // A new gesture supersedes an uncommitted confirm barrier as well as the prior pick.
       confirmBarrier = null
       activePick = {
@@ -208,7 +212,7 @@ function datePickerSheet(page) {
         gesture: true,
         ended: false,
         changed: false,
-        changePending: false,
+        pendingChange: null,
         endBarrierPending: false
       }
       page.setData({ datePickerPicking: true })
@@ -217,7 +221,8 @@ function datePickerSheet(page) {
       const pick = activePick
       if (!pick || stalePickEvent(event, pick) || !lifecycle.isMounted(page) || page.data.datePickerPhase === 'leaving') return
       pick.ended = true
-      if (pick.changed && !pick.changePending) {
+      if (event && Number.isFinite(event.timeStamp)) pick.endedAt = event.timeStamp
+      if (pick.changed && !pick.pendingChange) {
         settlePick(pick)
         return
       }
@@ -227,7 +232,7 @@ function datePickerSheet(page) {
       // barrier is the no-change fallback, and object identity keeps old picks from settling new ones.
       page.setData({ datePickerPicking: true }, () => {
         pick.endBarrierPending = false
-        if (activePick !== pick || !pick.ended || pick.changePending) return
+        if (activePick !== pick || !pick.ended || pick.pendingChange) return
         settlePick(pick)
       })
     },
@@ -244,15 +249,17 @@ function datePickerSheet(page) {
         day: Math.min(day.value, daysInMonth(year.value, month.value))
       }
       pick.changed = true
-      pick.changePending = true
+      // 同一手势可以连续改列，只有最新一次渲染完成才能解锁。
+      pick.pendingChange = candidate
       page.setData({ ...buildRangeState(candidate, range.min, range.max), datePickerPicking: Boolean(confirmBarrier || pick.gesture) }, () => {
-        if (activePick !== pick) return
-        pick.changePending = false
+        if (activePick !== pick || pick.pendingChange !== candidate) return
+        pick.pendingChange = null
         if (pick.ended) settlePick(pick)
       })
     },
-    confirm() {
+    confirm(event) {
       if (!lifecycle.isMounted(page) || page.data.datePickerPhase === 'leaving' || page.data.datePickerPicking || confirmBarrier || !activePick || !activePick.ended) return
+      if (stalePickEvent(event, activePick) || (event && event.timeStamp < activePick.endedAt)) return
       const barrier = { pick: activePick, generation: activePick.generation }
       confirmBarrier = barrier
       const renderAndCommit = () => {
@@ -261,7 +268,7 @@ function datePickerSheet(page) {
           if (confirmBarrier !== barrier || activePick !== barrier.pick || activePick.generation !== barrier.generation || !lifecycle.isMounted(page) || page.data.datePickerPhase === 'leaving') return
           // A change dispatched before this barrier may still be rendering. Wait for its callback,
           // then read the final draft in this same callback so no native event can interleave before commit.
-          if (barrier.pick.changePending) {
+          if (barrier.pick.pendingChange) {
             renderAndCommit()
             return
           }

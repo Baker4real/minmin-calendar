@@ -3,6 +3,7 @@ const recordPageSync = require('../../utils/recordPageSync')
 
 Page({
   data: {
+    redirectFailed: false,
     safeTop: safeArea.getSafeTop(),
     safeBottom: safeArea.getSafeBottom(),
     navBarHeight: safeArea.getNavBarHeight(),
@@ -11,8 +12,18 @@ Page({
   },
 
   onShow() {
+    this.openRecords()
+  },
+
+  openRecords() {
+    if (this.data.redirectFailed) this.setData({ redirectFailed: false })
     recordPageSync.setRecordTabSegmentIntent('memory')
-    wx.switchTab({ url: '/pages/period/period' })
-    return Promise.resolve()
+    wx.switchTab({
+      url: '/pages/period/period',
+      fail: () => {
+        recordPageSync.consumeRecordTabSegmentIntent()
+        this.setData({ redirectFailed: true })
+      }
+    })
   }
 })

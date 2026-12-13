@@ -73,6 +73,8 @@ function buildMonthlyRecap({
   month,
   periods = [],
   memories = [],
+  periodsSynced = true,
+  memoriesSynced = true,
   prediction = null,
   today = util.formatDate(new Date())
 }) {
@@ -80,12 +82,21 @@ function buildMonthlyRecap({
   const monthEnd = `${year}-${pad2(month + 1)}-${pad2(new Date(year, month + 1, 0).getDate())}`
   const monthPeriods = periods.filter(period => overlapsMonth(period, monthStart, monthEnd, today))
   const monthMemories = memories.filter(memory => isDateString(memory.date) && memory.date >= monthStart && memory.date <= monthEnd)
-  const periodDays = periodCoverage.getMonthCoverage(periods, year, month, today).count
+  // 未同步时仍列出本地明细，只有完整集合才能给出月总数（包括零）。
+  const coverage = periodsSynced ? periodCoverage.getMonthCoverage(periods, year, month, today) : null
+  const periodDays = coverage ? coverage.count : null
+  const memoryCount = memoriesSynced ? monthMemories.length : null
   const highlights = []
   const highlightItems = []
-  const addHighlight = (kind, text, dateBadge) => {
+  const detailRanges = []
+  const addHighlight = (kind, text, dateBadge, start, end = start) => {
     if (!text) return
     highlights.push(text)
+    // 与明细同序，跨月范围只裁定位用的日号，不截断原文。
+    detailRanges.push({
+      startDay: Number((start < monthStart ? monthStart : start).slice(-2)),
+      endDay: Number((end > monthEnd ? monthEnd : end).slice(-2))
+    })
     const summaryStart = text.indexOf('，')
     highlightItems.push({
       key: `recap:${highlightItems.length}`,
@@ -96,25 +107,33 @@ function buildMonthlyRecap({
     })
   }
 
+  const periodRanges = []
   monthPeriods.forEach(period => {
     const range = normalizePeriodRange(period, today)
     if (!range) return
     const dateBadge = range.status === 'unknown-end'
       ? util.formatDisplayDate(range.startDate, { today })
       : util.formatDisplayDateRange(range.startDate, range.endDate, { today })
-    addHighlight('period', formatPeriodHighlight(period, monthStart, monthEnd, today), dateBadge)
+    periodRanges.push(range)
+    addHighlight('period', formatPeriodHighlight(period, monthStart, monthEnd, today), dateBadge, range.startDate, range.endDate)
   })
 
-  formatMemoryHighlights(monthMemories, today).forEach(highlight => {
-    addHighlight('memory', highlight.text, highlight.dateBadge)
+  formatMemoryHighlights(monthMemories, today).forEach((highlight, index) => {
+    addHighlight('memory', highlight.text, highlight.dateBadge, monthMemories[index].date)
   })
 
   const shareTitle = `${year}年${month + 1}月小结`
-  const periodSummary = formatPeriodSummary(monthPeriods, periodDays, monthStart, monthEnd, today)
-  const memorySummary = monthMemories.length ? `留下 ${util.formatQuantity(monthMemories.length, '条')}欢乐时光` : '本月还没有欢乐时光'
-  const predictionSummary = formatPredictionSummary(prediction)
+  const periodSummary = periodsSynced
+    ? formatPeriodSummary(monthPeriods, periodDays, monthStart, monthEnd, today)
+    : '本月经期未同步'
+  const memorySummary = !memoriesSynced ? '本月欢乐时光未同步'
+    : memoryCount === 0 ? '本月还没有欢乐时光'
+      : `留下 ${util.formatQuantity(memoryCount, '条')}欢乐时光`
+  const predictionSummary = periodsSynced ? formatPredictionSummary(prediction) : '经期未同步，暂不预测'
   const shareLines = [shareTitle, periodSummary, memorySummary, predictionSummary, ...highlights]
-  const summaryLine = `本月 经期 ${util.formatQuantity(periodDays, '天')} · 欢乐时光 ${util.formatQuantity(monthMemories.length, '条')}`
+  const periodLabel = periodsSynced ? `经期 ${util.formatQuantity(periodDays, '天')}` : '经期未同步'
+  const memoryLabel = memoriesSynced ? `欢乐时光 ${util.formatQuantity(memoryCount, '条')}` : '欢乐时光未同步'
+  const summaryLine = `本月 ${periodLabel} · ${memoryLabel}`
 
   return {
     title: '本月小结',
@@ -125,11 +144,43 @@ function buildMonthlyRecap({
     predictionSummary,
     summaryLine,
     periodDays,
-    memoryCount: monthMemories.length,
+    memoryCount,
     highlights,
     highlightItems,
+    detailRanges,
+    vinylTicks: coverage && memoriesSynced ? Array.from({ length: util.getDaysInMonth(year, month) }, (_, i) => i + 1) : [],
+    vinyl: coverage && memoriesSynced
+      ? buildVinyl(year, month, coverage.dates, periodRanges, monthMemories.map(memory => memory.date))
+      : null,
     shareText: shareLines.filter(Boolean).join('\n')
   }
+}
+
+function buildVinyl(year, month, dates, ranges, memoryDates) {
+  const arcs = []
+  const spans = ranges.filter(range => range.status !== 'unknown-end')
+  for (const date of [...dates].sort()) {
+    const day = Number(date.slice(-2))
+    const last = arcs[arcs.length - 1]
+    if (!spans.some(range => range.startDate <= date && date <= range.endDate)) {
+      arcs.push({ startDay: day, endDay: day, openEnd: false, point: true })
+      continue
+    }
+    const openEnd = spans.some(range => range.status === 'ongoing' && range.endDate === date)
+    if (last && !last.point && last.endDay + 1 === day) {
+      last.endDay = day
+      last.openEnd = openEnd
+    } else {
+      arcs.push({ startDay: day, endDay: day, openEnd })
+    }
+  }
+  const counts = new Map()
+  for (const date of memoryDates) {
+    const day = Number(date.slice(-2))
+    counts.set(day, (counts.get(day) || 0) + 1)
+  }
+  const hearts = [...counts].sort(([a], [b]) => a - b).map(([day, count]) => ({ day, count }))
+  return { year, month, dayCount: util.getDaysInMonth(year, month), arcs, hearts }
 }
 
 function spokenConfidence(prediction) {

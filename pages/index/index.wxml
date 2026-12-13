@@ -10,13 +10,22 @@ var DIRECTION_PX = 6
 var FOLLOW_DAMPING = 0.28
 var EDGE_DAMPING = 0.12
 
+function swipeState(ownerInstance, instance) {
+  return (ownerInstance.selectComponent('.calendar-days') || instance).getState()
+}
+
 function touchStart(event, ownerInstance) {
   var instance = event.instance
   if (!instance) return
-  var state = instance.getState()
+  var state = swipeState(ownerInstance, instance)
+  if (event.touches && event.touches.length > 1) return touchCancel(event, ownerInstance)
   if (state.tracking) return
   var touch = event.touches && event.touches[0]
   if (!touch) return
+  if (state.cancelled) {
+    state.cancelled = false
+    ownerInstance.callMethod('onCalendarCancel', { timeStamp: null })
+  }
   var dataset = instance.getDataset() || {}
   state.tracking = true
   state.horizontal = null
@@ -32,8 +41,9 @@ function touchStart(event, ownerInstance) {
 function touchMove(event, ownerInstance) {
   var instance = event.instance
   if (!instance) return
-  var state = instance.getState()
+  var state = swipeState(ownerInstance, instance)
   if (!state.tracking || state.horizontal === false) return
+  if (event.touches && event.touches.length > 1) return touchCancel(event, ownerInstance)
   var touch = findTouch(event.touches, state.identifier)
   if (!touch) return
   var dx = touch.pageX - state.startX
@@ -47,7 +57,7 @@ function touchMove(event, ownerInstance) {
 function touchEnd(event, ownerInstance) {
   var instance = event.instance
   if (!instance) return
-  var state = instance.getState()
+  var state = swipeState(ownerInstance, instance)
   if (!state.tracking) return
   var touch = findTouch(event.changedTouches, state.identifier)
   state.tracking = false
@@ -70,9 +80,11 @@ function touchEnd(event, ownerInstance) {
 function touchCancel(event, ownerInstance) {
   var instance = event.instance
   if (!instance) return
-  var state = instance.getState()
+  var state = swipeState(ownerInstance, instance)
   if (!state.tracking) return
   state.tracking = false
+  state.cancelled = true
+  ownerInstance.callMethod('onCalendarCancel', { timeStamp: event.timeStamp })
   resetFollow(ownerInstance, state, state.reducedMotion)
 }
 
@@ -90,27 +102,62 @@ function followFinger(ownerInstance, state, dx) {
   var damping = blocked ? EDGE_DAMPING : FOLLOW_DAMPING
   var offset = Math.round(dx * damping * 1000) / 1000
   state.offset = offset
-  var days = ownerInstance.selectComponent('.calendar-days')
-  if (!days) return
-  days.setStyle({
-    transform: 'translateX(' + offset + 'px)',
-    '-webkit-transform': 'translateX(' + offset + 'px)',
-    transition: 'none',
-    '-webkit-transition': 'none'
-  })
+  shift(ownerInstance.selectComponent('.calendar-days'), offset, 'none')
+  shift(ownerInstance.selectComponent('.month-caption'), offset / 2, 'none')
 }
 
 function resetFollow(ownerInstance, state, immediate) {
   state.offset = 0
-  var days = ownerInstance.selectComponent('.calendar-days')
-  if (!days) return
   var transition = immediate ? 'none' : 'transform var(--duration-state) var(--ease-out)'
-  days.setStyle({
-    transform: 'translateX(0px)',
-    '-webkit-transform': 'translateX(0px)',
+  shift(ownerInstance.selectComponent('.calendar-days'), 0, transition)
+  shift(ownerInstance.selectComponent('.month-caption'), 0, transition)
+}
+
+function shift(layer, offset, transition) {
+  if (!layer) return
+  var transform = 'translateX(' + offset + 'px)'
+  layer.setStyle({
+    transform: transform,
+    '-webkit-transform': transform,
     transition: transition,
     '-webkit-transition': transition
   })
+}
+
+// 跟手层和入场层分开，切月不重建热区。反向时保留 transition，让浏览器从当前帧转向。
+function turn(value, previous, ownerInstance, instance) {
+  var token = value[0]
+  var blocked = value[2] || value[3]
+  var state = swipeState(ownerInstance, instance)
+  if (!blocked && previous && token === previous[0]) return
+  var grid = ownerInstance.selectComponent('.calendar-turn')
+  var title = ownerInstance.selectComponent('.month-turn')
+  state.pending = null
+  if (!token || blocked) {
+    if (previous) {
+      paintTurn(grid, title, 0, false)
+      if (value[2]) {
+        state.tracking = false
+        resetFollow(ownerInstance, state, true)
+      }
+    }
+    return
+  }
+  var run = {}
+  state.pending = run
+  paintTurn(grid, title, token.indexOf('next') === 0 ? 1 : -1, value[1])
+  instance.requestAnimationFrame(function() {
+    if (state.pending !== run) return
+    state.pending = null
+    paintTurn(grid, title, 0, true)
+  })
+}
+
+function paintTurn(grid, title, direction, animated) {
+  var transform = direction ? 'translateX(calc(' + direction + ' * var(--turn-distance, 0px)))' : 'translateX(0px)'
+  var transition = animated ? 'transform var(--duration-enter) var(--ease-out), opacity var(--duration-enter) var(--ease-out)' : 'none'
+  if (grid) grid.setStyle({ transform: transform, opacity: direction && !animated ? 'var(--turn-alpha, 1)' : 1, transition: transition })
+  if (title) title.setStyle({ transform: transform, opacity: 1, transition: transition })
 }
 
 function horizontalWins(dx, dy) {
@@ -129,6 +176,7 @@ function findTouch(touches, identifier) {
 }
 
 module.exports = {
+  turn: turn,
   touchStart: touchStart,
   touchMove: touchMove,
   touchEnd: touchEnd,
@@ -155,9 +203,11 @@ module.exports = {
         <view class="skeleton-month-title"></view>
         <view class="nav-btn skeleton-control"></view>
       </view>
-      <view class="skeleton-status-bar"></view>
     </view>
-    <view class="skeleton-sticky-spacer home-sticky-spacer"></view>
+    <view class="skeleton-sticky-spacer home-sticky-spacer" style="margin-bottom:{{dialGapPx}}px"></view>
+    <view class="skeleton-dial" aria-hidden="true" style="width:{{dialSizePx}}px;height:{{dialSizePx}}px"></view>
+    <view class="skeleton-day-summary" aria-hidden="true"></view>
+    <view class="home-sticky status-dock" aria-hidden="true"><view class="skeleton-status-bar"></view></view>
     <view class="calendar-swipe skeleton-calendar-card">
       <view class="week-header skeleton-week" aria-hidden="true">
         <view class="week-cell skeleton-week-cell" wx:for="{{[0, 1, 2, 3, 4, 5, 6]}}" wx:key="*this"></view>
@@ -187,7 +237,7 @@ module.exports = {
           aria-label="{{year}}年{{month + 1}}月，选择年份和月份"
           hover-start-time="20" hover-stay-time="70" hover-class="month-title-trigger-hover"
         >
-          <text><text class="month-year">{{year}}年</text>{{month + 1}}月</text>
+          <view class="month-turn"><text class="month-caption"><text class="month-year">{{year}}年</text>{{month + 1}}月</text></view>
           <view class="ui-icon ui-icon-down ui-icon-24 month-title-caret" aria-hidden="true"></view>
         </view>
         <view
@@ -202,6 +252,48 @@ module.exports = {
           <view class="ui-icon ui-icon-right ui-icon-36 ui-icon-circle" aria-hidden="true"></view>
         </view>
       </view>
+    </view>
+    <view class="home-sticky-spacer" style="margin-bottom:{{dialGapPx}}px"></view>
+    <view class="review-track">
+      <block wx:for="{{['previous', 'next']}}" wx:for-item="side" wx:key="*this">
+        <button wx:if="{{adjacentRecords[side]}}" class="review-entry review-{{side}}"
+          style="width:calc((100% - {{dialSizePx}}px) / 2);height:{{dialSizePx}}px"
+          bindtap="onReviewTap" data-side="{{side}}" data-date="{{adjacentRecords[side].date}}"
+          aria-role="button" aria-label="{{adjacentRecords[side].ariaLabel}}"
+          hover-start-time="20" hover-stay-time="70" hover-class="review-entry-hover">
+          <text wx:if="{{adjacentRecords[side].yearLabel}}" class="review-year">{{adjacentRecords[side].yearLabel}}</text>
+          <text class="review-date">{{adjacentRecords[side].dayLabel}}</text>
+          <text wx:if="{{adjacentRecords[side].period}}" class="review-period">经期</text>
+          <text wx:if="{{adjacentRecords[side].memory}}" class="review-memory">欢乐时光</text>
+          <view class="review-weave {{adjacentRecords[side].period ? 'review-period' : 'review-memory'}}" aria-hidden="true">
+            <view wx:for="{{dialMarks}}" wx:key="*this" wx:if="{{item <= adjacentRecords[side].gap && item <= reviewThreadLimit}}" class="review-thread"></view>
+          </view>
+          <view class="review-gap">
+            <view wx:if="{{side === 'previous'}}" class="ui-icon ui-icon-left ui-icon-24" aria-hidden="true"></view>
+            <text>{{adjacentRecords[side].distance}}{{side === 'previous' ? '前' : '后'}}</text>
+            <view wx:if="{{side === 'next'}}" class="ui-icon ui-icon-right ui-icon-24" aria-hidden="true"></view>
+          </view>
+        </button>
+      </block>
+    </view>
+    <view class="dial-row">
+      <button class="date-dial" style="width:{{dialSizePx}}px;height:{{dialSizePx}}px" bindtap="openSelectedDay" aria-role="button" aria-label="{{dateDial.label}}，查看详情" hover-start-time="20" hover-stay-time="70" hover-class="date-dial-hover">
+        <view wx:for="{{dialMarks}}" wx:key="*this" wx:if="{{dateDial.monthLength >= item}}" class="dial-tick {{dateDial.day >= item ? 'lit' : ''}}" style="transform:rotate({{360 * (item - 0.5) / dateDial.monthLength}}deg)" aria-hidden="true"></view>
+        <view class="dial-light" style="transform:rotate({{360 * dateDial.day / dateDial.monthLength}}deg)" aria-hidden="true"></view>
+        <canvas wx:if="{{!calendarReducedMotion && !pageObscured && !pageHidden}}" class="dial-canvas {{dialPainted ? 'painted' : ''}}" type="2d" aria-hidden="true" disable-scroll="{{false}}"></canvas>
+        <text wx:if="{{!dialPainted}}" class="dial-number day-num" aria-hidden="true">{{dateDial.digits}}</text>
+        <text class="dial-weekday" aria-hidden="true">{{dateDial.weekday}}</text>
+      </button>
+    </view>
+    <view class="day-summary" bindtap="openSelectedDay" aria-role="button" aria-label="{{selectedDateLabel}}，{{selectedDaySummary}}，查看详情" hover-start-time="20" hover-stay-time="70" hover-class="day-summary-hover">
+      <view class="day-summary-copy">
+        <text class="day-summary-date">{{selectedDateLabel}}</text>
+        <text class="day-summary-count">{{selectedDaySummary}}</text>
+      </view>
+      <text class="day-summary-link">查看详情</text>
+      <view class="ui-icon ui-icon-right ui-icon-24" aria-hidden="true"></view>
+    </view>
+    <view class="home-sticky status-dock">
       <view
         class="home-status {{homeStatus.tone == 'neutral' ? 'neutral' : ''}} {{homeStatus.countdownText ? 'has-countdown' : 'no-countdown'}}"
         hover-start-time="20" hover-stay-time="70" hover-class="home-status-hover"
@@ -214,7 +306,6 @@ module.exports = {
         <view class="ui-icon ui-icon-right ui-icon-24 home-status-arrow" aria-hidden="true"></view>
       </view>
     </view>
-    <view class="home-sticky-spacer"></view>
     <!-- 等待邀请与一次性欢迎共用同一个正常文档流槽位和日历账本项（issue #219） -->
     <view wx:if="{{partnerInvite}}" class="partner-invite">
       <view class="partner-invite-copy">
@@ -224,15 +315,23 @@ module.exports = {
       <button class="share-invite home-share-invite" open-type="share" hover-start-time="20" hover-stay-time="70" hover-class="home-share-invite-hover" aria-role="button" aria-label="发邀请">发邀请</button>
     </view>
     <!-- 一次性配对欢迎条：吸顶占位之后的正常文档流；整条直达图例，高度计入日历行高（issue #149、#215） -->
-    <view wx:if="{{partnerWelcome}}" class="partner-welcome" hover-start-time="20" hover-stay-time="70" hover-class="partner-welcome-hover" bindtap="openLegendSheet" aria-role="button" aria-label="已和 TA 连上。点按打开日历图例">已和 TA 连上。色带是经期，♥ 是欢乐时光，「预」是可能开始的日子。点这里或左上角看图例。</view>
+    <view class="welcome-slot">
+      <view wx:if="{{partnerWelcome}}" class="partner-welcome" hover-start-time="20" hover-stay-time="70" hover-class="partner-welcome-hover" bindtap="openLegendSheet" aria-role="button" aria-label="已和 TA 连上。点按打开日历图例">已和 TA 连上。色带是经期，♥ 是欢乐时光，「预」是可能开始的日子。左上角也能看图例。</view>
+      <view wx:if="{{partnerWelcome}}" class="welcome-pair" aria-hidden="true">
+        <view class="brand-heart welcome-heart-rose"></view>
+        <view class="brand-heart welcome-heart-mint"></view>
+      </view>
+    </view>
 
     <!-- 刷新失败重试句：正常文档流放在月份导航与日历之间，不遮月份标题；留驻到重试成功（issue #79） -->
-    <view wx:if="{{refreshRetryVisible}}" class="refresh-retry" bindtap="retryRefresh" aria-role="button" aria-label="{{refreshRetryLabel}}" hover-start-time="20" hover-stay-time="70" hover-class="refresh-retry-hover">
-      <text class="refresh-retry-text">{{refreshRetryText}}</text>
+    <view wx:if="{{refreshRetryVisible}}" class="refresh-retry" bindtap="retryRefresh" aria-role="button" aria-label="{{refreshRetryLabel + (reviewSyncHint ? '，' + reviewSyncHint : '')}}" hover-start-time="20" hover-stay-time="70" hover-class="refresh-retry-hover">
+      <text class="refresh-retry-text">{{refreshRetryText}}{{reviewSyncHint ? ' · ' + reviewSyncHint : ''}}</text>
     </view>
 
     <view
       class="calendar-swipe"
+      turn="{{[calendarFlip, calendarRedirect, pageHidden || pageObscured || noRoom, calendarReducedMotion]}}"
+      change:turn="{{monthSwipe.turn}}"
       data-prev-disabled="{{prevMonthDisabled}}"
       data-next-disabled="{{nextMonthDisabled}}"
       data-reduced-motion="{{calendarReducedMotion}}"
@@ -245,38 +344,28 @@ module.exports = {
       <view class="week-cell" wx:for="{{weekDays}}" wx:key="*this">{{item}}</view>
     </view>
 
-    <!-- 行高与清爽密度是否合并信息行都来自 utils/calendarRowHeight.js 的同一份几何账本（issue #153） -->
+    <!-- 周头不动，网格的入场和跟手分层，回弹不会覆盖新的翻月。 -->
+    <view class="calendar-turn">
     <view class="calendar-grid calendar-density-{{calendarDensity}}{{calendarInfoMerged ? ' calendar-info-merged' : ''}}" style="--calendar-row-height: {{calendarRowHeightPx}}px">
-      <!-- 翻月滑入只动这一层（issue #165）：方向记号与新月份的格子同一次更新换上；状态强调记号也挂在这里 -->
+      <!-- 跟手位移只作用于日期格这一层。方向记号与新月份的格子同一次更新换上。 -->
       <view class="calendar-days{{calendarFlip ? ' calendar-flip-' + calendarFlip : ''}}{{calendarEmphasis ? ' calendar-emphasis-' + calendarEmphasis : ''}}">
-        <view
-          class="day-cell {{item.isToday ? 'today' : ''}} {{item.isPeriod ? 'period' : ''}} {{item.periodSegment === 'start' ? 'period-start' : ''}} {{item.periodSegment === 'middle' ? 'period-middle' : ''}} {{item.periodSegment === 'end' ? 'period-end' : ''}} {{item.periodSegment === 'single' ? 'period-single' : ''}} {{item.periodOpenEnd ? 'period-open' : ''}} {{item.isMemory ? 'memory' : ''}} {{item.isPredict ? 'predict' : ''}} {{item.isHoliday ? 'holiday' : ''}} {{item.isWorkday ? 'workday' : ''}} {{item.isEmpty ? 'empty' : ''}} {{recordFeedback[item.date] === 'memory' || recordFeedback[item.date] === 'both' ? 'record-feedback-memory' : ''}} {{recordFeedback[item.date] === 'period' || recordFeedback[item.date] === 'both' ? 'record-feedback-period' : ''}}"
-          wx:for="{{days}}"
-          wx:key="index"
-          bindtap="onDayTap"
-          data-date="{{item.date}}"
-          aria-role="button"
-          aria-hidden="{{item.isEmpty}}"
-          aria-label="{{item.ariaLabel}}"
-          hover-start-time="20" hover-stay-time="70" hover-class="day-cell-hover"
-        >
-          <view class="day-num">{{item.day}}</view>
-          <view class="period-slot" aria-hidden="true">
-            <view wx:if="{{item.periodSegment != 'none'}}" class="period-band"></view>
+        <block wx:for="{{days}}" wx:key="index">
+          <view
+            class="day-cell {{item.isToday ? 'today' : ''}} {{item.date === selectedDate ? 'selected' : ''}} {{item.isPeriod ? 'period period-' + item.periodSegment : ''}} {{item.periodOpenEnd ? 'period-open' : ''}} {{item.periodWrapIn ? 'period-wrap-in' : ''}} {{item.periodWrapOut ? 'period-wrap-out' : ''}} {{item.isMemory ? 'memory' : ''}} {{item.isPredict ? 'predict' : ''}} {{item.isHoliday ? 'holiday' : ''}} {{item.isWorkday ? 'workday' : ''}} {{recordFeedback[item.date] === 'memory' || recordFeedback[item.date] === 'both' ? 'record-feedback-memory' : ''}} {{recordFeedback[item.date] === 'period' || recordFeedback[item.date] === 'both' ? 'record-feedback-period' : ''}}"
+            wx:if="{{!item.isEmpty}}"
+            bindtap="onDayTap"
+            data-date="{{item.date}}"
+            aria-role="button"
+            aria-hidden="{{item.isEmpty}}"
+            aria-label="{{item.date === selectedDate ? '已选中，' : ''}}{{item.ariaLabel}}"
+            hover-start-time="20" hover-stay-time="70" hover-class="day-cell-hover"
+          >
+            <template is="calendarCellContent" data="{{item: item, calendarDensity: calendarDensity}}" />
           </view>
-          <view wx:if="{{!item.isEmpty && calendarDensity == 'full'}}" class="day-lunar">{{item.lunarCellText}}</view>
-          <view class="day-info">
-            <view wx:if="{{!item.isEmpty && (item.holidayName || item.isWorkday)}}" class="day-tag-line">
-              <text wx:if="{{item.holidayName}}" class="day-tag holiday-tag">{{item.holidayName}}</text>
-              <text wx:elif="{{item.isWorkday}}" class="day-tag workday-tag">班</text>
-            </view>
-            <view class="day-marks">
-              <view wx:if="{{item.isMemory}}" class="mark memory-mark">♥</view>
-              <view wx:if="{{item.isPredict}}" class="mark predict-mark">预</view>
-            </view>
-          </view>
-        </view>
+          <view wx:else class="day-cell empty" aria-hidden="true"></view>
+        </block>
       </view>
+    </view>
     </view>
     </view>
 
@@ -301,6 +390,7 @@ module.exports = {
       class="month-summary"
       hover-start-time="20" hover-stay-time="70" hover-class="month-summary-hover"
       bindtap="openMonthlyRecap"
+      data-revision="{{recapEntryRevision}}"
       aria-role="button"
       aria-label="查看本月小结，{{monthSummaryLine}}"
     >
@@ -313,9 +403,9 @@ module.exports = {
     </view>
   </view>
 
-  <template is="sharedBottomSheet" data="{{sheetId: 'monthPicker', sheetMounted: monthPickerMounted, sheetPhase: monthPickerPhase, sheetHostClass: 'month-jump-mask', sheetPanelClass: 'calendar-jump-sheet', sheetName: '月份选择', sheetTitle: '选择月份', sheetSubtitle: year + '年' + (month + 1) + '月', maskHandler: 'closeMonthPicker', closeHandler: 'closeMonthPicker', bodyTemplate: 'monthPickerSheetBody', sheetDragClear: sheetDragClear.monthPicker, year: year, month: month, jumpYear: jumpYear, jumpMonth: jumpMonth, jumpYearAtMin: jumpYearAtMin, jumpYearAtMax: jumpYearAtMax, jumpMonths: jumpMonths}}" />
+  <template is="sharedBottomSheet" data="{{sheetId: 'monthPicker', sheetMounted: monthPickerMounted, sheetPhase: monthPickerPhase, sheetCovered: infoSheetMounted, sheetHostClass: 'month-jump-mask', sheetPanelClass: 'calendar-jump-sheet', sheetName: '月份选择', sheetTitle: '选择月份', sheetSubtitle: year + '年' + (month + 1) + '月', maskHandler: 'closeMonthPicker', closeHandler: 'closeMonthPicker', bodyTemplate: 'monthPickerSheetBody', sheetDragClear: sheetDragClear.monthPicker, year: year, month: month, jumpYear: jumpYear, jumpMonth: jumpMonth, jumpYearAtMin: jumpYearAtMin, jumpYearAtMax: jumpYearAtMax, jumpMonths: jumpMonths}}" />
 
-  <template is="sharedBottomSheet" data="{{sheetId: 'dayActions', sheetMounted: dayActionsMounted, sheetPhase: dayActionsPhase, sheetHostClass: '', sheetPanelClass: '', sheetName: '当日操作', sheetTitle: selectedDateLabel, sheetSubtitle: selectedDateSubtitle, maskHandler: 'closeDayActions', closeHandler: 'closeDayActions', bodyTemplate: 'dayActionsSheetBody', sheetDragClear: sheetDragClear.dayActions, selectedDayDetail: selectedDayDetail, daySheetMode: daySheetMode, dayDetailFade: dayDetailFade, periodBandSample: periodBandSample, calendarDensity: calendarDensity}}" />
+  <template is="sharedBottomSheet" data="{{sheetId: 'dayActions', sheetMounted: dayActionsMounted, sheetPhase: dayActionsPhase, sheetCovered: monthPickerMounted || infoSheetMounted, sheetHostClass: '', sheetPanelClass: '', sheetName: '当日操作', sheetTitle: selectedDateLabel, sheetSubtitle: selectedDateSubtitle, maskHandler: 'closeDayActions', closeHandler: 'closeDayActions', bodyTemplate: 'dayActionsSheetBody', sheetDragClear: sheetDragClear.dayActions, selectedDayDetail: selectedDayDetail, daySheetMode: daySheetMode, dayDetailFade: dayDetailFade, periodBandSample: periodBandSample, calendarDensity: calendarDensity}}" />
 
   <template is="sharedBottomSheet" data="{{sheetId: 'infoSheet', sheetMounted: infoSheetMounted, sheetPhase: infoSheetPhase, sheetHostClass: 'calendar-info-sheet', sheetPanelClass: 'calendar-info-panel', sheetName: infoSheetName, sheetTitle: infoSheetMode == 'legend' ? '日历图例' : infoSheetMode == 'prediction' ? predictionExplanation.title : monthlyRecap ? monthlyRecap.title : '', sheetSubtitle: infoSheetMode == 'recap' && monthlyRecap ? monthlyRecap.subtitle : '', maskHandler: 'closeInfoSheet', closeHandler: 'closeInfoSheet', bodyTemplate: 'infoSheetBody', sheetDragClear: sheetDragClear.infoSheet, infoSheetMode: infoSheetMode, predictionExplanation: predictionExplanation, monthlyRecap: monthlyRecap, legendItems: legendItems, calendarDensity: calendarDensity}}" />
 </view>

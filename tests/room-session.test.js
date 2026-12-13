@@ -484,6 +484,62 @@ test('RoomSession leaveRoom keeps the cached room code when cloud revoke fails',
   assert.equal(storage.get('roomCode'), 'ROOM01')
 })
 
+test('RoomSession uncached reads and repairs cannot replace a newer binding or undo a completed leave', async () => {
+  for (const operation of ['getActiveRoom', 'repairCachedRoom']) {
+    for (const leave of [false, true]) {
+      const storage = createMemoryStorage()
+      const lookup = Promise.withResolvers()
+      const cloud = { callFunction: ({ name }) => name === 'getMyRoom' ? lookup.promise : { result: { code: 0 } } }
+      const session = createRoomSession({ storage, cloud })
+      const pending = session[operation]('')
+      await session.joinRoom('ROOM02')
+      if (leave) await session.leaveRoom()
+      lookup.resolve({ result: { code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } } })
+      const result = await pending
+      assert.equal(storage.get('roomCode'), leave ? '' : 'ROOM02', operation)
+      assert.notEqual(result.roomCode, 'ROOM01')
+      assert.equal(result.status, undefined)
+    }
+  }
+})
+
+test('RoomSession only retires bound new drafts when the corresponding membership is lost', async () => {
+  const key = 'recordDraft:memories:new:bound'
+  const nextKey = 'recordDraft:periods:new:bound'
+  const current = JSON.stringify({ roomCode: 'ROOM01', note: '原房间' })
+  const next = JSON.stringify({ roomCode: 'ROOM02', note: '其他房间' })
+  const storage = createMemoryStorage({ roomCode: 'ROOM01', [key]: current, [nextKey]: next })
+  const leave = Promise.withResolvers()
+  const session = createRoomSession({ storage, cloud: { callFunction: () => leave.promise } })
+  const leaving = session.leaveRoom()
+  storage.set('roomCode', 'ROOM02')
+  leave.resolve({ result: { code: 0 } })
+  assert.deepEqual(await leaving, { kind: 'superseded' })
+  assert.equal(storage.get(key), current)
+  assert.equal(storage.get(nextKey), next)
+  await session.leaveRoom()
+  assert.equal(storage.get(key), current)
+  assert.equal(storage.get(nextKey), '')
+})
+
+test('RoomSession retains drafts across unknown and same-Room lookups and drops them on confirmed change', async () => {
+  const key = 'recordDraft:memories:new:bound'
+  const draft = JSON.stringify({ roomCode: 'ROOM01', note: '待恢复' })
+  const storage = createMemoryStorage({ roomCode: 'ROOM01', [key]: draft })
+  const results = { getMyRoom: new Error('offline') }
+  const session = createRoomSession({ storage, cloud: createFakeCloud(results) })
+  await session.getVerifiedActiveRoom()
+  assert.equal(storage.get(key), draft)
+  session.clearLocalRoom()
+  assert.equal(storage.get(key), draft)
+  results.getMyRoom = { code: 0, room: { roomCode: ' room01 ' } }
+  await session.getVerifiedActiveRoom()
+  assert.equal(storage.get(key), draft)
+  results.getMyRoom = { code: 0, room: { roomCode: 'ROOM02' } }
+  await session.getVerifiedActiveRoom()
+  assert.equal(storage.get(key), '')
+})
+
 function createMemoryStorage(initial = {}) {
   const values = { ...initial }
 

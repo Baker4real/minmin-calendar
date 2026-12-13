@@ -8,7 +8,7 @@
   <include src="/pages/shared/aurora.wxml" />
   <template is="sharedNavbar" data="{{variant: 'back', title: pageTitle, pageObscured: pageObscured}}" />
 
-  <view class="content" aria-hidden="{{pageObscured}}">
+  <view class="content" aria-hidden="{{pageObscured}}" style="--keyboard-inset: {{noteFocused ? keyboardHeight : 0}}px;">
     <view class="premium-card glass-surface">
       <view wx:if="{{draftRestored}}" class="draft-notice micro-notice" aria-role="alert">
         <text class="micro-notice-text">{{draftNoticeText}}</text>
@@ -68,7 +68,7 @@
         >
           <text class="symptom-group-label">{{group.label}}</text>
           <view class="symptom-options">
-            <template is="sharedChoiceChip" wx:for="{{group.options}}" wx:key="value" data="{{item: item, chipClass: 'symptom-chip', checked: selectedSymptoms[item.value], saving: saving, tapHandler: 'toggleSymptom', role: 'checkbox', ariaLabel: '症状 ' + item.label}}" />
+            <template is="sharedChoiceChip" wx:for="{{group.options}}" wx:key="value" data="{{item: item, chipClass: 'symptom-chip', checked: selectedSymptoms[item.value] === true, saving: saving, tapHandler: 'toggleSymptom', role: 'checkbox', ariaLabel: '症状 ' + item.label}}" />
           </view>
         </view>
       </view>
@@ -77,7 +77,7 @@
           <text class="form-label">备注</text>
           <text wx:if="{{noteCountText}}" class="note-count">{{noteCountText}}</text>
         </view>
-        <textarea class="form-input form-control{{noteFocused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}" placeholder-class="input-placeholder" placeholder="补充一点实际情况" value="{{note}}" bindinput="onNoteInput" bindfocus="onNoteFocus" bindblur="onNoteBlur" maxlength="500" auto-height show-confirm-bar="{{true}}" cursor-spacing="24" disabled="{{saving}}" aria-disabled="{{saving}}" aria-label="备注"/>
+        <textarea class="form-input form-control{{noteFocused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}" placeholder-class="input-placeholder" placeholder="补充一点实际情况" value="{{note}}" bindinput="onNoteInput" bindfocus="onNoteFocus" bindblur="onNoteBlur" bindkeyboardheightchange="onNoteKeyboardHeightChange" maxlength="500" auto-height show-confirm-bar="{{true}}" adjust-position="{{true}}" cursor-spacing="24" disabled="{{saving}}" aria-disabled="{{saving}}" aria-label="备注"/>
       </view>
     </view>
 
@@ -87,5 +87,5 @@
     </view>
   </view>
   <template is="sharedBottomSheet" data="{{sheetId: 'confirmation', sheetMounted: confirmationMounted, sheetPhase: confirmationPhase, sheetHostClass: '', sheetPanelClass: 'confirmation-panel', sheetName: confirmationName, sheetTitle: confirmationTitle, sheetSubtitle: '', maskHandler: 'onConfirmationMask', closeHandler: 'onConfirmationClose', bodyTemplate: 'confirmationSheetBody', sheetDragClear: confirmationDragClear, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions}}" />
-  <template is="sharedBottomSheet" data="{{sheetId: 'datePicker', sheetMounted: datePickerMounted, sheetPhase: datePickerPhase, sheetHostClass: '', sheetPanelClass: 'date-picker-panel', sheetName: datePickerName, sheetTitle: datePickerTitle, sheetSubtitle: datePickerSubtitle, maskHandler: 'onDatePickerMask', closeHandler: 'onDatePickerClose', bodyTemplate: 'datePickerSheetBody', sheetDragClear: datePickerDragClear, datePickerYears: datePickerYears, datePickerMonths: datePickerMonths, datePickerDays: datePickerDays, datePickerValue: datePickerValue, datePickerPicking: datePickerPicking, datePickerRowHeight: datePickerRowHeight, datePickerHeight: datePickerHeight, datePickerMaskHeight: datePickerMaskHeight, datePickerIndicatorTop: datePickerIndicatorTop, datePickerYearAria: datePickerYearAria, datePickerMonthAria: datePickerMonthAria, datePickerDayAria: datePickerDayAria, datePickerConfirmAria: datePickerConfirmAria}}" />
+  <template is="sharedBottomSheet" data="{{sheetId: 'datePicker', sheetMounted: datePickerMounted, sheetPhase: datePickerPhase, sheetHostClass: '', sheetPanelClass: 'date-picker-panel', sheetName: datePickerName, sheetTitle: datePickerTitle, sheetSubtitle: datePickerSubtitle, maskHandler: 'onDatePickerMask', closeHandler: 'onDatePickerClose', bodyTemplate: 'datePickerSheetBody', sheetDragClear: datePickerDragClear, datePickerName: datePickerName, datePickerYears: datePickerYears, datePickerMonths: datePickerMonths, datePickerDays: datePickerDays, datePickerValue: datePickerValue, datePickerPicking: datePickerPicking, datePickerRowHeight: datePickerRowHeight, datePickerHeight: datePickerHeight, datePickerMaskHeight: datePickerMaskHeight, datePickerIndicatorTop: datePickerIndicatorTop, datePickerYearAria: datePickerYearAria, datePickerMonthAria: datePickerMonthAria, datePickerDayAria: datePickerDayAria, datePickerConfirmAria: datePickerConfirmAria}}" />
 </view>

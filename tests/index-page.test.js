@@ -94,7 +94,10 @@ test('partner welcome explains the calendar marks and the whole row opens the le
 
 test('homepage stacks navbar legend, sticky month and status, calendar, record actions, summary, then the empty guide', () => {
   const wxml = readIndexWxml()
-  const positions = ['class="nav-tool"', 'class="home-sticky"', 'class="month-nav"', 'class="home-status', 'class="week-header"', 'class="calendar-grid', 'class="quick-actions"', 'class="month-summary"', 'class="empty-state empty-guide"'].map(value => wxml.indexOf(value))
+  const positions = ['class="nav-tool"', 'class="home-sticky"', 'class="month-nav"', 'class="review-track"', 'class="dial-row"',
+    'class="day-summary"', 'class="home-sticky status-dock"', 'class="home-status ', 'class="partner-invite"', 'class="refresh-retry"',
+    'class="week-header"', 'class="calendar-grid', 'class="quick-actions"', 'class="month-summary"', 'class="empty-state empty-guide"']
+    .map(value => wxml.indexOf(value, value === 'class="nav-tool"' ? 0 : wxml.indexOf('class="content home-content-reveal')))
   assert.ok(positions.every(value => value !== -1))
   assert.ok(positions.every((value, index) => index === 0 || positions[index - 1] < value))
   assert.match(wxml, /class="home-sticky"[\s\S]*position:\s*fixed|class="home-sticky"/)
@@ -118,8 +121,8 @@ test('day-cell template reads only its render fields, not projection-only metada
   assert.ok(start >= 0 && end > start)
   const fields = [...new Set([...wxml.slice(start, end).matchAll(/\bitem\.([A-Za-z][A-Za-z0-9]*)/g)].map(match => match[1]))].sort()
   assert.deepEqual(fields, [
-    'ariaLabel', 'date', 'day', 'holidayName', 'isEmpty', 'isHoliday', 'isMemory', 'isPeriod',
-    'isPredict', 'isToday', 'isWorkday', 'lunarCellText', 'periodOpenEnd', 'periodSegment'
+    'ariaLabel', 'date', 'day', 'holidayName', 'holidayShortName', 'isEmpty', 'isHoliday', 'isMemory', 'isPeriod',
+    'isPredict', 'isToday', 'isWorkday', 'lunarCellText', 'periodOpenEnd', 'periodSegment', 'periodWrapIn', 'periodWrapOut'
   ])
 })
 
@@ -143,7 +146,9 @@ test('empty-state guide text meets the secondary-text contrast floor on its comp
 
 test('homepage status line is one named row with countdown and arrow, without reminder rows', () => {
   const wxml = readIndexWxml()
-  const sticky = wxml.slice(wxml.indexOf('class="home-sticky"'), wxml.indexOf('class="home-sticky-spacer'))
+  const sticky = wxml.slice(wxml.indexOf('class="home-sticky"'), wxml.indexOf('wx:if="{{partnerInvite}}"'))
+  assert.equal(sticky.match(/class="home-status /g).length, 1)
+  assert.ok(sticky.indexOf('class="day-summary"') < sticky.indexOf('class="home-sticky status-dock"'))
   assert.match(sticky, /class="month-nav"/)
   assert.match(sticky, /wx:if="\{\{showBackToToday\}\}"/)
   assert.match(sticky, /class="back-today-inline"/)
@@ -186,7 +191,10 @@ test('day sheet record actions and details retain their visible and accessible b
   const wxml = readIndexWxml()
   assert.match(wxml, /wx:for="\{\{selectedDayDetail\.actions\}\}"/)
   assert.match(wxml, /bindtap="onDayRecordTap"/)
-  assert.doesNotMatch(wxml, /查看详情/)
+  const daySheetAt = wxml.indexOf('sheet-slide-dayActions')
+  assert.ok(daySheetAt > 0)
+  assert.match(wxml.slice(0, daySheetAt), /bindtap="openSelectedDay"[^>]*>[\s\S]*>查看详情<\/text>/)
+  assert.doesNotMatch(wxml.slice(daySheetAt), /查看详情/)
   assert.doesNotMatch(wxml, /data-action="detail"/)
   assert.doesNotMatch(wxml, /当天无记录|selectedDayDetail\.empty/)
   assert.match(wxml, /\{\{selectedDayDetail\.futureNotice\.title\}\}/)
@@ -206,7 +214,7 @@ test('day sheet record actions and details retain their visible and accessible b
   assert.match(wxml.slice(detailAt, detailAt + 240), /day-detail-fade/)
 })
 
-test('period detail notes render one conditional ellipsis row below the status metadata', () => {
+test('day details wrap full notes below author and status, before tags in the native scrolling body', () => {
   const wxml = readIndexWxml()
   const wxss = readIndexWxss()
   const period = wxml.slice(
@@ -214,11 +222,18 @@ test('period detail notes render one conditional ellipsis row below the status m
     wxml.indexOf('class="day-detail-row memory-detail"')
   )
   assert.match(period, /<text wx:if="\{\{item\.note\}\}" class="text-pair-desc detail-meta detail-note">\{\{item\.note\}\}<\/text>/)
-  assert.ok(period.indexOf('{{item.metaText}}') < period.indexOf('{{item.note}}'))
-  const note = ruleBody(wxss, '.detail-note')
-  assert.match(note, /white-space:\s*nowrap/)
-  assert.match(note, /overflow:\s*hidden/)
-  assert.match(note, /text-overflow:\s*ellipsis/)
+  const order = ['authorLabel', 'range', 'note', 'metaText'].map(key => period.indexOf('{{item.' + key + '}}'))
+  assert.ok(order.every((position, i) => position >= 0 && (!i || position > order[i - 1])))
+  const sheet = wxml.slice(wxml.indexOf('sheet-slide-dayActions'))
+  const body = sheet.slice(sheet.indexOf('<scroll-view'), sheet.indexOf('</scroll-view>'))
+  assert.match(body, /class="sheet-body" scroll-y="\{\{true\}\}"/)
+  for (const kind of ['period', 'memory']) assert.ok(body.includes('day-detail-row ' + kind + '-detail'))
+  for (const selector of ['.detail-note', '.memory-detail .detail-main']) {
+    const note = ruleBody(wxss, selector)
+    assert.match(note, /white-space:\s*pre-wrap/)
+    assert.match(note, /overflow-wrap:\s*anywhere/)
+    assert.doesNotMatch(note, /overflow:\s*hidden|text-overflow:\s*ellipsis|line-clamp/)
+  }
 })
 
 test('day sheet separates meanings from records or actions and centers compact action content', () => {
@@ -334,7 +349,12 @@ test('monthly recap keeps projected summaries and date badges with distinct sema
   assert.match(recap, /<view class="recap-overview">\s*<text class="text-pair-title recap-summary recap-main">\{\{monthlyRecap\.periodSummary\}\}/)
   assert.match(recap, /class="text-pair-desc recap-summary">\{\{monthlyRecap\.memorySummary\}\}/)
   assert.match(recap, /class="text-pair-desc recap-summary">\{\{monthlyRecap\.predictionSummary\}\}/)
-  assert.match(recap, /<view\s+wx:for="\{\{monthlyRecap\.highlightItems\}\}"\s+wx:key="key"\s+class="recap-highlight-row recap-highlight-\{\{item\.kind\}\}"\s+aria-label="\{\{item\.text\}\}"\s*>\s*<text class="recap-date-badge" aria-hidden="true">\{\{item\.dateBadge\}\}<\/text>\s*<text class="text-pair-desc recap-highlight" aria-hidden="true">\{\{item\.summary\}\}<\/text>/)
+  const row = /<view\s+wx:for="\{\{monthlyRecap\.highlightItems\}\}"[^>]+>[^]*?<\/view>/.exec(recap)?.[0]
+  assert.ok(row)
+  assert.match(row, /wx:key="key"/)
+  assert.match(row, /id="\{\{monthlyRecap\.cursor\.index == index \? monthlyRecap\.cursor\.anchor : ''\}\}"/)
+  assert.match(row, /class="recap-highlight-row recap-highlight-\{\{item\.kind\}\} \{\{monthlyRecap\.cursor\.index == index \? 'vinyl-current' : ''\}\}"/)
+  assert.match(row, /aria-label="\{\{item\.text\}\}"\s*>\s*<text class="recap-date-badge" aria-hidden="true">\{\{item\.dateBadge\}\}<\/text>\s*<text class="text-pair-desc recap-highlight" aria-hidden="true">\{\{item\.summary\}\}<\/text>/)
 
   const wxss = readIndexWxss()
   assert.match(ruleBody(wxss, '.recap-main'), /color:\s*var\(--aurora-pink\)/)
@@ -439,9 +459,9 @@ test('compact density preserves the thicker band and inline-today geometry on a 
   assert.match(ruleBody(wxss, '.home-status.neutral'), /color:\s*var\(--text-secondary\)/)
   assert.doesNotMatch(ruleBody(wxss, '.home-status.neutral'), /#F97373|249,\s*115,\s*115/)
   const row = computeCalendarRowHeight({ viewportWidth: 375, viewportHeight: 619, navBarHeightPx: 64, density: 'compact', days: Array.from({ length: 42 }, () => ({ isEmpty: true })) })
-  assert.equal(row.heightPx, 58.33)
+  assert.equal(row.heightPx, 54)
   assert.equal(row.infoMerged, true)
-  assert.equal(row.actionsFit, true)
+  assert.equal(row.actionsFit, false)
   assert.ok(row.heightPx >= row.contentMinPx)
   assert.ok(row.heightPx <= 74)
 })
@@ -456,6 +476,7 @@ test('home skeleton mirrors the real content margins, sticky slot and ledger row
   const skeleton = wxml.slice(opening.index, wxml.indexOf('<view wx:else class="content', opening.index))
   assert.match(skeleton, /class="home-sticky skeleton-sticky"/)
   assert.match(skeleton, /class="skeleton-sticky-spacer home-sticky-spacer/)
+  assert.match(skeleton, /class="skeleton-day-summary" aria-hidden="true"/)
   const grid = /<view\s+class="skeleton-grid calendar-grid[^"]*"[^>]*>/.exec(skeleton)
   assert.ok(grid, 'expected the skeleton to occupy the real calendar grid')
   assert.match(grid[0], /style="--calendar-row-height: \{\{calendarRowHeightPx\}\}px"/)
@@ -657,6 +678,8 @@ test('the calendar area tracks real WXS swipes with damped view-layer movement a
   assert.match(inline[1], /translateX/)
   assert.match(inline[1], /transition = immediate \? 'none' : 'transform var\(--duration-state\) var\(--ease-out\)'/)
   const wxss = readIndexWxss()
-  assert.match(wxss, /@keyframes calendarFlipNextA \{\s*from \{ opacity: 0\.5; transform: translateX\(28rpx\); \}/)
-  assert.match(wxss, /@keyframes calendarFlipPrevA \{\s*from \{ opacity: 0\.5; transform: translateX\(-28rpx\); \}/)
+  assert.match(ruleBody(wxss, '.calendar-turn'), /--turn-distance:\s*28rpx/)
+  assert.match(ruleBody(wxss, '.month-turn'), /--turn-distance:\s*14rpx/)
+  assert.doesNotMatch(wxss, /@keyframes calendarFlip/, 'reversal must not restart a keyframe entrance')
+  assert.match(inline[1], /transform var\(--duration-enter\) var\(--ease-out\), opacity var\(--duration-enter\) var\(--ease-out\)/)
 })

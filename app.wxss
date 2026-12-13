@@ -4,28 +4,23 @@
 @import './pages/shared/glass-buttons.wxss';
 @import './pages/shared/text-pair.wxss';
 
-/* ===== Aurora Bloom · 晚风手账 ===== */
+/* 月刻 · 墨玉。保留首页和素材工具消费的旧角色名，只有一套取值。 */
 page {
-  /* Aurora Dark Theme */
-  --aurora-bg: #15141A;
-  --aurora-mid: #211E28;
-  --aurora-bg2: #23191F;
-  --aurora-bg3: #422637;
-
-  /* Aurora Colors */
+  --aurora-bg: #0A1B1B;
+  --aurora-mid: #143A32;
+  --aurora-bg2: #091B1B;
+  --aurora-bg3: #143A32;
   --aurora-pink: #FFAB9F;
-  --aurora-purple: #C4A0D2;
+  --aurora-purple: #9DE2CF;
   --aurora-gold: #F4C57C;
-
-  /* Semantic Colors — 实色字面量只留在 token 定义块（issue #245） */
   --color-danger: #F97373;
   --color-memory: #9DE2CF;
-  --text-on-accent: #15141A;
+  --text-on-accent: #0A1B1B;
 
   /* Glass */
   --glass-bg: rgba(255,255,255,0.08);
   --glass-border: rgba(255,255,255,0.12);
-  --glass-fallback: rgba(25,23,31,0.88);
+  --glass-fallback: #0A1B1B;
 
   /* Font Roles — 共享字号角色，页面 WXSS 只允许引用角色 token（glyph/display/scale-hold 例外登记在 tests/typography-roles.test.js） */
   --font-size-month-title: 44rpx;
@@ -36,6 +31,7 @@ page {
   --font-size-calendar-date: 30rpx;
   --font-size-calendar-date-compact: 32rpx;
   --font-size-calendar-micro: 24rpx;
+  --font-numeric: 'Times New Roman', Menlo, Consolas, monospace;
 
   /* 共享文字字重、行高、字距。页面只引用这些 token，不另写同义数字。 */
   --font-weight-body: 400;
@@ -68,9 +64,9 @@ page {
   --space-settings-group-gap: 28rpx;
 
   /* Text on Dark */
-  --text-primary: rgba(255,255,255,0.85);
-  --text-secondary: rgba(255,255,255,0.6);
-  --text-placeholder: rgba(255,255,255,0.6);
+  --text-primary: #E3F3EB;
+  --text-secondary: #B1C9C1;
+  --text-placeholder: #B1C9C1;
   --text-tertiary: rgba(255,255,255,0.35);
 
   /* Gradients 已全部退役：--gradient-gold（玫瑰 → 金，CTA 误用形态，issue #55）、
@@ -78,6 +74,7 @@ page {
 
   /* Sizes */
   --radius-sm: 12rpx;
+  --radius-ribbon-fold: 3rpx;
   --radius-md: 20rpx;
   --radius-lg: 28rpx;
   --radius-xl: 36rpx;
@@ -104,18 +101,20 @@ page {
   -webkit-font-smoothing: antialiased;
 }
 
-/* ===== Aurora Background ===== */
+/* 只替换独立日数和统计数字，含中文的行仍继承系统字体。 */
+.cycle-num,
+.day-num {
+  font-family: var(--font-numeric);
+  font-kerning: none;
+}
+
+/* 首帧与原生窗口同色。渐变固定在视口，滚动不会重复铺画。 */
 page {
-  /* 实色基底；极光画在视口固定层上，滚动时底部不出现色带分层 */
   background: var(--aurora-bg);
   color: var(--text-primary);
   min-height: 100vh;
 }
 
-/* ===== Aurora（issue #163）— 一层静止基底 + 三个有边界的色团 =====
-   基底 .page::before 只画墨黑 → 暮灰 → 深梅的纵向过渡，不动。动感交给每页根下 .aurora 里的三个色团：
-   每个色团一层动画（位移、轻微缩放、透明度），周期 12s / 10s / 8s，负延迟错开起点，往返呼吸；
-   不再整页缩放。珊瑚、薰衣草和梅色留在背景，薄荷与柔金留给记录与日期。 */
 .page {
   position: relative;
   min-height: 100vh;
@@ -129,67 +128,17 @@ page {
   right: 0;
   bottom: 0;
   left: 0;
-  background: linear-gradient(168deg, var(--aurora-bg) 0%, var(--aurora-bg) 28%, var(--aurora-mid) 62%, var(--aurora-bg2) 100%);
+  background: linear-gradient(180deg, var(--aurora-mid) 0%, var(--aurora-bg) 60%, var(--aurora-bg2) 100%);
   pointer-events: none;
   z-index: 0;
 }
-.aurora {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
+/* 兼容分票迁移中的背景挂点，任何装饰均不接收点按。 */
+.aurora,
 .aurora-bloom {
-  position: absolute;
   pointer-events: none;
-}
-/* 下半屏的梅色余晖 */
-.aurora-bloom-violet {
-  left: -30%;
-  top: 38%;
-  width: 160%;
-  height: 80%;
-  background: radial-gradient(closest-side, rgba(66,38,55,0.75), rgba(66,38,55,0.36) 48%, rgba(66,38,55,0));
-  animation: auroraViolet 12s ease-in-out -6s infinite alternate;
-}
-/* 玫瑰：左上的暖光 */
-.aurora-bloom-rose {
-  left: -40%;
-  top: -12%;
-  width: 120%;
-  height: 62%;
-  background: radial-gradient(closest-side, rgba(255,171,159,0.10), rgba(255,171,159,0.05) 50%, rgba(255,171,159,0));
-  animation: auroraRose 10s ease-in-out -3s infinite alternate;
-}
-/* 薰衣草：右侧中段的冷光 */
-.aurora-bloom-lavender {
-  left: 30%;
-  top: 20%;
-  width: 110%;
-  height: 56%;
-  background: radial-gradient(closest-side, rgba(196,160,210,0.07), rgba(196,160,210,0.03) 50%, rgba(196,160,210,0));
-  animation: auroraLavender 8s ease-in-out -5s infinite alternate;
-}
-@keyframes auroraViolet {
-  from { opacity: 0.7; transform: translate(-4%, 3%) scale(1); }
-  to { opacity: 1; transform: translate(4%, -3%) scale(1.06); }
-}
-@keyframes auroraRose {
-  from { opacity: 0.55; transform: translate(0, 0) scale(0.96); }
-  to { opacity: 1; transform: translate(9%, 7%) scale(1.08); }
-}
-@keyframes auroraLavender {
-  from { opacity: 1; transform: translate(0, 0) scale(1.04); }
-  to { opacity: 0.6; transform: translate(-10%, 6%) scale(0.94); }
 }
 
-/* 页面入场、记录出现与当日详情共用这一份淡入关键帧。页面入场不做位移：
-   位移动画会让 .page 永久保留 transform（fill-mode both），使 position:fixed 的
-   .page::before 与 .aurora 退化为相对文档定位，滚动时背景跟着滚动出现分层 */
+/* 页面只淡入，不给固定画布的祖先添加 transform。 */
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -197,24 +146,12 @@ page {
 
 /* ===== Shared navbar lives in pages/shared/nav-bar.wxss ===== */
 
-/* ===== Premium Card (Glass) ===== */
+/* 旧模板继续共用定位与裁切，阅读区域直接落在哑光画布上。 */
 .premium-card {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(rgba(255,255,255,0.095), rgba(255,255,255,0.035)), var(--glass-fallback);
-  border-radius: var(--radius-card);
-  border-top: 1px solid rgba(255,255,255,0.16);
-  border-right: 1px solid rgba(255,255,255,0.08);
-  border-bottom: 1px solid rgba(255,255,255,0.04);
-  border-left: 1px solid rgba(255,255,255,0.08);
-  box-shadow: 0 16rpx 64rpx rgba(0,0,0,0.2);
+  background: transparent;
   color: var(--text-primary);
-}
-.premium-card::after {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0; height: 1px;
-  background: linear-gradient(90deg, transparent 0%, rgba(255,171,159,0.42) 24%, rgba(255,255,255,0.30) 50%, rgba(196,160,210,0.32) 76%, transparent 100%);
 }
 /* ===== Premium Button — 实色玫瑰，不再常驻发光 ===== */
 .btn-premium {
@@ -263,15 +200,22 @@ page {
   transform: scale(0.96);
   transition: transform var(--duration-press-in) var(--ease-out);
 }
-.btn-premium.loading,
+.btn-premium.loading {
+  background: var(--text-secondary);
+  box-shadow: none;
+  opacity: 1;
+}
 .btn-premium.disabled {
   opacity: 0.55;
 }
+.btn-premium.loading,
+.btn-premium.disabled,
 .btn-premium:active.loading,
 .btn-premium.btn-premium-hover.loading,
 .btn-premium:active.disabled,
-.btn-premium.btn-premium-hover.disabled{
+.btn-premium.btn-premium-hover.disabled {
   transform: none;
+  transition: none;
 }
 .btn-premium.loading::before,
 .btn-premium.disabled::before,
@@ -341,15 +285,20 @@ button.share-invite::after {
   transition: background-color var(--duration-press-in) ease;
 }
 /* 删除中与不可删（issue #166）：用类名表达，不写内联透明度；按下不缩放、描边和平涂层停在静止值 */
-.btn-danger.loading,
+.btn-danger.loading {
+  opacity: 1;
+}
 .btn-danger.disabled {
   opacity: 0.5;
 }
+.btn-danger.loading,
+.btn-danger.disabled,
 .btn-danger:active.loading,
 .btn-danger.btn-danger-hover.loading,
 .btn-danger:active.disabled,
 .btn-danger.btn-danger-hover.disabled {
   transform: none;
+  transition: none;
   border-color: rgba(249,115,115,0.28);
 }
 .btn-danger:active.loading::before,
@@ -360,7 +309,7 @@ button.share-invite::after {
 }
 
 /* ===== 平涂层（issue #163、#166、#234）=====
-   压在极光上的重试行，底是海军回退 var(--glass-fallback)，淡白只是 ::before 上的平涂层
+   重试行以墨玉 var(--glass-fallback) 托底，淡白只画在 ::before 上
    （宿主自己带 position: relative 与 z-index: 0）：铺满内边距盒、跟宿主同一个圆角、不拦点按，按压加深这一层，
    background-color 和按压同一拍。平涂层盖不到描边带，宿主按下时描边提亮。首页、记录 tab、
    绑定页三处重试共用这一层，外观和平涂色只写在 pages/shared/retry-row.wxss */
@@ -428,14 +377,8 @@ button.share-invite::after {
 
 /* ===== Header gradient lives in the shared navbar stylesheet ===== */
 
-/* ===== 常驻装饰暂停（issue #118 → #163）=====
-   弹层开着时页面根带 page-obscured，页面不可见（onHide 到下一次 onShow）时带 page-hidden。
-   两种标记下，注册表里的装饰性常驻动画都暂停在当前帧，去掉标记后从这一帧继续，动画名和周期不变。
-   只暂停、不写 animation: none（那会丢掉当前帧）；状态指示（syncDotPulse、skeletonPulse）照常播放。
-   色团写它们共有的 .aurora-bloom（共享标记里每个色团都带这个类），增减色团不用改这里。 */
-.page.page-obscured .aurora-bloom,
+/* 保留空态心跳的遮挡与离页暂停。 */
 .page.page-obscured .no-room-icon,
-.page.page-hidden .aurora-bloom,
 .page.page-hidden .no-room-icon {
   animation-play-state: paused;
 }
@@ -479,8 +422,7 @@ button.share-invite::after {
    这里只管 app.wxss 自己声明的动画和过渡：页面 wxss 里的同名选择器会盖过这里，
    页面声明的写在本页文件末尾的减弱动效块里。 */
 @media (prefers-reduced-motion: reduce) {
-  .page,
-  .aurora-bloom {
+  .page {
     animation: none;
   }
   .premium-card,

@@ -4,6 +4,10 @@ const periodCoverage = require('./periodCoverage')
 const calendarInsights = require('./calendarInsights')
 const recordEditRoute = require('./recordEditRoute')
 const { hasPublishedHolidayYear } = require('./chinaHolidays')
+const HOLIDAY_CELL_LABELS = {
+  '国庆/中秋': '双节',
+  '抗日战争暨世界反法西斯战争胜利70周年纪念日': '胜利日'
+}
 
 // 单日经期色带样本：图例「经期记录」和首页「记经期」、当日弹层的经期动作画的是同一段色带（issue #159）
 const PERIOD_BAND_SAMPLE = {
@@ -11,51 +15,62 @@ const PERIOD_BAND_SAMPLE = {
   parts: [{ kind: 'band', className: 'period-band', text: '' }]
 }
 
+// 样本不取房间数据。日期与正文使用相同的槽位，密度只在模板里切换。
 const CALENDAR_LEGEND_ITEMS = [
   {
     key: 'today',
     title: '今天',
     text: '圈起来的日期是今天。经期中，圈下方还会有色带。',
     cellClass: 'today',
-    parts: [{ kind: 'num', className: 'day-num', text: '8' }]
+    day: 8, lunarCellText: '廿三'
+  },
+  {
+    key: 'selected',
+    title: '选中日',
+    text: '浅色底标出选中的日期。选到今天时，细圈也会保留。',
+    cellClass: 'selected',
+    day: 12, lunarCellText: '廿七'
   },
   {
     key: 'period',
     title: '经期记录',
-    text: '珊瑚色带连起经期的每一天。',
+    text: '色带连起经期，右端开口表示进行中。结束日期不详时只标起点。',
+    day: 3, lunarCellText: '十八', periodSegment: 'single',
     ...PERIOD_BAND_SAMPLE
   },
   {
     key: 'memory',
     title: '欢乐时光',
-    text: '薄荷色爱心标出有欢乐时光的日子。',
-    cellClass: '',
-    parts: [{ kind: 'mark', className: 'mark memory-mark', text: '♥' }]
+    text: '有欢乐时光的日子会有一颗心，同一天记几条也只显示一颗。',
+    cellClass: 'memory',
+    day: 16, lunarCellText: '初二', isMemory: true
   },
   {
     key: 'predict',
     title: '下次可能开始的日子',
     text: '「预」标出估算的下次可能开始的日子，不是经期记录。',
-    cellClass: '',
-    parts: [{ kind: 'mark', className: 'mark predict-mark', text: '预' }]
+    cellClass: 'predict',
+    day: 29, lunarCellText: '十五', isPredict: true
   },
   {
     key: 'holiday',
     title: '节日',
     text: '金色文字是节日名称，比如「中秋」。',
-    cellClass: '',
-    parts: [{ kind: 'tag', className: 'day-tag holiday-tag', text: '中秋' }]
+    cellClass: 'holiday',
+    day: 25, lunarCellText: '十五', holidayName: '中秋'
   },
   {
     key: 'workday',
     title: '调休上班',
     text: '「班」表示这一天是调休上班日。',
-    cellClass: '',
-    parts: [{ kind: 'tag', className: 'day-tag workday-tag', text: '班' }]
+    cellClass: 'workday',
+    day: 4, lunarCellText: '十六', isWorkday: true
   }
-]
+].map(sample => ({ periodSegment: 'none', ...sample }))
 
 const UNSYNCED_PERIODS_TEXT = '经期未同步，暂不预测'
+const JUMP_YEAR_MIN = 2001
+const JUMP_YEAR_MAX = 2035
 
 // periodsSynced / memoriesSynced：该集合在这个房间里是否成功同步过一次。投影在这里统一解释未同步：
 // 本地标记、记录详情与小结保留；经期不报第几天、不预测；任一集合未同步都保留小结入口。
@@ -67,6 +82,7 @@ function buildHomeCalendarState({
   periods = [],
   memories = [],
   today = util.formatDate(new Date()),
+  targetDay,
   roomPaired = false,
   periodsSynced = true,
   memoriesSynced = true,
@@ -94,6 +110,8 @@ function buildHomeCalendarState({
     month,
     periods,
     memories,
+    periodsSynced,
+    memoriesSynced,
     prediction,
     today
   })
@@ -109,16 +127,8 @@ function buildHomeCalendarState({
       lines,
       lineItems: [{ key: 'prediction:0', text: lines[0] }]
     }
-    monthlyRecap.periodSummary = '本月经期未同步'
-    monthlyRecap.predictionSummary = UNSYNCED_PERIODS_TEXT
   }
   homeStatus = { ...homeStatus, segments: cycle.buildHomeStatusSegments(homeStatus) }
-  if (!memoriesSynced) monthlyRecap.memorySummary = '本月欢乐时光未同步'
-  if (!periodsSynced || !memoriesSynced) {
-    monthlyRecap.summaryLine = `本月 ${periodsSynced ? `经期 ${util.formatQuantity(monthlyRecap.periodDays, '天')}` : '经期未同步'} · ${memoriesSynced ? `欢乐时光 ${util.formatQuantity(monthlyRecap.memoryCount, '条')}` : '欢乐时光未同步'}`
-    monthlyRecap.shareText = [monthlyRecap.shareTitle, monthlyRecap.periodSummary, monthlyRecap.memorySummary,
-      monthlyRecap.predictionSummary, ...monthlyRecap.highlights].filter(Boolean).join('\n')
-  }
 
   const quickEntry = buildPeriodQuickEntry(periods, { today, periodsSynced, roomPaired })
   const feedbackChanges = newRecordIds.map(({ collection, id }) => ({
@@ -129,10 +139,17 @@ function buildHomeCalendarState({
   }))
   if (recordChange) feedbackChanges.push(recordChange)
 
-  const todayDate = util.parseDate(today)
+  const day = Math.min(targetDay || util.parseDate(today).getDate(), util.getDaysInMonth(year, month))
+  const selectedDate = util.formatDate(new Date(year, month, day))
+  const periodRanges = periods.map(period => periodCoverage.projectPeriodRange(period, today))
+  const dayDetailsByDate = buildDayDetailsByDate(days, { periods, periodRanges, memories, today, roomPaired, periodsSynced, memoriesSynced })
+  const reviewReady = periodsSynced && memoriesSynced
+  const reviewDates = reviewReady ? buildReviewDates(periodRanges, memories, today) : []
   return {
-    hasRecords: periods.length > 0 || memories.length > 0 || !periodsSynced || !memoriesSynced,
-    showBackToToday: year !== todayDate.getFullYear() || month !== todayDate.getMonth(),
+    hasRecords: periods.length > 0 || memories.length > 0 || !reviewReady,
+    ...buildDaySelection(selectedDate, dayDetailsByDate, today, reviewDates),
+    reviewDates,
+    reviewSyncHint: reviewReady ? '' : '同步后可回顾',
     periodQuickLabel: quickEntry.label,
     periodQuickAriaLabel: quickEntry.ariaLabel,
     periodQuickAction: quickEntry.action,
@@ -145,7 +162,77 @@ function buildHomeCalendarState({
     monthlyRecap,
     days,
     recordFeedback: buildRecordFeedback(days, feedbackChanges, { periods, memories, today }),
-    dayDetailsByDate: buildDayDetailsByDate(days, periods, memories, today, roomPaired)
+    dayDetailsByDate
+  }
+}
+
+// 三月作为年首，闰日落在年尾；按公历日序相减，不依赖两地午夜之间的时长。
+function civilDay(date) {
+  const [year, month, day] = date.split('-').map(Number)
+  const y = month < 3 ? year - 1 : year
+  const m = month < 3 ? month + 9 : month - 3
+  return 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) + Math.floor((153 * m + 2) / 5) + day
+}
+
+function buildReviewDates(periodRanges, memories, today) {
+  const dates = new Map()
+  function add(date, kind) {
+    const year = Number(date.slice(0, 4))
+    if (date > today || year < JUMP_YEAR_MIN || year > JUMP_YEAR_MAX) return
+    if (!dates.has(date)) dates.set(date, { date, period: false, memory: false })
+    dates.get(date)[kind] = true
+  }
+  for (const range of periodRanges) {
+    if (range) add(range.startDate, 'period')
+  }
+  for (const memory of memories) {
+    if (memory && util.isValidDateString(memory.date)) add(memory.date, 'memory')
+  }
+  return [...dates.keys()].sort().map(date => dates.get(date))
+}
+
+function adjacentRecords(selected, dates) {
+  function target(entry, direction) {
+    if (!entry) return null
+    const { date } = entry
+    const dateLabel = date.slice(0, 7) === selected.slice(0, 7)
+      ? util.formatDisplayDay(Number(date.slice(-2)))
+      : util.formatDisplayDate(date, { today: selected })
+    const yearEnd = dateLabel.indexOf('年') + 1
+    const gap = Math.abs(civilDay(selected) - civilDay(date))
+    const distance = util.formatQuantity(gap, '天')
+    const kinds = [entry.period && '经期', entry.memory && '欢乐时光'].filter(Boolean).join('、')
+    return {
+      ...entry, dateLabel, gap, distance,
+      yearLabel: dateLabel.slice(0, yearEnd), dayLabel: dateLabel.slice(yearEnd),
+      ariaLabel: [direction, dateLabel, kinds, '相隔' + distance].join('，')
+    }
+  }
+  const index = dates.findIndex(entry => entry.date >= selected)
+  return {
+    previous: target(dates[(index < 0 ? dates.length : index) - 1], '上一条'),
+    next: index < 0 ? null : target(dates[dates[index].date === selected ? index + 1 : index], '下一条')
+  }
+}
+
+function buildDaySelection(date, dayDetailsByDate, today, reviewDates) {
+  const detail = dayDetailsByDate[date]
+  const selected = util.parseDate(date)
+  const year = selected.getFullYear()
+  const month = selected.getMonth()
+  const day = selected.getDate()
+  const weekday = util.getChineseDateMeta(date).weekday
+  return {
+    selectedDate: date,
+    adjacentRecords: adjacentRecords(date, reviewDates),
+    selectedDateLabel: detail.title,
+    dateDial: {
+      digits: date.slice(-2), day, weekday,
+      monthLength: util.getDaysInMonth(year, month),
+      label: year + '年' + (month + 1) + '月' + day + '日 ' + weekday
+    },
+    selectedDaySummary: detail.summary,
+    showBackToToday: date !== today
   }
 }
 
@@ -226,27 +313,30 @@ function buildHomeCalendarDays({ year, month, periods, memories, predictionWindo
       isMemory: memoryDates.has(day.date),
       isPredict: predictDates.has(day.date) && !isPeriod,
       lunarCellText: lunarCellLabel(day.lunarText),
+      ...(HOLIDAY_CELL_LABELS[day.holidayName] ? { holidayShortName: HOLIDAY_CELL_LABELS[day.holidayName] } : {}),
       periodDayCount: periodsSynced && owner ? owner.day : 0
     }
     return { ...marked, ariaLabel: buildDayAriaLabel(marked, today) }
   })
-  return applyPeriodSegments(days, today)
+  return applyPeriodSegments(days, today, {
+    covered: date => Boolean(periodCoverage.getPeriodOnDate(periods, date, today)),
+    monthStartIndex: util.getFirstDayOfMonth(year, month),
+    previousDate: util.formatDate(new Date(year, month, 0)),
+    nextDate: util.formatDate(new Date(year, month + 1, 1))
+  })
 }
 
 // 同一行里相邻的经期日连成一段；换行处不跨行相连，行首行尾因此收口。
 // 开放端只打在进行中经期投影到今天的那一格。
-function applyPeriodSegments(days, today) {
-  const periodSlots = new Set()
-  days.forEach((day, index) => {
-    if (day && !day.isEmpty && day.isPeriod) periodSlots.add(index)
-  })
+function applyPeriodSegments(days, today, { covered, monthStartIndex, previousDate, nextDate }) {
   return days.map((day, index) => {
     if (!day || day.isEmpty || !day.isPeriod) {
       return { ...day, periodSegment: 'none', periodOpenEnd: false }
     }
-    const row = Math.floor(index / 7)
-    const prevContinues = index > 0 && periodSlots.has(index - 1) && Math.floor((index - 1) / 7) === row
-    const nextContinues = periodSlots.has(index + 1) && Math.floor((index + 1) / 7) === row
+    const prevCovered = index === monthStartIndex ? covered(previousDate) : !!days[index - 1].isPeriod
+    const nextCovered = index === days.length - 1 ? covered(nextDate) : !!days[index + 1].isPeriod
+    const prevContinues = prevCovered && index !== monthStartIndex && index % 7 !== 0
+    const nextContinues = nextCovered && index !== days.length - 1 && index % 7 !== 6
     let periodSegment = 'single'
     if (prevContinues && nextContinues) periodSegment = 'middle'
     else if (nextContinues) periodSegment = 'start'
@@ -254,6 +344,8 @@ function applyPeriodSegments(days, today) {
     return {
       ...day,
       periodSegment,
+      periodWrapIn: prevCovered && !prevContinues,
+      periodWrapOut: nextCovered && !nextContinues,
       periodOpenEnd: Boolean(day.isOngoingPeriod && day.date === today)
     }
   })
@@ -275,9 +367,13 @@ function isDateString(value) {
   return util.isValidDateString(value)
 }
 
-function buildDayDetailsByDate(days, periods, memories, today, roomPaired = false) {
+function dayRecordCount(label, count, synced) {
+  if (!synced) return label + '未同步'
+  return count ? label + ' ' + util.formatQuantity(count, '条') : ''
+}
+
+function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, roomPaired, periodsSynced, memoriesSynced }) {
   const details = {}
-  const periodRanges = periods.map(period => periodCoverage.projectPeriodRange(period, today))
   const periodKeys = buildStableDetailKeys(periods, 'period',
     (period, index) => buildPeriodDetailFingerprint(period, today, periodRanges[index]))
   const memoryKeys = buildStableDetailKeys(memories, 'memory', buildMemoryDetailFingerprint)
@@ -298,11 +394,11 @@ function buildDayDetailsByDate(days, periods, memories, today, roomPaired = fals
         if (detail.flowLabel) meta.push(`经量 ${detail.flowLabel}`)
         if (detail.symptomText) meta.push(detail.symptomText)
         const authorLabel = cycle.recordAuthorLabel(period, { paired: roomPaired === true })
-        const note = cycle.recordNoteSummary(period.note)
+        const note = String(period.note || '').trim()
         return withAuthorLabel({
           key: periodKeys[index],
           recordId: recordIdentity(period),
-          ...describePeriodDetail(range, authorLabel, today, note),
+          ...describePeriodDetail(range, authorLabel, today, cycle.recordNoteSummary(note)),
           note,
           metaText: meta.join(' · ')
         }, authorLabel)
@@ -330,6 +426,10 @@ function buildDayDetailsByDate(days, periods, memories, today, roomPaired = fals
     const periodAction = isFuture ? null : buildPeriodEntry(periods, day.date, today, { completeOngoing: true, roomPaired })
     details[day.date] = {
       title: util.formatDisplayDate(day.date, { today, withWeekday: true }),
+      summary: [
+        dayRecordCount('经期', periodDetails.length, periodsSynced),
+        dayRecordCount('欢乐时光', memoryDetails.length, memoriesSynced)
+      ].filter(Boolean).join(' · ') || '无记录',
       subtitle: [day.lunarText, day.holidayName].filter(Boolean).join(' · '),
       isFuture,
       periodAction,
@@ -549,6 +649,9 @@ function lunarCellLabel(lunarText) {
 }
 
 module.exports = {
+  JUMP_YEAR_MIN,
+  JUMP_YEAR_MAX,
   buildHomeCalendarState,
+  buildDaySelection,
   buildPeriodQuickEntry
 }

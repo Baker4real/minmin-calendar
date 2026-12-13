@@ -27,6 +27,7 @@ async function leaveRoom(options = {}) {
 
   const roomSession = options.roomSession || roomSessionApi
   const result = await roomSession.leaveRoom()
+  if (result.kind === 'superseded') return finish(result)
   if (result.code !== 0) {
     return finish({ kind: 'failure', message: result.msg || '解除绑定失败，请稍后重试' })
   }
@@ -73,34 +74,26 @@ function roomLeaveRecoveryText(outcome) {
   return `想回原来的房间，用${rejoin}加入`
 }
 
-// issue #150：分享失败后的选择由共享确认面板承载；所有取消路径都只结束流程。
-function copyRoomCode(options = {}) {
+async function copyRoomCode(options = {}) {
   const wxApi = resolveWxApi(options)
   const roomCode = normalizeRoomCode(options.roomCode)
   if (!roomCode) {
     showToast(wxApi, { title: '请先绑定房间', icon: 'none' })
-    return Promise.resolve({ kind: 'unbound' })
+    return { kind: 'unbound' }
   }
 
-  return new Promise(resolve => {
-    if (!wxApi || typeof wxApi.setClipboardData !== 'function') {
-      showToast(wxApi, { title: '复制失败', icon: 'error' })
-      resolve({ kind: 'copy-failed', message: '剪贴板不可用' })
-      return
-    }
-
-    wxApi.setClipboardData({
-      data: roomCode,
-      success: () => {
-        showToast(wxApi, { title: '房间码已复制' })
-        resolve({ kind: 'success', roomCode })
-      },
-      fail: error => {
-        showToast(wxApi, { title: '复制失败', icon: 'error' })
-        resolve({ kind: 'copy-failed', message: roomAccessOutcome.presentUserFailure(getErrorMessage(error)) })
-      }
-    })
-  })
+  if (!wxApi || typeof wxApi.setClipboardData !== 'function') {
+    showToast(wxApi, { title: '复制失败', icon: 'error' })
+    return { kind: 'copy-failed', message: '剪贴板不可用' }
+  }
+  try {
+    await setClipboardData(wxApi, roomCode)
+  } catch (error) {
+    showToast(wxApi, { title: '复制失败', icon: 'error' })
+    return { kind: 'copy-failed', message: roomAccessOutcome.presentUserFailure(getErrorMessage(error)) }
+  }
+  showToast(wxApi, { title: '房间码已复制' })
+  return { kind: 'success', roomCode }
 }
 
 async function exportRecordsAsJson(options = {}) {
@@ -111,6 +104,9 @@ async function exportRecordsAsJson(options = {}) {
   const userDataPath = options.userDataPath || getUserDataPath(wxApi)
   const navigateToBind = options.navigateToBind || createNavigateToBind(wxApi)
   const hideLoading = createLoadingGuard(wxApi)
+  const roomCode = options.roomSession?.getRoomCode()
+  const isCurrent = repair => (!options.isCurrent || options.isCurrent()) &&
+    (!options.roomSession || (repair?.roomCode ?? roomCode) === roomSession.getRoomCode())
 
   if (options.confirmBeforeExport) {
     const confirmation = await confirmExport({ confirm: options.confirm })
@@ -122,10 +118,19 @@ async function exportRecordsAsJson(options = {}) {
   showLoading(wxApi, { title: '导出中...' })
   try {
     const client = createRoomDataClient(cloud, roomSession)
-    const snapshot = await roomRecordsSnapshot.loadExportRecordsSnapshot({ client })
+    const snapshot = await roomRecordsSnapshot.loadExportRecordsSnapshot({
+      client: { list: collection => isCurrent() ? client.list(collection) : { kind: 'superseded' } }
+    })
+    if (!isCurrent(snapshot.outcome?.repair)) {
+      hideLoading()
+      return { kind: 'superseded' }
+    }
     if (snapshot.kind !== 'success') {
       hideLoading()
-      return handleExportLoadFailure(wxApi, snapshot.outcome, () => exportRecordsAsJson(options), navigateToBind)
+      const current = () => isCurrent(snapshot.outcome.repair)
+      return handleExportLoadFailure(wxApi, snapshot.outcome,
+        () => current() ? exportRecordsAsJson(options) : { kind: 'superseded' },
+        () => { if (current()) navigateToBind() })
     }
 
     const payload = {
@@ -144,6 +149,7 @@ async function exportRecordsAsJson(options = {}) {
       wxApi,
       filePath,
       json,
+      isCurrent,
       confirm: options.confirm
     })
   } catch (error) {
@@ -170,15 +176,30 @@ async function confirmResync(options = {}) {
   return { kind: action === 'confirm' ? 'confirmed' : 'cancelled' }
 }
 
+function isUsableRoomCode(code) {
+  return typeof code === 'string' && /^[A-Z0-9]{6}$/.test(code)
+}
+
+// 不论本机是否有码都请求云端。无缓存时 getActiveRoom 会把业务错误也归入未绑定。
+async function readSettingsRoom(roomSession = roomSessionApi) {
+  const room = await roomSession.repairCachedRoom(roomSession.getRoomCode())
+  if (room.kind === 'success' && !room.bound) return { kind: 'no-room', bound: false, roomCode: '' }
+  if (room.bound && !isUsableRoomCode(room.roomCode)) return { kind: 'retryable-failure' }
+  return room
+}
+
 async function clearLocalCache(options = {}) {
   const wxApi = resolveWxApi(options)
   const roomSession = options.roomSession || roomSessionApi
 
-  roomSession.clearLocalRoom()
-  const room = await roomSession.getActiveRoom()
-  if (room && (room.kind === 'success' || room.kind === 'no-room')) {
-    showToast(wxApi, { title: '已重新同步' })
+  try {
+    roomSession.clearLocalRoom()
+  } catch {
+    return { kind: 'failure', room: { kind: 'retryable-failure' } }
   }
+  const room = await readSettingsRoom(roomSession)
+  if (room.kind === 'retryable-failure') return { kind: 'failure', room }
+  showToast(wxApi, { title: '已重新同步' })
   return { kind: 'success', room }
 }
 
@@ -200,7 +221,7 @@ function createRoomDataClient(cloud, roomSession) {
   if (!cloud || typeof cloud.createRoomDataClient !== 'function') {
     return null
   }
-  return cloud.createRoomDataClient({ roomSession })
+  return cloud.createRoomDataClient({ roomSession, requireListData: true })
 }
 
 function handleExportLoadFailure(wxApi, outcome, retryExport, navigateToBind) {
@@ -225,8 +246,10 @@ function createLoadingGuard(wxApi) {
 }
 
 // issue #150：分享失败只得到可识别的 share-failed，剪贴板只在用户明确选「复制成文字」后写入
-async function shareExportJson({ wxApi, filePath, json, confirm }) {
+async function shareExportJson(options) {
+  const { wxApi, filePath, json, confirm, isCurrent } = options
   const shared = await shareFile(wxApi, filePath)
+  if (!isCurrent()) return { kind: 'superseded' }
   if (shared === 'shared') {
     showToast(wxApi, { title: '导出成功' })
     return { kind: 'shared', filePath }
@@ -237,8 +260,9 @@ async function shareExportJson({ wxApi, filePath, json, confirm }) {
   }
 
   const choice = await chooseAfterShareFailure(confirm)
+  if (!isCurrent()) return { kind: 'superseded' }
   if (choice === 'retry') {
-    return shareExportJson({ wxApi, filePath, json, confirm })
+    return shareExportJson(options)
   }
   if (choice === 'copy') {
     try {
@@ -356,6 +380,8 @@ module.exports = {
   consumeRoomLeaveOutcome,
   copyRoomCode,
   exportRecordsAsJson,
+  isUsableRoomCode,
+  readSettingsRoom,
   clearLocalCache,
   confirmResync,
   confirmExport

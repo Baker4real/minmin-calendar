@@ -500,6 +500,7 @@ test('a late snapshot cannot resurrect a memory deleted through its day detail; 
   const memories = m.defer()
   await showAgain(app)
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: old.date } } })
+  await app.dispatch(home, 'openSelectedDay')
   await app.settle()
   await app.dispatch(home, 'onDayRecordTap', { currentTarget: { dataset: { kind: 'memory', id: old._id } } })
   await app.settle()
@@ -558,6 +559,7 @@ test('a stale first period snapshot never replaces the locally saved period, and
   await app.settle()
   app.cloud.when({ name: 'dataOp', data: { action: 'update', collection: 'periods' } }).reply({ code: 0, record: edited })
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: saved.startDate } } })
+  await app.dispatch(home, 'openSelectedDay')
   await app.settle()
   await app.dispatch(home, 'onDayRecordTap', { currentTarget: { dataset: { kind: 'period', id: saved._id } } })
   await app.settle()
@@ -604,6 +606,7 @@ test('F2: a locally saved ongoing period stays unsynced until a complete list re
   assert.equal(today.isPeriod, true)
   assert.equal(today.ariaLabel, '6月26⁠日 周五 五月十二 今天 经期记录 经期进行中')
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: '2026-06-26' } } })
+  await app.dispatch(home, 'openSelectedDay')
   await app.settle()
   assert.equal(app.rendered(home).selectedDateLabel, '6月26⁠日 周五')
   assert.equal(app.rendered(home).selectedDayDetail.periods[0].range, '6月20⁠日–6月26⁠日（进行中）')
@@ -786,6 +789,22 @@ test('home invitation and sharing follow unknown, waiting and paired status', as
   }
 })
 
+test('Home never shares a different or malformed code under an earlier waiting answer', async t => {
+  const app = homeApp(t)
+  listRoute(app, 'periods').reply(listed([], 'waiting'))
+  const home = app.launch('/pages/index/index')
+  await app.settle()
+  assert.equal(app.share(home).path, '/pages/bind/bind?roomCode=ROOM01')
+  app.wx.setStorageSync('roomCode', 'ROOM02')
+  assert.equal(app.share(home).path, '/pages/bind/bind')
+  app.wx.setStorageSync('roomCode', 'BAD')
+  await showAgain(app)
+  assert.equal(app.rendered(home).partnerInvite, false)
+  assert.equal(app.share(home).path, '/pages/bind/bind')
+  assert.equal(app.platformCalls.showShareMenu.length, 1)
+  assert.deepEqual(app.clipboard, [])
+})
+
 test('waiting-to-paired replaces the invitation with one welcome and no Home toast', async t => {
   const app = homeApp(t)
   const p = listRoute(app, 'periods').reply(listed([], 'waiting'))
@@ -815,6 +834,72 @@ test('waiting-to-paired replaces the invitation with one welcome and no Home toa
   assert.equal(app.cloud.calls.filter(call => call.name === 'getMyRoom').length, 0)
 })
 
+test('waiting and pending welcomes never carry into a different already paired Room', async t => {
+  const app = homeApp(t)
+  const p = listRoute(app, 'periods').reply(listed([], 'waiting'))
+  const home = app.launch('/pages/index/index')
+  await app.settle()
+  assert.equal(app.rendered(home).partnerInvite, true)
+  app.wx.setStorageSync('roomCode', 'ROOM02')
+  p.reply(listed([], 'paired'))
+  await showAgain(app)
+  assert.equal(app.rendered(home).partnerWelcome, false)
+  assert.equal(app.rendered(home).partnerInvite, false)
+  assert.equal(app.rendered(home).roomPaired, true)
+
+  const lookup = app.cloud.when('getMyRoom').reply(ROOM)
+  app.wx.switchTab({ url: '/pages/settings/settings' })
+  await app.settle()
+  lookup.reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+  await showAgain(app)
+  assert.equal(app.storage.partnerWelcome, 'pending')
+  app.wx.setStorageSync('roomCode', 'ROOM03')
+  app.wx.switchTab({ url: '/pages/index/index' })
+  await app.settle()
+  assert.equal(app.rendered(home).partnerWelcome, false)
+  assert.equal(app.rendered(home).roomPaired, true)
+})
+
+test('a fresh waiting answer supersedes a pending welcome before Home can show it', async t => {
+  const app = homeApp(t)
+  const lookup = app.cloud.when('getMyRoom').reply(ROOM)
+  app.launch('/pages/settings/settings')
+  await app.settle()
+  lookup.reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+  await showAgain(app)
+  assert.equal(app.storage.partnerWelcome, 'pending')
+  listRoute(app, 'periods').reply(listed([], 'waiting'))
+  app.wx.switchTab({ url: '/pages/index/index' })
+  await app.settle()
+  const home = app.currentPage
+  assert.equal(app.rendered(home).partnerWelcome, false)
+  assert.equal(app.rendered(home).partnerInvite, true)
+  assert.equal(app.share(home).path, '/pages/bind/bind?roomCode=ROOM01')
+  assert.notEqual(app.storage.partnerWelcome, 'pending')
+})
+
+test('pairing on return from Settings share keeps one Home welcome for the same Room', async t => {
+  const app = homeApp(t)
+  const lookup = app.cloud.when('getMyRoom').reply(ROOM)
+  const settings = app.launch('/pages/settings/settings')
+  await app.settle()
+  assert.equal(app.share(settings).path, '/pages/bind/bind?roomCode=ROOM01')
+  lookup.reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+  await showAgain(app)
+  assert.equal(app.share(settings).path, '/pages/bind/bind')
+  assert.deepEqual(app.clipboard, [])
+  for (const collection of ['periods', 'memories']) listRoute(app, collection).reply(listed([], 'paired'))
+  app.wx.switchTab({ url: '/pages/index/index' })
+  await app.settle()
+  const home = app.currentPage
+  assert.equal(app.rendered(home).partnerWelcome, true)
+  assert.equal(app.rendered(home).partnerInvite, false)
+  assert.deepEqual(listCalls(app).map(call => call.data.roomCode), ['ROOM01', 'ROOM01'])
+  await showAgain(app)
+  assert.equal(app.rendered(home).partnerWelcome, false)
+  assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['TA 已加入'])
+})
+
 test('after Settings announces TA, a Home load that brings back no status does not set up a second announcement', async t => {
   const app = homeApp(t)
   const p = listRoute(app, 'periods').reply(listed([], 'waiting'))
@@ -829,6 +914,8 @@ test('after Settings announces TA, a Home load that brings back no status does n
   m.reject(new Error('network down'))
   app.wx.switchTab({ url: '/pages/index/index' })
   await app.settle()
+  assert.equal(app.rendered(app.currentPage).partnerInvite, false, 'old lists cannot reopen an invitation after Settings confirms pairing')
+  assert.equal(app.share(app.currentPage).path, '/pages/bind/bind')
   p.reply(listed([], 'paired'))
   m.reply(listed([], 'paired'))
   await showAgain(app)
@@ -1039,13 +1126,13 @@ test('another quiet show reverses the refreshing pill after its entry', async t 
   assert.equal(app.rendered(home).syncStatusText, '')
 })
 
-// August 2026 has six actual calendar rows. At 375 x 619 the existing
-// geometry contract is 55px without an extra row: (619 - 84 - (404rpx * 0.5 + 3px)) / 6; welcome/retry still floors at 54px.
+// August 2026 has six rows. At 375 x 791, (791 - 84 - 128 - (492rpx * 0.5 + 3px)) / 6 = 55px;
+// welcome/retry still floors at 54px. At 619px both states now reach the floor.
 for (const banner of ['welcome', 'retry']) {
   test(`${banner} reserves calendar space and gives it back when cleared`, async t => {
     const app = homeApp(t, {
       now: '2026-08-26T12:00:00+08:00',
-      windowInfo: { windowWidth: 375, windowHeight: 619 },
+      windowInfo: { windowWidth: 375, windowHeight: 791 },
       storage: { roomCode: 'ROOM01', ...(banner === 'welcome' ? { partnerWelcome: 'pending' } : {}) }
     })
     const m = listRoute(app, 'memories').reply(success([]))

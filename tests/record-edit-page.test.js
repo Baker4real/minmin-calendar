@@ -24,7 +24,8 @@ const period = records[0]
 const cloudRoute = (app, spec, action) => app.cloud.when({ name: 'dataOp', data: { action, collection: spec.collection } })
 const writes = app => app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action !== 'list').map(call => call.data)
 const form = (page, spec) => Object.fromEntries(Object.keys(spec.fields).map(key => [key, page.data[key]]))
-const draftKey = (spec, id = 'new') => `recordDraft:${spec.collection}:${id}`
+const draftKey = (spec, id = 'new') => `recordDraft:${spec.collection}:${id === 'new' ? 'new:bound' : id}`
+const newDraft = fields => ({ roomCode: 'ROOM01', ...fields })
 const editUrl = (spec, options = {}) => `/pages/${spec.kind}/edit/edit?${new URLSearchParams(options)}`
 const cell = (page, date = '2026-09-20') => page.data.days.find(day => day.date === date)
 
@@ -102,6 +103,7 @@ test('paired entries show the routed author and delete confirmation sentence; un
         const home = app.launch(homeRoute)
         await app.flush()
         await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-20' }))
+        await app.dispatch(home, 'openSelectedDay')
         await app.settle()
         await app.dispatch(home, 'onDayRecordTap', dataset({ kind: spec.kind, id: 'authored' }))
         await app.settle()
@@ -214,6 +216,55 @@ test('period: status thumb follows public selection and flow degree dots preserv
   assert.equal(page.data.flow, '', 'the same checkbox tap cancels the flow without changing its role')
 })
 
+test('period: backfilling before an ongoing record keeps checks accessible and projects only the unknown-end start', async t => {
+  const app = setup(t)
+  const ongoing = { _id: 'current', ...period.payload, startDate: '2026-09-19' }
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [ongoing] })
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-02' }))
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  await app.dispatch(home, 'onDayActionTap', dataset({ action: 'period' }))
+  await app.advance(200)
+  const page = app.currentPage
+  assert.deepEqual(form(page, period), { ...period.fields, status: 'known-end', startDate: '2026-09-02' })
+  assert.equal(page.data.isEdit, false)
+  await app.dispatch(page, 'selectStatus', dataset({ value: 'unknown-end' }))
+
+  const chip = wxmlOpeningTags(readSource('pages/period/edit/edit.wxml')).find(node => node.attrs['aria-checked'] === '{{checked}}')
+  async function choose(handler, choice, selected) {
+    await app.dispatch(page, handler, dataset({ value: choice }))
+    await app.settle()
+    const data = app.rendered(page)
+    const options = handler === 'selectFlow' ? data.flowOptions : data.symptomGroups.flatMap(group => group.options)
+    for (const item of options) {
+      const props = sharedTemplateData(period, 'sharedChoiceChip', 'tapHandler', handler, { ...data, item })
+      const checked = selected.includes(item.value)
+      assert.equal(renderWxmlAttribute(chip.attrs['aria-checked'], props), String(checked), item.label)
+      assert.equal(renderWxmlClasses(chip.attrs.class, props).includes('active'), checked, item.label)
+    }
+  }
+  await choose('selectFlow', 'light', ['light'])
+  await choose('selectFlow', 'normal', ['normal'])
+  await choose('selectFlow', 'normal', [])
+  await choose('toggleSymptom', 'cramps', ['cramps'])
+  await choose('toggleSymptom', 'sleep', ['cramps', 'sleep'])
+  await choose('toggleSymptom', 'cramps', ['sleep'])
+  await choose('toggleSymptom', 'tired', ['sleep', 'tired'])
+  const payload = { ...period.payload, startDate: '2026-09-02', status: 'unknown-end', symptoms: ['sleep', 'tired'] }
+  const saved = { _id: 'earlier', ...payload }
+  cloudRoute(app, period, 'add').reply({ code: 0, record: saved })
+  await app.dispatch(page, 'save')
+  assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data]), [['add', '', payload]])
+  assert.equal(cell(home, payload.startDate).isPeriod, true)
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [ongoing, saved] })
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(app.rendered(home).days.filter(day => day.isPeriod).map(day => day.date), ['2026-09-02', '2026-09-19', '2026-09-20'])
+  assert.equal(cell(home).periodOpenEnd, true)
+})
+
 test('period: legacy draft restores its known dates, labels, flow and selected symptoms', async (t) => {
   const app = setup(t, { storage: { 'recordDraft:periods:legacy': JSON.stringify({ startDate: '2026-09-02', endDate: '2026-09-04', note: '旧草稿', flow: 'light', symptoms: ['cramps'] }) } })
   const { page } = await openEditor(app, period, { id: 'legacy', startDate: '2026-09-01', endDate: '2026-09-03' })
@@ -267,6 +318,33 @@ test('R2 date panel: period start opens three bounded columns and confirms the d
   assert.equal(page.data.datePickerPhase, 'leaving')
   await app.advance(200)
   assert.equal(page.data.datePickerMounted, false)
+})
+
+test('date wheel carries each date row name through the shared sheet to its listbox', async (t) => {
+  for (const [spec, handler, label] of [
+    [period, 'openStartDatePicker', '开始日期'],
+    [period, 'openEndDatePicker', '结束日期'],
+    [records[1], 'openMemoryDatePicker', '日期']
+  ]) {
+    await t.test(label, async (t) => {
+      const app = setup(t)
+      const { page } = await openEditor(app, spec, { [spec.dateField]: '2024-02-29' })
+      const field = sharedTemplateData(spec, 'sharedDateField', 'tapHandler', handler, page.data)
+      assert.ok(datePickerName(spec, handler, page.data).startsWith(label + '，'))
+      await app.dispatch(page, field.tapHandler)
+      await app.settle()
+      const sheet = sharedTemplateData(spec, 'sharedBottomSheet', 'bodyTemplate', 'datePickerSheetBody', app.rendered(page))
+      const picker = wxmlOpeningTags(readSource(path.join(__dirname, '..', page.route + '.wxml'), 'utf8'))
+        .find(tag => tag.tag === 'picker-view')
+      assert.equal(sheet.sheetName, label)
+      assert.equal(renderWxmlAttribute(picker.attrs['aria-label'], { datePickerName: sheet.datePickerName }), label)
+      await app.dispatch(page, sheet.maskHandler)
+      await app.advance(200)
+      assert.equal(page.data[spec.dateField], '2024-02-29')
+      if (spec === period) assert.equal(page.data.endDate, '')
+      assert.deepEqual(writes(app), [])
+    })
+  }
 })
 
 test('R2 date panel: all three date fields synchronize rounded pixel geometry across viewport widths', async (t) => {
@@ -389,7 +467,7 @@ test('R2 date panel: pick settlement follows public value semantics across event
   await t.test('pickend before the final change stays locked until clamp renders', async (t) => {
     const app = setup(t)
     const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 50 })
     await app.settle()
     const expanded = readSource(path.join(__dirname, '../pages/period/edit/edit.wxml'), 'utf8')
     const picker = wxmlOpeningTags(expanded).find(tag => tag.tag === 'picker-view')
@@ -417,7 +495,7 @@ test('R2 date panel: pick settlement follows public value semantics across event
   await t.test('a pick without a final change unlocks without a timer delay', async (t) => {
     const app = setup(t)
     const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 50 })
     await app.settle()
     await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 100 })
     await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 110 })
@@ -434,7 +512,7 @@ test('R2 date panel: pick settlement follows public value semantics across event
   await t.test('stale end work and timestamped end events cannot unlock a newer pick', async (t) => {
     const app = setup(t)
     const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 50 })
     await app.settle()
     await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 100 })
     await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 110 })
@@ -459,14 +537,14 @@ test('R2 date panel: pick settlement follows public value semantics across event
   await t.test('cancel and reopen invalidate pending end work', async (t) => {
     const app = setup(t)
     const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 50 })
     await app.settle()
     await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 100 })
     await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 110 })
     await app.dispatch(page, 'onDatePickerClose')
     assert.equal(page.data.datePickerPicking, false)
 
-    await app.dispatch(page, 'openStartDatePicker')
+    await app.dispatch(page, 'openStartDatePicker', { timeStamp: 150 })
     await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 200 })
     await app.settle()
     assert.equal(page.data.datePickerPhase, 'open')
@@ -604,6 +682,177 @@ test('R2 date panel: retained picks and the confirm render barrier reject stale 
   })
 })
 
+test('date wheel dismisses the keyboard without losing a multiline note or writing a date', async (t) => {
+  for (const spec of records) {
+    await t.test(spec.kind, async (t) => {
+      const app = setup(t)
+      const { page } = await openEditor(app, spec, { [spec.dateField]: '2024-02-29' })
+      const open = spec === period ? 'openEndDatePicker' : 'openMemoryDatePicker'
+      const note = '第一行\n  第二行未写完'
+      let dismissals = 0
+      app.wx.hideKeyboard = () => { dismissals += 1 }
+      await app.dispatch(page, 'onNoteFocus')
+      await app.dispatch(page, 'onNoteInput', value(note))
+      await app.dispatch(page, open)
+      assert.equal(dismissals, 1)
+      assert.equal(page.data.noteFocused, false)
+      assert.equal(page.data.pageObscured, true)
+      await app.dispatch(page, 'onNoteBlur', value(note))
+      await app.dispatch(page, 'onDatePickerChange', value([0, 0, 0]))
+      await app.dispatch(page, 'onDatePickerClose')
+      await app.advance(200)
+      assert.equal(app.rendered(page).note, note)
+      assert.equal(page.data[spec.dateField], '2024-02-29')
+      if (spec === period) assert.equal(page.data.endDate, '')
+      await app.dispatch(page, open)
+      assert.equal(dismissals, 1, 'reopening without focus does not dismiss another keyboard')
+      await app.dispatch(page, 'onDatePickerMask')
+      await app.advance(200)
+      app.hide()
+      assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, note)
+      assert.deepEqual(writes(app), [])
+    })
+  }
+})
+
+test('date wheel shields save through exit and restores one explicit save after unmount', async (t) => {
+  for (const spec of records) {
+    await t.test(spec.kind, async (t) => {
+      const app = setup(t)
+      const { page } = await openEditor(app, spec)
+      const note = '未提交的正文'
+      const saved = { _id: 'record', ...spec.payload, [spec.dateField]: '2026-09-19', note }
+      cloudRoute(app, spec, 'add').reply({ code: 0, record: saved })
+      await app.dispatch(page, 'onNoteFocus')
+      await app.dispatch(page, 'onNoteInput', value(note))
+      await app.dispatch(page, spec === period ? 'openStartDatePicker' : 'openMemoryDatePicker')
+      await app.dispatch(page, 'save')
+      await app.settle()
+      assert.deepEqual(writes(app), [])
+      await app.dispatch(page, 'onDatePickerChange', value([126, 8, 18]))
+      await app.dispatch(page, 'onDatePickerConfirm')
+      await app.settle()
+      assert.equal(page.data[spec.dateField], '2026-09-19')
+      assert.equal(page.data.datePickerPhase, 'leaving')
+      await app.dispatch(page, 'save')
+      assert.deepEqual(writes(app), [])
+      await app.advance(200)
+      await app.dispatch(page, 'save')
+      assert.deepEqual(writes(app).map(call => call.data), [{ ...spec.payload, [spec.dateField]: '2026-09-19', note }])
+    })
+  }
+})
+
+test('date wheel waits for the last rendered change before applying a pending confirmation', async (t) => {
+  const app = setup(t, { autoCommit: false })
+  const { page } = await openEditor(app, records[1], { date: '2024-01-31' })
+  await app.dispatch(page, 'openMemoryDatePicker')
+  await app.settle()
+  app.commit(page)
+
+  await app.dispatch(page, 'onDatePickerChange', value([124, 1, 30]))
+  assert.equal(page.data.datePickerDraft, '2024-02-29')
+  await app.dispatch(page, 'onDatePickerConfirm')
+  await app.dispatch(page, 'onDatePickerChange', value([125, 1, 28]))
+  app.commit(page)
+  assert.equal(app.rendered(page).datePickerDraft, '2025-02-28')
+  assert.equal(page.data.date, '2024-01-31', 'the first change cannot release a newer render queued after confirm')
+  assert.equal(page.data.datePickerPhase, 'open')
+  app.commit(page)
+  assert.equal(page.data.date, '2025-02-28')
+  assert.equal(page.data.datePickerPhase, 'leaving')
+  assert.deepEqual(writes(app), [])
+})
+
+test('date wheel keeps its active field on body drag and only the header drags it away', async (t) => {
+  const app = setup(t)
+  const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
+  const drag = async handler => {
+    const currentTarget = { dataset: { sheet: 'datePicker' } }
+    const touch = { identifier: 1, pageX: 100, pageY: 100 }
+    const moved = { ...touch, pageY: 260 }
+    app.dispatch(page, handler, { currentTarget, touches: [touch] })
+    await app.advance(50)
+    app.dispatch(page, 'sheetDrag.touchMove', { currentTarget, touches: [moved] })
+    app.dispatch(page, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [moved] })
+  }
+  await app.dispatch(page, 'openEndDatePicker')
+  await app.settle()
+  await app.dispatch(page, 'onDatePickerPickStart')
+  await drag('sheetDrag.bodyStart')
+  assert.equal(page.data.datePickerPhase, 'open')
+  await app.dispatch(page, 'onDatePickerChange', value([0, 0, 1]))
+  await app.dispatch(page, 'openStartDatePicker')
+  assert.equal(page.data.datePickerName, '结束日期')
+  assert.equal(page.data.datePickerPicking, true)
+  assert.equal(page.data.datePickerDraft, '2025-12-31')
+  await drag('sheetDrag.touchStart')
+  assert.equal(page.data.datePickerPhase, 'leaving')
+  await app.dispatch(page, 'onDatePickerPickEnd')
+  await app.advance(200)
+  await app.dispatch(page, 'openEndDatePicker')
+  await app.settle()
+  assert.equal(page.data.datePickerDraft, '2025-12-30')
+  assert.equal(page.data.endDate, '')
+  assert.deepEqual(writes(app), [])
+})
+
+test('date wheel rejects old gestures after system back reopens an empty end date', async (t) => {
+  const app = setup(t)
+  const { page } = await openEditor(app, period, { startDate: '2025-12-30' })
+  await app.dispatch(page, 'openStartDatePicker', { timeStamp: 10 })
+  await app.settle()
+  await app.dispatch(page, 'onDatePickerChange', { timeStamp: 20, ...value([0, 0, 0]) })
+  assert.equal(page.data.datePickerDraft, '1900-01-01')
+  await app.dispatch(page, 'onSheetSystemBack')
+  await app.dispatch(page, 'openEndDatePicker', { timeStamp: 100 })
+  await app.settle()
+  assert.equal(page.data.datePickerDraft, '2025-12-30')
+  assert.equal(page.data.sheetExitGuard, true)
+
+  await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 30 })
+  await app.dispatch(page, 'onDatePickerChange', { timeStamp: 40, ...value([0, 0, 1]) })
+  await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 50 })
+  await app.settle()
+  assert.equal(page.data.datePickerDraft, '2025-12-30')
+  assert.equal(page.data.datePickerPicking, false)
+  await app.dispatch(page, 'onSheetSystemBack')
+  await app.advance(200)
+  assert.equal(page.data.endDate, '')
+  assert.equal(page.data.startDate, '2025-12-30')
+  assert.equal(page.data.datePickerDraft, '')
+  assert.equal(page.data.pageObscured, false)
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(writes(app), [])
+})
+
+test('date wheel ignores a delayed confirm from a closed panel or a moving wheel', async (t) => {
+  const app = setup(t)
+  const { page } = await openEditor(app, period, { startDate: '2025-12-31' })
+  await app.dispatch(page, 'openStartDatePicker', { timeStamp: 10 })
+  await app.settle()
+  await app.dispatch(page, 'onDatePickerClose')
+  await app.dispatch(page, 'openEndDatePicker', { timeStamp: 100 })
+  await app.dispatch(page, 'onDatePickerConfirm', { timeStamp: 20 })
+  await app.settle()
+  assert.equal(page.data.endDate, '')
+  assert.equal(page.data.datePickerPhase, 'open')
+
+  await app.dispatch(page, 'onDatePickerPickStart', { timeStamp: 120 })
+  await app.dispatch(page, 'onDatePickerChange', { timeStamp: 130, ...value([1, 0, 0]) })
+  await app.dispatch(page, 'onDatePickerPickEnd', { timeStamp: 150 })
+  await app.settle()
+  assert.equal(page.data.datePickerDraft, '2026-09-20')
+  await app.dispatch(page, 'onDatePickerConfirm', { timeStamp: 140 })
+  await app.settle()
+  assert.equal(page.data.endDate, '')
+  assert.equal(page.data.datePickerPhase, 'open')
+  await app.dispatch(page, 'onDatePickerConfirm', { timeStamp: 160 })
+  await app.settle()
+  assert.equal(page.data.endDate, '2026-09-20')
+  assert.deepEqual(writes(app), [])
+})
+
 test('R2 date panel: period end and memory date reuse one shared panel with existing lower bounds', async (t) => {
   await t.test('period end starts at its start-date lower bound', async (t) => {
     const app = setup(t)
@@ -711,8 +960,11 @@ test('date fields read the same current and cross-year display dates, then appen
     assert.equal(datePickerName(period, 'openEndDatePicker', page.data), `结束日期，${page.data.endDateLabel}，点按修改`)
 
     page.onStartChange(value('2026-09-25'))
+    assert.equal(page.data.endDate, '2026-01-02')
+    page.onEndChange(value('2026-09-26'))
     await app.dispatch(page, 'save')
     assert.deepEqual(page.data.fieldErrors, { startDate: '开始日期不能晚于今天', endDate: '结束日期不能晚于今天' })
+    assert.equal(page.data.endDateLabel, '9月26⁠日')
     assert.equal(page.data.startDateLabel, '9月25⁠日')
     assert.equal(datePickerName(period, 'openStartDatePicker', page.data), `开始日期，${page.data.startDateLabel}，点按修改，${page.data.fieldErrors.startDate}`)
     assert.equal(datePickerName(period, 'openEndDatePicker', page.data), `结束日期，${page.data.endDateLabel}，点按修改，${page.data.fieldErrors.endDate}`)
@@ -760,6 +1012,8 @@ test('memory journal letter opens the bounded date panel and saves the edited da
   await app.settle()
   assert.equal(page.data.date, '2026-09-19')
   assert.equal(page.data.dateJournalLabel, '9月19⁠日 星期六')
+  await app.advance(200)
+  assert.equal(page.data.datePickerMounted, false)
 
   await app.dispatch(page, 'onNoteInput', { detail: { value: '一起留住的小事' } })
   const saved = { _id: 'journal-saved', date: '2026-09-19', note: '一起留住的小事' }
@@ -941,6 +1195,39 @@ test('period: errors stay beside their own dates, hide with the field and retain
   assert.equal(app.storage['recordDraft:periods:p1'], undefined)
 })
 
+test('period: moving the start past a confirmed end requires a correction before saving', async t => {
+  const app = setup(t)
+  const record = { _id: 'past', ...period.payload, startDate: '2026-09-03', endDate: '2026-09-06', duration: 4, status: 'known-end' }
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [record] })
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-05' }))
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  await app.dispatch(home, 'onDayRecordTap', dataset({ kind: 'period', id: record._id }))
+  await app.advance(200)
+  const page = app.currentPage
+  assert.equal(app.rendered(page).id, record._id)
+  await changeEditorDate(app, page, 'onStartChange', '2026-09-08')
+  assert.equal(app.rendered(page).endDate, '2026-09-06', 'changing the start is not consent to a one-day period')
+  await app.dispatch(page, 'save')
+  await app.settle()
+  assert.deepEqual(writes(app), [])
+  assert.deepEqual(app.rendered(page).fieldErrors, { endDate: '结束日期不能早于开始' })
+  assert.equal(app.platformCalls.pageScrollTo.at(-1).selector, '#field-endDate')
+  await changeEditorDate(app, page, 'onEndChange', '2026-09-10')
+  assert.deepEqual(app.rendered(page).fieldErrors, {})
+  const corrected = { ...period.payload, startDate: '2026-09-08', endDate: '2026-09-10', duration: 3, status: 'known-end' }
+  const saved = { _id: record._id, ...corrected }
+  cloudRoute(app, period, 'update').reply({ code: 0, record: saved })
+  await app.dispatch(page, 'save')
+  assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data]), [['update', record._id, corrected]])
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [saved] })
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(app.rendered(home).days.filter(day => day.isPeriod).map(day => day.date), ['2026-09-08', '2026-09-09', '2026-09-10'])
+})
+
 test('period: new start date shows its owning period inline only while covered', async (t) => {
   const app = setup(t)
   const existing = { _id: 'covered', startDate: '2026-09-01', endDate: '2026-09-05', status: 'known-end' }
@@ -994,7 +1281,7 @@ test('period: opening the inline owner matches editing that owner and preserves 
   assert.equal(app.currentPage.data.id, existing._id)
   assert.equal(app.currentPage.data.isEdit, true)
   assert.equal(app.currentPage.data.authorLabel, 'TA 记的')
-  assert.deepEqual(JSON.parse(app.storage[draftKey(period)]), {
+  assert.deepEqual(JSON.parse(app.storage[draftKey(period)]), { roomCode: 'ROOM01',
     startDate: '2026-09-03', endDate: '2026-09-04', status: 'known-end', note: '保留新建草稿', flow: '', symptoms: []
   })
 
@@ -1055,10 +1342,18 @@ for (const choice of [
       assert.equal(app.currentPage.data.startDate, '2026-09-01')
       assert.equal(app.currentPage.data.endDate, '2026-09-05')
       assert.deepEqual(writes(app), [])
-      assert.deepEqual(JSON.parse(app.storage[draftKey(period)]), {
+      assert.deepEqual(JSON.parse(app.storage[draftKey(period)]), { roomCode: 'ROOM01',
         startDate: '2026-09-03', endDate: '2026-09-04', status: 'known-end', note: '', flow: '', symptoms: []
       }, 'editing the owner keeps the unfinished new-record draft')
+      await app.dispatch(app.currentPage, 'goBack')
+      await app.settle()
+      assert.equal(app.currentPage, page)
+      assert.deepEqual(form(page, period), originalForm)
+      assert.equal(page.data.isEdit, false)
+      assert.equal(page.data.saving, false)
+      assert.deepEqual(writes(app), [])
     } else if (choice.action === 'create') {
+      assert.deepEqual(writes(app).map(call => [call.action, call.id]), [['add', '']])
       assert.deepEqual(writes(app).map(call => call.data), [{ ...period.payload, startDate: '2026-09-03', endDate: '2026-09-04', status: 'known-end', duration: 2 }])
       assert.equal(app.storage[draftKey(period)], undefined)
     } else {
@@ -1219,6 +1514,7 @@ test('period: merged save replaces the form, updates home once and moves drafts 
   await app.dispatch(page, 'goBack')
   await app.settle()
   await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-01' }))
+  await app.dispatch(home, 'openSelectedDay')
   await app.settle()
   assert.equal(home.data.selectedDayDetail.periods.length, 1, 'the optimistic update cannot duplicate the existing record before refresh')
   refresh.resolve({ code: 0, data: [existing] })
@@ -1275,6 +1571,55 @@ test('period: merge replaces visible labels and draft baseline before the same e
   })
   assert.equal(app.storage[draftKey(period)], undefined)
   assert.equal(app.storage[draftKey(period, 'ongoing')], undefined)
+})
+
+test('period: a late merge cannot discard edits made after opening the ongoing record separately', async t => {
+  const app = setup(t)
+  const { home, page } = await openEditor(app, period)
+  const existing = { _id: 'ongoing', ...period.payload, startDate: '2026-09-18', note: '已记录' }
+  const pending = cloudRoute(app, period, 'add').defer()
+  await app.dispatch(page, 'onNoteInput', value('提交中的新建草稿'))
+  const saving = app.dispatch(page, 'save')
+  await app.settle()
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [existing] })
+  await app.dispatch(page, 'goBack')
+  await app.settle()
+  await app.dispatch(home, 'quickPeriod')
+  await app.settle()
+  const next = app.currentPage
+  assert.equal(next.data.id, 'ongoing')
+  await app.dispatch(next, 'onNoteInput', value('后来补的备注'))
+  app.hide()
+  app.show()
+  pending.resolve({ code: 0, reopened: true, record: existing })
+  await saving
+  assert.equal(app.storage[draftKey(period)], undefined)
+  assert.equal(JSON.parse(app.storage[draftKey(period, 'ongoing')]).note, '后来补的备注')
+  assert.equal(app.currentPage, next)
+  assert.deepEqual(app.wx.modals, [])
+  assert.deepEqual(app.wx.toasts, [])
+  assert.equal(writes(app).length, 1)
+})
+
+test('period: leaving during preflight keeps the draft without starting a late write', async t => {
+  const app = setup(t)
+  periodsUnread(app)
+  const { home, page } = await openEditor(app, period)
+  await app.dispatch(page, 'onNoteInput', value('检查前的修改'))
+  const history = cloudRoute(app, period, 'list').defer()
+  cloudRoute(app, period, 'add').reply({ code: 0, record: { _id: 'late', ...period.payload } })
+  const saving = app.dispatch(page, 'save')
+  await app.settle()
+  assert.equal(page.data.saving, true)
+  assert.deepEqual(writes(app), [])
+  await app.dispatch(page, 'goBack')
+  history.resolve({ code: 0, data: [] })
+  await saving
+  await app.settle()
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(writes(app), [])
+  assert.equal(JSON.parse(app.storage[draftKey(period)]).note, '检查前的修改')
+  assert.equal(app.storage.recordTabSegment, undefined)
 })
 
 for (const exit of ['invalid', 'edit existing', 'still create', 'cancel']) {
@@ -1405,6 +1750,224 @@ test('period: fixed actions hide on note focus, restore on blur, and save only o
   await app.settle()
 })
 
+test('period: a long note tracks keyboard space and restores saving on return to the new record for today', async t => {
+  const app = setup(t)
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'quickPeriod')
+  await app.settle()
+  const page = app.currentPage
+  assert.deepEqual(form(page, period), period.fields)
+  const tags = wxmlOpeningTags(readSource('pages/period/edit/edit.wxml'))
+  const input = tags.find(tag => tag.tag === 'textarea')
+  const content = tags.find(tag => tag.classes.includes('content'))
+  const inset = () => renderWxmlAttribute(content.attrs.style || '', app.rendered(page))
+  const keyboard = height => app.dispatch(page, input.attrs.bindkeyboardheightchange, { detail: { height } })
+  const note = '今天早点休息一下。\n'.repeat(50)
+  await app.dispatch(page, 'onNoteFocus', { detail: { height: 260 } })
+  await app.dispatch(page, 'onNoteInput', value(note))
+  await app.settle()
+  assert.equal(app.rendered(page).noteCountText, '500 / 500')
+  assert.match(inset(), /--keyboard-inset: 260px/)
+  await keyboard(310)
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 310px/)
+  app.hide()
+  app.show()
+  await keyboard(310)
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 0px/)
+  assert.equal(app.rendered(page).noteFocused, false)
+  assert.equal(app.rendered(page).note, note)
+  assert.deepEqual(writes(app), [])
+  const saved = { _id: 'today', ...period.payload, note }
+  cloudRoute(app, period, 'add').reply({ code: 0, record: saved })
+  await app.dispatch(page, 'save')
+  assert.deepEqual(writes(app).map(call => [call.action, call.data]), [['add', { ...period.payload, note }]])
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [saved] })
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.equal(cell(home).periodOpenEnd, true)
+})
+
+test('memory letter reserves the save bar above the keyboard and retains the note through date changes', async t => {
+  const app = setup(t, { windowInfo: { windowWidth: 430 } })
+  const { page } = await openEditor(app, records[1])
+  const template = readSource(path.join(__dirname, '../pages/memory/edit/edit.wxml'))
+  const tags = wxmlOpeningTags(template)
+  const input = tags.find(tag => tag.tag === 'textarea')
+  const content = tags.find(tag => tag.classes.includes('content'))
+  const inset = () => renderWxmlAttribute(content.attrs.style, app.rendered(page))
+  const keyboard = height => app.dispatch(page, input.attrs.bindkeyboardheightchange, { detail: { height } })
+  const note = '沿河走了很久\n'.repeat(40)
+  await app.dispatch(page, 'onNoteFocus', { detail: { height: 280 } })
+  await app.dispatch(page, 'onNoteInput', value(note))
+  await app.settle()
+  assert.ok(Number(renderWxmlAttribute(input.attrs['cursor-spacing'], app.rendered(page))) > 80, 'clear the 138rpx save bar at 430px')
+  assert.match(inset(), /--keyboard-inset: 280px/)
+  await keyboard(321)
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 321px/)
+  await app.dispatch(page, 'openMemoryDatePicker')
+  await app.dispatch(page, 'onDatePickerChange', value([126, 8, 18]))
+  await app.dispatch(page, 'onDatePickerClose')
+  await app.advance(200)
+  await keyboard(321)
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 0px/)
+  assert.equal(app.rendered(page).date, '2026-09-20')
+  assert.equal(app.rendered(page).note, note)
+  await app.dispatch(page, 'onNoteFocus')
+  await keyboard(298)
+  await app.dispatch(page, 'onNoteBlur')
+  await app.settle()
+  assert.match(inset(), /--keyboard-inset: 0px/)
+  await changeEditorDate(app, page, 'onDateChange', '2026-09-19')
+  assert.equal(app.rendered(page).date, '2026-09-19')
+  assert.equal(app.rendered(page).note, note)
+  assert.deepEqual(writes(app), [])
+})
+
+test('memory letter restores two same-day drafts independently and discards each to its own original', async t => {
+  const app = setup(t)
+  const date = '2026-09-19'
+  const originals = [
+    { _id: 'a', date, note: '早晨的豆浆' },
+    { _id: 'b', date, note: '傍晚的落日' }
+  ]
+  cloudRoute(app, records[1], 'list').reply({ code: 0, data: originals })
+  const tab = app.launch(tabRoute)
+  await app.flush()
+  await app.dispatch(tab, 'selectSegment', dataset({ segment: 'memory' }))
+  async function open(id) {
+    await app.dispatch(tab, 'editMemory', dataset({ id }))
+    await app.settle()
+    const editor = app.currentPage
+    assert.equal(app.rendered(editor).id, id)
+    return editor
+  }
+  const drafts = ['第一条\n改了日期', '第二条\n没改日期']
+  for (const [i, record] of originals.entries()) {
+    const editor = await open(record._id)
+    assert.equal(app.rendered(editor).note, record.note)
+    assert.equal(app.rendered(editor).draftRestored, false)
+    if (!i) await changeEditorDate(app, editor, 'onDateChange', '2026-09-18')
+    await app.dispatch(editor, 'onNoteFocus', { detail: { height: 290 } })
+    await app.dispatch(editor, 'onNoteInput', value(drafts[i]))
+    app.hide()
+    app.show()
+    await app.settle()
+    assert.equal(app.rendered(editor).noteFocused, false, 'returning does not reserve a dismissed keyboard')
+    assert.equal(JSON.parse(app.storage[draftKey(records[1], record._id)]).note, drafts[i])
+    await app.dispatch(editor, 'goBack')
+    await app.flush()
+  }
+  for (const [i, record] of originals.entries()) {
+    const editor = await open(record._id)
+    assert.equal(app.rendered(editor).draftRestored, true)
+    assert.equal(app.rendered(editor).note, drafts[i])
+    assert.equal(app.rendered(editor).date, i ? date : '2026-09-18')
+    await app.dispatch(editor, 'discardDraft')
+    await app.settle()
+    assert.equal(app.rendered(editor).draftRestored, false)
+    assert.equal(app.rendered(editor).note, record.note)
+    assert.equal(app.rendered(editor).date, date)
+    await app.dispatch(editor, 'goBack')
+    await app.flush()
+    assert.equal(app.storage[draftKey(records[1], record._id)], undefined)
+  }
+  assert.deepEqual(writes(app), [])
+})
+
+test('memory letter saves from Home and Records without replacing a same-day entry or leaking drafts on Home', async t => {
+  const app = setup(t)
+  const memory = records[1]
+  const date = '2026-09-12'
+  const first = { _id: 'home', date, note: '松林里的脚步' }
+  const second = { _id: 'tab', date, note: '海边的晚风'.repeat(100) }
+  const draft = '没写完的明信片'
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'onDayTap', dataset({ date }))
+  async function startLetter() {
+    await app.dispatch(home, 'openSelectedDay')
+    await app.settle()
+    await app.dispatch(home, 'onDayActionTap', dataset({ action: 'memory' }))
+    await app.advance(200)
+    assert.equal(app.rendered(app.currentPage).date, date)
+    return app.currentPage
+  }
+  function privateHome(summary) {
+    const data = app.rendered(home)
+    assert.equal(data.selectedDate, date)
+    assert.equal(data.selectedDaySummary, summary)
+    assert.equal(data.dayActionsMounted, false)
+    assert.equal(data.selectedDayDetail, null)
+    assert.doesNotMatch(JSON.stringify(data), /松林|晚风|明信片/)
+  }
+  async function saveFrom(parent, saved, listed) {
+    const editor = app.currentPage
+    const pending = cloudRoute(app, memory, 'add').defer()
+    const saving = app.dispatch(editor, 'save')
+    await app.settle()
+    await app.dispatch(editor, 'save')
+    assert.equal(writes(app).length, listed.length)
+    assert.deepEqual(writes(app).at(-1), {
+      action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date, note: saved.note }
+    })
+    pending.resolve({ code: 0, record: saved })
+    await saving
+    cloudRoute(app, memory, 'list').reply({ code: 0, data: listed })
+    await app.flush()
+    assert.equal(app.currentPage, parent)
+    assert.equal(app.storage[draftKey(memory)], undefined)
+  }
+
+  const writing = await startLetter()
+  await app.dispatch(writing, 'onNoteInput', value(draft))
+  await app.dispatch(writing, 'goBack')
+  await app.flush()
+  privateHome('无记录')
+  const resumed = await startLetter()
+  assert.equal(app.rendered(resumed).note, draft)
+  await app.dispatch(resumed, 'onNoteInput', value(first.note))
+  await saveFrom(home, first, [first])
+  privateHome('欢乐时光 1 条')
+
+  app.wx.switchTab({ url: tabRoute })
+  await app.flush()
+  const tab = app.currentPage
+  assert.equal(app.rendered(tab).segment, 'memory')
+  await app.dispatch(tab, 'addMemory')
+  const editor = app.currentPage
+  await changeEditorDate(app, editor, 'onDateChange', date)
+  await app.dispatch(editor, 'onNoteFocus', { detail: { height: 300 } })
+  const prefix = second.note.slice(0, 499)
+  await app.dispatch(editor, 'onNoteInput', value(prefix + '𠮷'))
+  await app.settle()
+  assert.equal(app.rendered(editor).note, prefix, 'a partial surrogate pair must not enter a draft')
+  await app.dispatch(editor, 'onNoteInput', value(second.note + '溢出'))
+  await app.settle()
+  assert.equal(app.rendered(editor).noteCountText, '500 / 500')
+  await saveFrom(tab, second, [first, second])
+  const recordsView = app.rendered(tab)
+  assert.equal(recordsView.segment, 'memory')
+  const group = recordsView.memoryGroups.find(group => group.key === '2026-09')
+  assert.equal(group.expanded, true)
+  const expected = { home: first.note, tab: second.note }
+  assert.deepEqual(Object.fromEntries(group.records.map(row => [row._id, row.note])), expected)
+  app.wx.switchTab({ url: homeRoute })
+  await app.flush()
+  privateHome('欢乐时光 2 条')
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  const details = app.rendered(home).selectedDayDetail.memories
+  assert.deepEqual(Object.fromEntries(details.map(row => [row.recordId, row.note])), expected)
+  await app.dispatch(home, 'closeDayActions')
+  await app.flush()
+  privateHome('欢乐时光 2 条')
+})
+
 test('memory: note focus only toggles the focused class and never hides the fixed save bar', async (t) => {
   const app = setup(t)
   const memory = records[1]
@@ -1514,6 +2077,49 @@ test('new and genuinely edited record saves use the same iconless success capsul
       })
     }
   }
+})
+
+test('period: Home completion stays open through cancellation and ignores hidden save until note blur', async t => {
+  const app = setup(t)
+  const ongoing = { _id: 'open', ...period.payload, startDate: '2026-09-13' }
+  const completed = { ...ongoing, status: 'known-end', endDate: '2026-09-20', duration: 8, note: '今天好些了。\n'.repeat(70) }
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [ongoing] })
+  cloudRoute(app, period, 'update').reply({ code: 0, record: completed })
+  const home = app.launch(homeRoute)
+  await app.flush()
+  async function complete() {
+    await app.dispatch(home, 'quickPeriod')
+    await app.settle()
+    const current = app.rendered(app.currentPage)
+    assert.equal(current.id, ongoing._id)
+    assert.equal(current.pageTitle, '记结束')
+    assert.equal(current.status, 'known-end')
+    assert.equal(current.endDate, '2026-09-20')
+    assert.equal(current.periodDayCountText, '共 8 天')
+    assert.equal(current.periodLengthHint, '比你通常的 5 天长，确认一下结束日？')
+    return app.currentPage
+  }
+  await app.dispatch(await complete(), 'goBack')
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.equal(cell(home).periodOpenEnd, true)
+  assert.deepEqual(writes(app), [])
+  const page = await complete()
+  await app.dispatch(page, 'onNoteFocus', { detail: { height: 280 } })
+  await app.dispatch(page, 'onNoteInput', value(completed.note))
+  await app.dispatch(page, 'save')
+  assert.equal(writes(app).length, 0, 'a late tap on the exiting save bar must not complete the period')
+  await app.dispatch(page, 'onNoteBlur')
+  await app.dispatch(page, 'save')
+  assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data]), [
+    ['update', ongoing._id, { ...period.payload, startDate: '2026-09-13', endDate: '2026-09-20', status: 'known-end', duration: 8, note: completed.note }]
+  ])
+  assert.equal(cell(home).periodOpenEnd, false)
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [completed] })
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.equal(cell(home).isPeriod, true)
+  assert.equal(app.rendered(home).periodQuickLabel, '记经期')
 })
 
 test('period: completion intent keeps the confirmed update flow even when its routed fields match the baseline', async (t) => {
@@ -1666,7 +2272,7 @@ for (const spec of records) {
         : { date: routeDate, note: '入口初值' }
       const stored = { ...routeForm, note: '草稿输入', ...(spec.kind === 'period' ? { flow: 'heavy', symptoms: ['cramps'] } : {}) }
       const id = mode === 'edit' ? 'existing' : 'new'
-      const app = setup(t, { storage: { [draftKey(spec, id)]: JSON.stringify(stored) } })
+      const app = setup(t, { storage: { [draftKey(spec, id)]: JSON.stringify(mode === 'new' ? newDraft(stored) : stored) } })
       const routeOptions = {
         ...(mode === 'edit' ? { id } : {}),
         [spec.dateField]: routeDate,
@@ -1694,21 +2300,43 @@ for (const spec of records) {
     const stored = spec.kind === 'period'
       ? { startDate: '2026-09-18', endDate: '2026-09-19', status: 'known-end', note: '那天的草稿', flow: 'heavy', symptoms: ['cramps'] }
       : { date: '2026-09-18', note: '那天的草稿' }
-    const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(stored) } })
+    const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(newDraft(stored)) } })
     const otherRoute = { [spec.dateField]: '2026-09-20' }
     const { page: otherDate } = await openEditor(app, spec, otherRoute)
     assert.equal(otherDate.data[spec.dateField], '2026-09-20')
     assert.equal(otherDate.data.note, '')
     assert.equal(otherDate.data.draftRestored, false)
-    assert.deepEqual(JSON.parse(app.storage[draftKey(spec)]), stored, 'a different date does not consume the draft')
+    assert.deepEqual(JSON.parse(app.storage[draftKey(spec)]), newDraft(stored), 'a different date does not consume the draft')
     await app.dispatch(otherDate, 'goBack')
     await app.flush()
-    assert.deepEqual(JSON.parse(app.storage[draftKey(spec)]), stored, 'an unchanged different-date visit neither writes nor clears')
+    assert.deepEqual(JSON.parse(app.storage[draftKey(spec)]), newDraft(stored), 'an unchanged different-date visit neither writes nor clears')
 
     app.wx.navigateTo({ url: editUrl(spec, { [spec.dateField]: '2026-09-18' }) })
     await app.settle()
     assert.deepEqual(form(app.currentPage, spec), stored)
     assert.equal(app.currentPage.data.draftRestored, true)
+  })
+
+  test(`${spec.kind}: saving an untouched new form preserves the draft for another date`, async t => {
+    const stored = { ...spec.fields, [spec.dateField]: '2026-09-18', note: '别的日子还没写完' }
+    const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(newDraft(stored)) } })
+    const { home, page } = await openEditor(app, spec)
+    assert.equal(page.data.draftRestored, false)
+    app.hide()
+    app.show()
+    const saved = { _id: 'today', ...spec.payload }
+    cloudRoute(app, spec, 'add').reply({ code: 0, record: saved })
+    await app.dispatch(page, 'save')
+    assert.equal(writes(app).length, 1)
+    assert.deepEqual(writes(app)[0].data, spec.payload)
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
+    await app.advance(1000)
+    assert.equal(app.currentPage, home)
+    assert.equal(app.storage[draftKey(spec)], JSON.stringify(newDraft(stored)))
+    app.wx.navigateTo({ url: editUrl(spec, { [spec.dateField]: '2026-09-18' }) })
+    await app.settle()
+    assert.equal(app.currentPage.data.draftRestored, true)
+    assert.deepEqual(form(app.currentPage, spec), stored)
   })
 
   test(`${spec.kind}: drafts persist on hide and unload, restore only their record, and stay untouched at the baseline`, async (t) => {
@@ -1803,7 +2431,8 @@ for (const spec of records) {
   }
 
   for (const action of ['add', 'update']) {
-    const outcomes = ['match', 'different fields', 'empty list', 'refetch failure', ...(action === 'update' ? ['different identity'] : [])]
+    const outcomes = ['match', 'different fields', 'empty list', 'refetch failure',
+      ...(action === 'update' ? ['different identity'] : ['missing identity', 'partner record'])]
     for (const result of outcomes) {
       test(`${spec.kind}: unconfirmed ${action} checks ${result} before permitting another write`, async (t) => {
         const app = setup(t)
@@ -1812,12 +2441,16 @@ for (const spec of records) {
         app.hide()
         app.show()
         const key = draftKey(spec, action === 'update' ? 'edited' : 'new')
+        const before = app.cloud.calls.length
         const pending = cloudRoute(app, spec, action).defer()
         const saving = app.dispatch(page, 'save')
         await app.settle()
         const check = cloudRoute(app, spec, 'list').defer()
         pending.reject(new Error('network down'))
         await app.settle()
+        assert.deepEqual(app.cloud.calls.slice(before).map(call => [call.data.action, call.data.collection, call.data.roomCode]), [
+          [action, spec.collection, 'ROOM01'], ['list', spec.collection, 'ROOM01']
+        ])
         assert.equal(page.data.saving, true)
         assert.equal(cell(home)[spec.marker], false)
         await app.dispatch(page, 'save')
@@ -1826,6 +2459,8 @@ for (const spec of records) {
         if (result === 'refetch failure') check.reject(new Error('network down'))
         else check.resolve({ code: 0, data: result === 'empty list' ? [] : [{ ...saved,
           ...(result === 'different fields' ? { note: '旧内容' } : {}),
+          ...(result === 'missing identity' ? { _id: '' } : {}),
+          ...(result === 'partner record' ? { createdByMe: false } : {}),
           ...(result === 'different identity' ? { _id: 'other' } : {}) }] })
         await app.settle()
         if (result === 'match') {
@@ -1840,6 +2475,7 @@ for (const spec of records) {
           assert.equal(app.currentPage, home)
         } else {
           const modal = app.wx.modals.at(-1)
+          assert.deepEqual(app.wx.toasts, [], 'an unconfirmed result is not a success')
           assert.equal(modal.title, '保存失败')
           assert.equal(modal.showCancel, false)
           assert.equal(modal.content, result === 'refetch failure'
@@ -1862,6 +2498,162 @@ for (const spec of records) {
       })
     }
   }
+
+  for (const candidates of [[], ['new-id'], ['new-id', 'another-id']]) {
+    test(`${spec.kind}: identical add excludes the known id (new identities: ${candidates.length})`, async t => {
+      const app = setup(t)
+      const options = spec.kind === 'period' ? { status: 'unknown-end' } : {}
+      const existing = { _id: 'known', ...spec.payload, ...options, note: '同日同内容', createdByMe: true }
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [existing] })
+      const { page, home } = await openEditor(app, spec, options)
+      assert.equal(cell(home)[spec.marker], true)
+      await app.dispatch(page, 'onNoteInput', value(existing.note))
+      app.hide()
+      app.show()
+      const before = app.cloud.calls.length
+      cloudRoute(app, spec, 'add').reject(new Error('response lost'))
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [existing, ...candidates.map(_id => ({ ...existing, _id }))] })
+      const saving = app.dispatch(page, 'save')
+      await app.settle()
+      if (spec.kind === 'period') {
+        assert.equal(page.data.confirmationTitle, '这一天已有经期')
+        await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'create' }))
+        await app.advance(200)
+      }
+      assert.deepEqual(app.cloud.calls.slice(before).map(call => call.data.action), ['add', 'list'])
+      if (candidates.length === 1) {
+        await saving
+        assert.equal(page.data.submitted, true)
+        assert.equal(app.storage[draftKey(spec)], undefined)
+        assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['已保存'])
+        const refresh = cloudRoute(app, spec, 'list').defer()
+        await app.advance(1000)
+        assert.equal(app.currentPage, home)
+        await app.dispatch(home, 'openSelectedDay')
+        await app.settle()
+        const rows = app.rendered(home).selectedDayDetail[spec.collection]
+        assert.deepEqual(rows.map(row => row.recordId).sort(), ['known', 'new-id'])
+        refresh.resolve({ code: 0, data: [existing, { ...existing, _id: 'new-id' }] })
+      } else {
+        assert.deepEqual(app.wx.toasts, [], 'old or ambiguous matches cannot prove this add succeeded')
+        assert.equal(app.wx.modals.at(-1).title, '保存失败')
+        assert.equal(app.wx.modals.at(-1).content, candidates.length > 1
+          ? '还不确定有没有存上。回到列表刷新看看，已经有了就不用再记'
+          : '没有保存成功，请重试')
+        app.respond('showModal', 0, { confirm: true })
+        await saving
+        await app.advance(1000)
+        assert.equal(app.currentPage, page)
+        assert.equal(page.data.submitted, false)
+        assert.equal(page.data.saving, false)
+        assert.equal(page.data.note, existing.note)
+        assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, existing.note)
+        assert.equal(app.storage.recordTabSegment, undefined)
+        assert.equal(app.platformCalls.vibrateShort, undefined)
+      }
+      assert.equal(writes(app).length, 1)
+    })
+  }
+
+  test(`${spec.kind}: a timed-out add confirmed by read-back ignores the late response and returns only once`, async t => {
+    const app = setup(t)
+    const { home, page } = await openEditor(app, spec)
+    const saved = { _id: 'confirmed', ...spec.payload, note: '迟到应答' }
+    await app.dispatch(page, 'onNoteInput', value(saved.note))
+    const before = app.cloud.calls.length
+    const pending = cloudRoute(app, spec, 'add').defer()
+    const check = cloudRoute(app, spec, 'list').defer()
+    const saving = app.dispatch(page, 'save')
+    await app.advance(15000)
+    assert.equal(app.rendered(page).saving, true)
+    await app.dispatch(page, 'save')
+    assert.deepEqual(app.cloud.calls.slice(before).map(call => call.data.action), ['add', 'list'])
+    check.resolve({ code: 0, data: [saved] })
+    await saving
+    assert.equal(page.data.submitted, true)
+    assert.equal(cell(home)[spec.marker], true)
+    pending.resolve({ code: 0, record: saved })
+    await app.settle()
+    assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['已保存'])
+    assert.deepEqual(app.platformCalls.vibrateShort, [{ type: 'light' }])
+    assert.equal(writes(app).length, 1)
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
+    await app.dispatch(page, 'goBack')
+    await app.advance(1000)
+    assert.equal(app.currentPage, home)
+    assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
+  })
+
+  for (const response of ['success', 'read-back', 'network failure']) {
+    test(`${spec.kind}: an old Room add with a late ${response} never lands in the new Room`, async t => {
+      const app = setup(t)
+      const { home, page } = await openEditor(app, spec)
+      const saved = { _id: 'room-a', ...spec.payload, note: '原房间内容' }
+      await app.dispatch(page, 'onNoteInput', value(saved.note))
+      const pending = cloudRoute(app, spec, 'add').defer()
+      const saving = app.dispatch(page, 'save')
+      await app.settle()
+      assert.deepEqual(writes(app).map(call => call.roomCode), ['ROOM01'])
+      let check
+      if (response === 'read-back') {
+        check = cloudRoute(app, spec, 'list').defer()
+        pending.reject(new Error('response lost'))
+        await app.settle()
+        assert.equal(app.cloud.calls.at(-1).data.action, 'list')
+        assert.equal(app.cloud.calls.at(-1).data.roomCode, 'ROOM01')
+      }
+
+      app.wx.setStorageSync('roomCode', 'ROOM02')
+      const other = { ...spec.payload, [spec.dateField]: '2026-09-19', _id: 'room-b',
+        ...(spec.kind === 'period' ? { status: 'unknown-end' } : {}) }
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [other] })
+      await app.dispatch(page, 'goBack')
+      await app.settle()
+      assert.equal(cell(home, '2026-09-19')[spec.marker], true)
+      assert.equal(cell(home)[spec.marker], false)
+      const before = app.cloud.calls.length
+      if (check) check.resolve({ code: 0, data: [saved] })
+      else if (response === 'success') pending.resolve({ code: 0, record: saved })
+      else pending.reject(new Error('response lost'))
+      await saving
+      await app.advance(1000)
+      assert.equal(app.cloud.calls.length, before, 'never check an old write against the new Room')
+      assert.equal(cell(home)[spec.marker], false, 'the old record is not a change in the new Room')
+      assert.equal(cell(home, '2026-09-19')[spec.marker], true)
+      assert.equal(app.storage.recordTabSegment, undefined)
+      assert.deepEqual(app.wx.toasts, [])
+      assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
+    })
+  }
+
+  test(`${spec.kind}: a late save updates the calendar without clearing or closing the next editor`, async t => {
+    const app = setup(t)
+    const { home, page } = await openEditor(app, spec)
+    await app.dispatch(page, 'onNoteInput', value('第一条'))
+    const pending = cloudRoute(app, spec, 'add').defer()
+    const saving = app.dispatch(page, 'save')
+    await app.settle()
+    await app.dispatch(page, 'goBack')
+    await app.settle()
+    assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, '第一条')
+
+    app.wx.navigateTo({ url: editUrl(spec, { [spec.dateField]: '2026-09-18' }) })
+    await app.settle()
+    const next = app.currentPage
+    await app.dispatch(next, 'onNoteInput', value('另一条草稿'))
+    app.hide()
+    app.show()
+    pending.resolve({ code: 0, record: { _id: 'first', ...spec.payload, note: '第一条' } })
+    await saving
+    assert.equal(cell(home)[spec.marker], true)
+    assert.equal(writes(app).length, 1)
+    assert.equal(app.storage.recordTabSegment, spec.kind)
+    await app.advance(1000)
+    assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
+    assert.equal(app.currentPage, next)
+    assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, '另一条草稿')
+    assert.deepEqual(app.wx.toasts, [])
+  })
 
   test(`${spec.kind}: business rejection and acknowledged room repair preserve input without touching home`, async (t) => {
     const app = setup(t)
@@ -1963,6 +2755,56 @@ for (const spec of records) {
     assert.equal(app.storage.recordTabSegment, undefined)
   })
 
+  test(`${spec.kind}: failed delete keeps the draft and requires fresh confirmation before retry`, async t => {
+    const saved = { _id: 'kept', ...spec.payload }
+    const other = { _id: 'other', ...spec.payload, [spec.dateField]: '2026-09-19',
+      ...(spec.kind === 'period' ? { status: 'unknown-end' } : {}) }
+    const key = draftKey(spec, saved._id)
+    const otherKey = draftKey(spec, other._id)
+    const otherDraft = JSON.stringify({ ...spec.fields, note: '另一条未保存' })
+    const app = setup(t, { storage: { [otherKey]: otherDraft } })
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved, other] })
+    const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
+    await app.dispatch(page, 'onNoteInput', value('保留这次修改'))
+    app.hide()
+    app.show()
+    cloudRoute(app, spec, 'remove').reject(new Error('network down'))
+    app.respondNext('showModal', { confirm: true })
+    await confirmDelete(app, page)
+    assert.equal(app.wx.modals.at(-1).title, '删除失败')
+    assert.equal(app.wx.modals.at(-1).content, '还不确定有没有删掉。回到列表刷新看看')
+    assert.deepEqual(app.wx.toasts, [])
+    assert.equal(app.currentPage, page)
+    assert.equal(page.data.deleting, false)
+    assert.equal(page.data.submitted, false)
+    assert.equal(page.data.note, '保留这次修改')
+    assert.equal(JSON.parse(app.storage[key]).note, '保留这次修改')
+    assert.equal(app.storage.recordTabSegment, undefined)
+    assert.equal(cell(home)[spec.marker], true)
+
+    await app.dispatch(page, 'onNoteInput', value('还可以继续改'))
+    const cancel = app.dispatch(page, 'delete')
+    await app.settle()
+    await app.dispatch(page, 'onConfirmationMask')
+    await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'confirm' }))
+    await app.advance(200)
+    await cancel
+    assert.equal(writes(app).length, 1, 'an exiting cancelled sheet cannot accept a late confirm')
+    assert.equal(page.data.note, '还可以继续改')
+
+    cloudRoute(app, spec, 'remove').reply({ code: 0 })
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [other] })
+    await confirmDelete(app, page)
+    await app.settle()
+    assert.deepEqual(writes(app).map(({ action, id }) => [action, id]), [['remove', 'kept'], ['remove', 'kept']])
+    assert.equal(app.currentPage, home)
+    assert.equal(cell(home)[spec.marker], false)
+    assert.equal(cell(home, '2026-09-19')[spec.marker], true)
+    assert.equal(app.storage[key], undefined)
+    assert.equal(app.storage[otherKey], otherDraft)
+    assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
+  })
+
   test(`${spec.kind}: mask, close, drag and system back all cancel delete without native confirmation`, async (t) => {
     const app = setup(t)
     const saved = { _id: 'kept', ...spec.payload }
@@ -2058,6 +2900,7 @@ for (const spec of records) {
     assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
     assert.equal(app.storage[draftKey(spec)], undefined, 'unload must not resurrect the saved draft')
     await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-19' }))
+    await app.dispatch(home, 'openSelectedDay')
     await app.settle()
     const row = home.data.selectedDayDetail[spec.collection][0]
     await app.dispatch(home, 'onDayRecordTap', dataset({ kind: spec.kind, id: row.recordId }))

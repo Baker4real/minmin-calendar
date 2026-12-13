@@ -1,11 +1,9 @@
 @import '../shared/confirmation-sheet.wxss';
 @import '../shared/retry-row.wxss';
 @import '../shared/empty-state.wxss';
+@import './monthlyVinyl.wxss';
 
-/* ===== Aurora Bloom: Index ===== */
-.page {
-  overflow: hidden;
-}
+/* 整页使用原生滚动，横向溢出只在日历内部裁切，避免截断状态行的吸顶范围。 */
 /* 导航标题使用共享顶栏的中性白；月份标题 .month-title 保持玫瑰，因为它打开选月。 */
 .content {
   padding: 0 var(--space-page-gutter) 30rpx;
@@ -22,6 +20,232 @@
   opacity: 0.94;
 }
 /* 同步胶囊样式与共享顶栏同源；首页只保留自己的页面状态。 */
+
+.review-track {
+  position: relative;
+}
+.review-entry {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-title);
+  white-space: nowrap;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+.review-entry::after {
+  border: 0;
+}
+.review-previous {
+  left: 0;
+}
+.review-next {
+  right: 0;
+}
+.review-entry:active,
+.review-entry.review-entry-hover {
+  transform: scale(0.96);
+  transition: transform var(--duration-press-in) var(--ease-out);
+}
+.review-date {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-control);
+  color: var(--text-primary);
+}
+.review-period {
+  color: var(--aurora-pink);
+}
+.review-memory {
+  color: var(--color-memory);
+}
+.review-weave {
+  width: 92%;
+  height: 44rpx;
+  margin: 6rpx 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  pointer-events: none;
+}
+.review-thread {
+  position: relative;
+  height: 1px;
+  opacity: 0.78;
+}
+.review-thread::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -3px;
+  width: 100%;
+  height: 7px;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 7' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5C40 -4 60 11 100 3.5' stroke='black' fill='none'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 7' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5C40 -4 60 11 100 3.5' stroke='black' fill='none'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+.review-next .review-weave {
+  transform: scaleX(-1);
+}
+.review-gap {
+  display: flex;
+  align-items: center;
+}
+.dial-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.skeleton-dial {
+  margin: 0 auto;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-circle);
+  box-sizing: border-box;
+}
+.date-dial {
+  position: relative;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: var(--radius-circle);
+  transition: transform var(--duration-press) var(--ease-out);
+}
+.date-dial::after {
+  border: 0;
+}
+.date-dial:active,
+.date-dial.date-dial-hover {
+  transform: scale(0.97);
+  transition: transform var(--duration-press-in) var(--ease-out);
+}
+.date-dial::before {
+  content: '';
+  position: absolute;
+  inset: 8%;
+  border-radius: var(--radius-circle);
+  border: 1px solid rgba(255,255,255,0.2);
+}
+.dial-tick,
+.dial-light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dial-tick::before,
+.dial-light::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 4.5%;
+  transform: translateX(-50%);
+  height: 2.5%;
+  width: 1px;
+  background: var(--text-secondary);
+  opacity: 0.65;
+  border-radius: var(--radius-full);
+}
+.dial-tick.lit::before {
+  width: 4rpx;
+  top: 2%;
+  height: 5%;
+  background: var(--text-primary);
+  opacity: 1;
+}
+.dial-light {
+  inset: 5% auto auto 50%;
+  height: 45%;
+  width: 0;
+  transform-origin: center bottom;
+}
+.dial-light::before {
+  top: 0;
+  left: 0;
+  width: 14rpx;
+  height: 14rpx;
+  transform: translate(-50%, -50%);
+  background: var(--text-primary);
+  border: 4rpx solid rgba(255,255,255,0.2);
+  background-clip: padding-box;
+  opacity: 1;
+}
+.dial-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+}
+.dial-canvas.painted {
+  opacity: 1;
+}
+.dial-weekday,
+.date-dial .dial-number {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  top: 70%;
+  transform: translate(-50%, -50%);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-title);
+  white-space: nowrap;
+}
+.date-dial .dial-number {
+  top: 42%;
+  transform: translate(-50%, -50%) scale(2);
+  font-size: var(--font-size-month-title);
+}
+
+.day-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 88rpx;
+  color: var(--text-primary);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-assist);
+  transition: transform var(--duration-press) var(--ease-out);
+}
+.day-summary:active,
+.day-summary.day-summary-hover {
+  transform: scale(0.98);
+  transition: transform var(--duration-press-in) var(--ease-out);
+}
+.day-summary-copy {
+  flex: 1;
+  min-width: 0;
+}
+.day-summary-date {
+  display: block;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-control);
+  line-height: var(--line-height-snug);
+}
+.day-summary-count {
+  display: block;
+}
+.day-summary-link {
+  flex: none;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-control);
+}
 
 .partner-welcome,
 .partner-invite {
@@ -40,7 +264,41 @@
   line-height: var(--line-height-assist);
   color: rgba(255,255,255,0.85);
 }
+.welcome-slot {
+  position: relative;
+}
+.welcome-pair {
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  left: 16rpx;
+  transform: translateY(-50%);
+  width: 76rpx;
+  height: 56rpx;
+}
+.welcome-pair .brand-heart {
+  width: 54rpx;
+  height: 56rpx;
+  top: 0;
+}
+.welcome-heart-rose {
+  left: 0;
+  animation: welcomeRose var(--duration-emphasis) var(--ease-out) both;
+}
+.welcome-heart-mint {
+  right: 0;
+  animation: welcomeMint var(--duration-emphasis) var(--ease-out) both;
+}
+@keyframes welcomeRose {
+  from { transform: translateX(-12rpx); }
+  to { transform: translateX(0); }
+}
+@keyframes welcomeMint {
+  from { transform: translateX(12rpx); }
+  to { transform: translateX(0); }
+}
 .partner-welcome {
+  padding-left: 104rpx;
   color: rgba(255,255,255,0.85);
   transition: transform var(--duration-press) var(--ease-out);
 }
@@ -139,6 +397,8 @@ button.home-share-invite {
 }
 /* 最小宽度兜住最坏文案「2026年12月」：1 位数和 2 位数月份同宽，切月时胶囊不变宽、不挪位（issue #164） */
 .month-title-trigger {
+  /* 固定为导航账本的 88rpx，避免两条 1px 描边在窄屏撑高居中的文字行。 */
+  height: 88rpx;
   min-height: 88rpx;
   width: 300rpx;
   min-width: 300rpx;
@@ -223,7 +483,7 @@ button.home-share-invite {
 
 /* 顶栏图例入口的样式在 pages/shared/nav-bar.wxss。 */
 
-/* 月份导航和状态行固定在顶栏下。页面根有 overflow:hidden，sticky 不可靠。 */
+/* 月份固定在顶栏下，状态行跟随正文，滚到月份下沿后吸顶。 */
 .home-sticky {
   position: fixed;
   top: var(--nav-bar-height, calc(env(safe-area-inset-top, 44px) + 44px));
@@ -239,10 +499,19 @@ button.home-share-invite {
   -webkit-backdrop-filter: blur(6px);
   border-bottom: 1px solid rgba(255,255,255,0.08);
 }
-/* 占位恒为月份导航 130 + 状态行 88，加 R5 吸顶底边 1px；内嵌「今」不再改变文档流高度。 */
+/* 状态行在正文中自占 88rpx，月份只占 130rpx 和一条分隔线。 */
 .home-sticky-spacer {
-  height: calc(218rpx + 1px);
+  height: calc(130rpx + 1px);
   flex-shrink: 0;
+}
+.home-sticky.status-dock {
+  position: sticky;
+  top: calc(var(--nav-bar-height) + 130rpx + 1px);
+  left: auto;
+  right: auto;
+  z-index: 7;
+  margin: 0 calc(0px - var(--space-page-gutter));
+  border-bottom: 0;
 }
 .back-today-inline {
   position: absolute;
@@ -386,42 +655,23 @@ button.home-share-invite {
   box-shadow: none;
   transition: opacity var(--duration-state) ease;
 }
-/* 格子外的一层（issue #165）：翻月滑入只动这一层，卡片、周头和月份标题不动。这一层没有盒子
-   （无内外边距、无描边、不定宽高），日期格宽度仍按网格内容宽算，几何账本不变 */
+/* 翻月只移动标题文字和网格，跟手和入场分别作用在内外两层。 */
+.month-caption {
+  display: block;
+}
+/* 探针回传前保持静止，只在系统允许动画时提供入场位移和透明度。 */
+@media (prefers-reduced-motion: no-preference) {
+  .month-turn {
+    --turn-distance: 14rpx;
+  }
+  .calendar-turn {
+    --turn-distance: 28rpx;
+    --turn-alpha: 0.5;
+  }
+}
 .calendar-days {
   display: flex;
   flex-wrap: wrap;
-}
-/* 翻月滑入（issue #165、#272）：新月份的格子与月标题同一次更新换上，再从翻月方向滑入 28rpx、透明度 0.5 → 1。
-   WXS 跟手位移在翻月前清零；合并卡与网格裁住横向溢出。a、b 两份关键帧内容相同，记号交替才会从头重播；
-   接续、反向与取消的策略在 index.js（_calendarMarks）。减弱动效下即时替换 */
-.calendar-days.calendar-flip-next-a {
-  animation: calendarFlipNextA var(--duration-enter) var(--ease-out);
-}
-.calendar-days.calendar-flip-next-b {
-  animation: calendarFlipNextB var(--duration-enter) var(--ease-out);
-}
-.calendar-days.calendar-flip-prev-a {
-  animation: calendarFlipPrevA var(--duration-enter) var(--ease-out);
-}
-.calendar-days.calendar-flip-prev-b {
-  animation: calendarFlipPrevB var(--duration-enter) var(--ease-out);
-}
-@keyframes calendarFlipNextA {
-  from { opacity: 0.5; transform: translateX(28rpx); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes calendarFlipNextB {
-  from { opacity: 0.5; transform: translateX(28rpx); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes calendarFlipPrevA {
-  from { opacity: 0.5; transform: translateX(-28rpx); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes calendarFlipPrevB {
-  from { opacity: 0.5; transform: translateX(-28rpx); }
-  to { opacity: 1; transform: translateX(0); }
 }
 
 /* Day Cells */
@@ -442,6 +692,7 @@ button.home-share-invite {
 }
 .day-cell.empty {
   visibility: hidden;
+  pointer-events: none;
 }
 .calendar-density-compact .day-cell {
   height: var(--calendar-row-height, 148rpx);
@@ -515,12 +766,8 @@ button.home-share-invite {
   color: var(--aurora-pink);
   font-weight: var(--font-weight-title);
 }
-/* 今天（issue #162）：围住日期数字的紧凑胶囊——浅玫瑰底、薰衣草细描边，数字仍是玫瑰色。格子本身不上色，
-   整日点按范围仍是整格；农历、节日/调休与标记都在胶囊外。胶囊挂在日期身后（日期自成叠放层，见下方 z-index 1）。
-   完整密度：胶囊从格子顶画起（0–38rpx），与 40rpx 起的经期色带留 2rpx 暗缝。清爽与合并信息行：日期上方 5rpx 起。下沿都离下一槽
-   （农历字框、节日/调休或信息行）留 2rpx：rpx 按段取整成整数 px，贴着槽顶画会在部分屏宽上压到「班」1px。
-   经期中的今天同样显示这枚胶囊，下方色带独立表示经期。
-   今天的状态强调（issue #165）用同一个框：两档密度的几何只写在这里，胶囊和光晕各自只写颜色 */
+/* 日期的反光留在日期内；今天只描边，与珠母贝同时出现时以暗缝隔开。 */
+.day-cell.selected .day-num::before,
 .day-cell.today .day-num::before,
 .calendar-days.calendar-emphasis-today-a .day-cell.today .day-num::after,
 .calendar-days.calendar-emphasis-today-b .day-cell.today .day-num::after {
@@ -536,6 +783,7 @@ button.home-share-invite {
   border-radius: var(--radius-full);
   pointer-events: none;
 }
+.calendar-density-compact .day-cell.selected .day-num::before,
 .calendar-density-compact .day-cell.today .day-num::before,
 .legend-sample.day-cell.today.calendar-density-compact .day-num::before,
 .calendar-density-compact .calendar-days.calendar-emphasis-today-a .day-cell.today .day-num::after,
@@ -546,8 +794,21 @@ button.home-share-invite {
   margin-left: -32rpx;
 }
 .day-cell.today .day-num::before {
-  border: 2rpx solid rgba(196,160,210,0.55);
-  background: rgba(255,171,159,0.14);
+  border: 2rpx solid rgba(196,160,210,0.85);
+  background: rgba(255,171,159,0);
+}
+.day-cell.selected .day-num {
+  color: var(--text-on-accent);
+}
+.day-cell.selected .day-num::before {
+  background-color: var(--text-primary);
+  background-image: linear-gradient(155deg, rgba(255,255,255,0.48), transparent 43%, rgba(157,226,207,0.6));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.32), 0 2rpx 4rpx rgba(0,0,0,0.28);
+}
+.day-cell.today.selected .day-num::before {
+  padding: 1px;
+  border: 1px solid rgba(196,160,210,0.95);
+  background-clip: content-box;
 }
 /* 今天的状态强调（issue #165）：回到今天时，日期胶囊的位置亮起一圈更亮、更粗的薰衣草描边再落回 0，只动透明度、播一次。
    形状、位置和胶囊重合（框见上），经期中的今天也照常围住日期，播完不留痕。
@@ -626,6 +887,9 @@ button.home-share-invite {
 .holiday-tag {
   color: var(--aurora-gold);
 }
+.calendar-density-full .holiday-tag {
+  padding: 0 6rpx;
+}
 .workday-tag {
   color: rgba(255,255,255,0.72);
   background: rgba(255,255,255,0.12);
@@ -674,8 +938,18 @@ button.home-share-invite {
   pointer-events: none;
   background: rgba(255,171,159,0.22);
 }
+/* 平行纬线沿整周等高；淡纹只描述丝带，不反映经量。 */
+.period-slot .period-band::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: repeating-linear-gradient(0deg, transparent 0 2px, rgba(255,255,255,0.06) 2px 3px);
+  pointer-events: none;
+}
 .calendar-density-full .period-band {
   box-sizing: border-box;
+  background-clip: padding-box;
   border-top: 1px solid rgba(255,171,159,0.6);
   border-bottom: 1px solid rgba(255,171,159,0.6);
 }
@@ -692,16 +966,6 @@ button.home-share-invite {
   background-color: rgba(255,255,255,0.06);
   transition: transform var(--duration-press-in) var(--ease-out), background-color var(--duration-press-in) ease;
 }
-/* 只有向右延续的格子放出 1rpx 色带；长标签仍裁在本格的信息行内。 */
-.day-cell.period-start,
-.day-cell.period-middle {
-  overflow: visible;
-  z-index: 1;
-}
-.day-cell.period-start .day-tag-line,
-.day-cell.period-middle .day-tag-line {
-  overflow: hidden;
-}
 .day-num,
 .day-lunar,
 .day-tag-line,
@@ -710,14 +974,12 @@ button.home-share-invite {
   z-index: 1;
 }
 .day-cell.period-start .period-band {
-  right: -1rpx;
   border-top-left-radius: var(--radius-full);
   border-bottom-left-radius: var(--radius-full);
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
 .day-cell.period-middle .period-band {
-  right: -1rpx;
   border-radius: 0;
 }
 .day-cell.period-end .period-band {
@@ -729,26 +991,37 @@ button.home-share-invite {
 .day-cell.period-single .period-band {
   border-radius: var(--radius-full);
 }
-.day-cell.period-open.period-end .period-band {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+.day-cell.period-single .period-slot .period-band {
+  left: 18rpx;
+  right: 18rpx;
 }
-.day-cell.period-open.period-single .period-band {
+.day-cell.period-wrap-in .period-slot .period-band {
+  left: 0;
+  border-top-left-radius: var(--radius-ribbon-fold);
+  border-bottom-left-radius: var(--radius-ribbon-fold);
+}
+.day-cell.period-wrap-out .period-slot .period-band {
+  right: 0;
+  border-top-right-radius: var(--radius-ribbon-fold);
+  border-bottom-right-radius: var(--radius-ribbon-fold);
+}
+.day-cell.period-open .period-slot .period-band {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
 
 /* Memory Mark */
 .memory-mark {
-  font-weight: var(--font-weight-title);
   font-size: var(--font-size-calendar-micro);
   line-height: 1;
-  width: auto;
-  height: auto;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
   border-radius: 0;
-  overflow: visible;
-  color: var(--color-memory);
   transform: translateY(6rpx);
+}
+.memory-facet {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%239DE2CF' d='M12 22 1 11 0 7 4 2H9L12 5 15 2H20L24 7 23 11Z'/%3E%3Cpath fill='%23E3F3EB' d='M0 7 4 2H9L12 5 7 10ZM12 5 20 2 17 10Z'/%3E%3Cpath fill='%23143A32' opacity='.26' d='M12 22 17 10 24 7 23 11ZM0 7 7 10 12 22 1 11Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .calendar-info-merged .memory-mark {
   transform: translateY(0);
@@ -1385,11 +1658,7 @@ button.home-share-invite {
   color: rgba(255,255,255,0.72);
   overflow-wrap: normal;
 }
-.detail-note {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.detail-note,
 .memory-detail .detail-main,
 .recap-highlight-memory .recap-highlight {
   overflow-wrap: anywhere;
@@ -1429,23 +1698,19 @@ button.home-share-invite {
 .legend-row:last-child {
   border-bottom: none;
 }
-/* 图例样本就是一枚日历格（issue #162）：铺日历网格同款玻璃底、同款圆角，今天胶囊和各个标记落在和网格相同的合成面上。
-   要写在 .day-cell.period 后面：同特异度，经期样本才不会被改成直角。经期色带在样本格里竖向居中 */
+/* 取一列宽，纵向槽位随所在行的密度切换，图例不接收日期按压。 */
 .legend-sample.day-cell {
-  width: 72rpx;
-  height: 72rpx;
+  width: 96rpx;
   flex: none;
-  padding: 0;
-  justify-content: center;
+  pointer-events: none;
   border-radius: var(--radius-md);
   background: linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback);
 }
-.legend-sample .period-band {
-  top: 21rpx;
-  height: 30rpx;
-}
-.legend-sample .predict-mark {
-  align-self: center;
+.legend-sample.workday::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(255,255,255,0.035);
 }
 /* 经期记录动作的图标（issue #159）：就是图例那段单日色带，同一组 .day-cell.period.period-single 与 .period-band。
    这里只把它缩进圆盘、让色带铺满样本；颜色和胶囊形仍由色带自己的规则给。样本不接收点按，按压归外层按钮。
@@ -1633,6 +1898,13 @@ button.home-share-invite {
 .skeleton-status-bar {
   height: 88rpx;
 }
+.skeleton-day-summary {
+  height: 88rpx;
+  padding: var(--space-sm) 0;
+  box-sizing: border-box;
+  background-color: var(--glass-bg);
+  background-clip: content-box;
+}
 .skeleton-week-cell {
   height: 34rpx;
   margin: 0 10rpx;
@@ -1688,6 +1960,12 @@ button.home-share-invite {
   border-radius: var(--radius-md);
 }
 @media (prefers-reduced-motion: reduce) {
+  .month-turn,
+  .calendar-turn,
+  .month-caption,
+  .calendar-days {
+    transition: none !important;
+  }
   .content.home-content-reveal,
   .month-title-trigger,
   .nav-btn,
@@ -1700,13 +1978,14 @@ button.home-share-invite {
   .day-detail-row,
   .day-detail-fade,
   .day-cell,
-  .calendar-days.calendar-flip-next-a,
-  .calendar-days.calendar-flip-next-b,
-  .calendar-days.calendar-flip-prev-a,
-  .calendar-days.calendar-flip-prev-b,
+  .welcome-heart-rose,
+  .welcome-heart-mint,
   .partner-welcome,
   .home-share-invite,
   .back-today-inline-surface,
+  .review-entry,
+  .date-dial,
+  .day-summary,
   .home-status,
   .month-summary,
   .calendar-grid,
@@ -1735,6 +2014,12 @@ button.home-share-invite {
   .nav-btn.nav-btn-hover.disabled::before,
   .back-today-inline:active .back-today-inline-surface,
   .back-today-inline.back-today-inline-hover .back-today-inline-surface,
+  .review-entry:active,
+  .review-entry.review-entry-hover,
+  .date-dial:active,
+  .date-dial.date-dial-hover,
+  .day-summary:active,
+  .day-summary.day-summary-hover,
   .home-status:active,
   .home-status.home-status-hover,
   .day-cell:active,

@@ -12,7 +12,7 @@ function monthKey(date) {
 // 卡头摘要：该月按从新到旧排列后的第一条写下的备注，折成单行。空白备注跳过
 function firstNoteExcerpt(records) {
   for (const record of records) {
-    const excerpt = String(record.note || '').replace(/\s+/g, ' ').trim()
+    const excerpt = cycle.recordNoteSummary(record.note)
     if (excerpt) return excerpt
   }
   return ''
@@ -55,22 +55,15 @@ function buildMemoryMonthGroups(memories, options = {}) {
       groupsByKey.set(key, group)
     }
     group.count += 1
-    const row = {
-      _id: memory._id,
-      date,
-      note: memory.note || '',
-      dayLabel: util.formatDisplayDate(date, { today })
-    }
-    if (memory.authorLabel) row.authorLabel = memory.authorLabel
-    row.ariaLabel = cycle.memoryEditAriaLabel({ dateText: row.dayLabel, note: row.note, authorLabel: row.authorLabel })
-    group.records.push(row)
+    group.records.push(memory)
   }
 
   // 月份从新到旧；组内从新到旧（同一天多条保持原有相对顺序）
   return [...groupsByKey.values()]
     .sort((a, b) => b.key.localeCompare(a.key))
     .map(group => {
-      const records = [...group.records].sort((a, b) => b.date.localeCompare(a.date))
+      const records = group.records.sort((a, b) => b.date.localeCompare(a.date))
+        .map(memory => memoryRow(memory, today))
       return {
         ...group,
         records,
@@ -78,6 +71,18 @@ function buildMemoryMonthGroups(memories, options = {}) {
         title: `${group.year}年${group.month}月 · ${util.formatQuantity(group.count, '条')}`
       }
     })
+}
+
+// 原始日期只用于排序，编辑按 id 回读共享记录。日期和星期共用一次格式化。
+function memoryRow(memory, today) {
+  const [dayLabel, weekday] = util.formatDisplayDate(memory.date, { today, withWeekday: true }).split(' ')
+  const { _id, authorLabel } = memory
+  const note = memory.note && memory.note.trim() ? memory.note : ''
+  return {
+    _id, dayLabel, weekday, note,
+    ...(authorLabel ? { authorLabel } : {}),
+    ariaLabel: cycle.memoryEditAriaLabel({ dateText: dayLabel, note, authorLabel })
+  }
 }
 
 /**

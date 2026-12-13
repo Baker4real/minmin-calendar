@@ -10,7 +10,9 @@ const MIN_FALLBACK_ALPHA = 0.85
 const NAVY_FILLS = [
   [21, 20, 26],
   [35, 25, 31],
-  [33, 30, 40]
+  [33, 30, 40],
+  [20, 58, 50],
+  [10, 27, 27]
 ]
 const ROSE_FILL = [255, 171, 159]
 
@@ -285,19 +287,36 @@ test('home sticky keeps high-alpha navy at both gradient stops when blur is igno
   assert.equal(ruleHasSolidFallback(rule.decls, appTokens()), true)
 })
 
-test('shared fixed navbar pairs 14px backdrop blur with high-alpha navy stops and a soft hairline', () => {
-  const rule = parseRules(readSource(path.join(repoRoot, 'pages/shared/nav-bar.wxss'), 'utf8'))
-    .find(candidate => candidate.selector === '.header-gradient')
+test('shared fixed navbar has an opaque jade fallback and high-alpha jade stops with blur', () => {
+  const rules = parseRules(readSource(path.join(repoRoot, 'pages/shared/nav-bar.wxss'), 'utf8'))
+  const fallback = rules.find(candidate => candidate.selector === '.header-gradient')
+  assert.equal(resolveVars(fallback.decls.background, appTokens()), '#0A1B1B')
+  assert.equal(fallback.decls['border-bottom'], '1px solid rgba(255,255,255,0.06)')
+  const rule = rules.find(candidate => candidate.selector.startsWith('@supports') && candidate.selector.endsWith(' .header-gradient'))
+  assert.ok(rules.indexOf(rule) > rules.indexOf(fallback))
   assert.ok(rule, 'expected the shared fixed navbar surface')
   assert.equal(rule.decls['backdrop-filter'], 'blur(14px)')
   assert.equal(rule.decls['-webkit-backdrop-filter'], 'blur(14px)')
   const stops = extractColors(rule.decls.background)
   assert.equal(stops.length, 2)
   assert.deepEqual(stops.map(stop => stop.a), [0.92, 0.88])
-  assert.ok(channelsMatch(stops[0], NAVY_FILLS[0]) && isSolidFallbackColor(stops[0]))
-  assert.ok(channelsMatch(stops[1], NAVY_FILLS[2]) && isSolidFallbackColor(stops[1]))
+  assert.ok(channelsMatch(stops[0], [20, 58, 50]) && isSolidFallbackColor(stops[0]))
+  assert.ok(channelsMatch(stops[1], [10, 27, 27]) && isSolidFallbackColor(stops[1]))
   assert.equal(ruleHasSolidFallback(rule.decls, appTokens()), true)
-  assert.equal(rule.decls['border-bottom'], '1px solid rgba(255,255,255,0.06)')
+  assert.equal(rule.decls['border-bottom'], undefined)
+})
+
+test('expanded bottom sheets use an opaque jade mask unless backdrop blur is supported', () => {
+  for (const page of ['index/index', 'settings/settings', 'bind/bind', 'memory/edit/edit', 'period/edit/edit']) {
+    const rules = parseRules(readSource(path.join(repoRoot, 'pages', page + '.wxss'), 'utf8'))
+    const fallback = rules.find(rule => rule.selector === '.day-sheet-mask')
+    assert.equal(resolveVars(fallback.decls.background, appTokens()), '#0A1B1B', page)
+    const blur = rules.find(rule => rule.selector.startsWith('@supports') && rule.selector.endsWith(' .day-sheet-mask'))
+    assert.ok(rules.indexOf(blur) > rules.indexOf(fallback), page)
+    assert.equal(blur.decls['backdrop-filter'], 'blur(8px)')
+    assert.equal(blur.decls['-webkit-backdrop-filter'], 'blur(8px)')
+    assert.equal(blur.decls.background, 'rgba(10,27,27,0.88)')
+  }
 })
 
 test('disabled backdrop filtering does not require a solid fallback', () => {

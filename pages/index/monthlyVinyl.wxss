@@ -1,0 +1,151 @@
+.vinyl-frame {
+  position: relative;
+  width: 510rpx;
+  height: 510rpx;
+  margin: 0 auto;
+  opacity: 0;
+  pointer-events: none;
+}
+.vinyl-frame.vinyl-ready {
+  opacity: 1;
+  pointer-events: auto;
+  touch-action: none;
+  border-radius: var(--radius-circle);
+}
+.vinyl-canvas,
+.vinyl-pointer,
+.vinyl-arm,
+.vinyl-scale,
+.vinyl-tick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.vinyl-pointer {
+  z-index: 1;
+  left: 46%;
+  width: 8%;
+}
+.vinyl-shaft,
+.vinyl-tip {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  transform: translateX(-50%);
+  background-color: var(--text-primary);
+  border-radius: var(--radius-full);
+}
+/* 微信截图会把不透明的画布压在指针上。针尖留在半径 37.8% 的盘面外，沿日格刻度转动。 */
+.vinyl-shaft {
+  top: 8.8%;
+  width: 4rpx;
+  height: 2.2%;
+}
+.vinyl-tip {
+  top: 10%;
+  width: 12rpx;
+  height: 12rpx;
+}
+.vinyl-scale {
+  transform: scale(1.05);
+}
+.vinyl-tick {
+  left: 45%;
+  width: 10%;
+}
+.vinyl-ready .vinyl-scale {
+  transform: scale(1);
+  transition: transform var(--duration-sheet) var(--ease-out);
+}
+.vinyl-tick::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  width: 3rpx;
+  height: 12rpx;
+  transform: translateX(-50%);
+  background: var(--text-secondary);
+  border-radius: var(--radius-full);
+}
+.vinyl-number {
+  position: absolute;
+  top: 2%;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.vinyl-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.vinyl-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 154rpx;
+  box-sizing: border-box;
+  margin: 0;
+  min-height: 104rpx;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: rgba(255,255,255,0.08);
+  color: var(--text-primary);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-control);
+  line-height: var(--line-height-assist);
+  transition: transform var(--duration-press) var(--ease-out);
+}
+.vinyl-step::after {
+  border: 0;
+}
+.vinyl-step.disabled {
+  opacity: 0.55;
+  color: var(--text-secondary);
+  background: transparent;
+}
+.vinyl-step:not(.disabled):active,
+.vinyl-step:not(.disabled).vinyl-step-hover {
+  transform: scale(0.96);
+  transition: transform var(--duration-press-in) var(--ease-out);
+}
+.vinyl-status {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
+  color: var(--text-primary);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.vinyl-details {
+  flex: 0 0 auto;
+  max-height: 24vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.vinyl-details .recap-highlight-row {
+  padding-left: 14rpx;
+  border-left: 4rpx solid transparent;
+}
+.vinyl-details .vinyl-current {
+  border-left-color: var(--text-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .vinyl-step,
+  .vinyl-step:not(.disabled):active,
+  .vinyl-step:not(.disabled).vinyl-step-hover,
+  .vinyl-ready .vinyl-scale {
+    transition: none;
+  }
+}

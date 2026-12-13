@@ -301,6 +301,18 @@ test('calendar day cells keep the 44px touch height at 320px in both densities',
   assert.equal(cell['margin-right'], undefined)
 })
 
+test('Jade shrinks the date dial before merging rows and scrolls below its 128px floor', () => {
+  const { computeCalendarRowHeight } = require('../utils/calendarRowHeight')
+  for (const [height, diameter, merged, fit] of [
+    [932, 179.4, false, true], [890, 155.36, false, true], [865, 130.36, false, true],
+    [850, 128, true, true], [750, 128, true, false]
+  ]) {
+    const row = computeCalendarRowHeight({ viewportWidth: 390, viewportHeight: height, navBarHeightPx: 91, days: monthDays(5) })
+    assert.deepEqual([row.dialSizePx, row.infoMerged, row.actionsFit], [diameter, merged, fit], 'height ' + height)
+    assert.equal(91 + 258.84 + row.dialSizePx + 5 * row.heightPx <= height + 0.05, fit)
+  }
+})
+
 test('joint ledger: 320/375/390 × both densities × 5/6 rows never squeeze a cell', () => {
   const { computeCalendarRowHeight, calendarCellContentMinRpx } = require('../utils/calendarRowHeight')
   // 页高 = 手机高度 − 底栏，顶栏含状态栏。月份按「每一天都并得进一行」算；放不下的月份见上面的合并测试。
@@ -310,20 +322,19 @@ test('joint ledger: 320/375/390 × both densities × 5/6 rows never squeeze a ce
     { width: 390, screen: 844, tabBar: 83, nav: 91 }
   ]
   // [行高 px, 清爽密度是否合并信息行, 记录入口是否在首屏]。
-  // 完整密度要 159rpx 一行：320、375 上 5 行也放不下；390 上 5 行刚好放下，6 行靠滚动。
-  // 清爽色带加厚后，375 与 320 上 6 行的最矮情形靠滚动；其他组合按可用高度合并。
+  // 加上 128px 圆盘和 88rpx 选日摘要，完整密度按 159rpx 内容下限滚动；清爽仅能放下时合并。
   const expected = {
-    '320:compact:5': [56.12, true, true],
-    '320:compact:6': [46.77, true, true],
+    '320:compact:5': [46.08, true, false],
+    '320:compact:6': [46.08, true, false],
     '320:full:5': [67.84, false, false],
     '320:full:6': [67.84, false, false],
-    '375:compact:5': [70, true, true],
-    '375:compact:6': [58.33, true, true],
+    '375:compact:5': [54, true, false],
+    '375:compact:6': [54, true, false],
     '375:full:5': [79.5, false, false],
     '375:full:6': [79.5, false, false],
-    '390:compact:5': [76.96, false, true],
-    '390:compact:6': [76.15, false, true],
-    '390:full:5': [83.2, false, true],
+    '390:compact:5': [56.63, true, true],
+    '390:compact:6': [56.16, true, false],
+    '390:full:5': [82.68, false, false],
     '390:full:6': [82.68, false, false]
   }
 
@@ -379,10 +390,10 @@ test('a calendar row never drops below the cell content minimum; full density sc
   assert.equal(sixRows.infoMerged, false, 'full density never merges its rows')
   assert.equal(sixRows.actionsFit, false, 'the record actions move below the first screen and the page scrolls to them')
 
-  // 同一屏的 5 行月份放得下：行高停在原上限 160rpx = 83.2px，记录入口仍在首屏
+  // 额外留出最小盘径后，5 行月份放得下，记录入口仍在首屏。
   const fiveRows = computeCalendarRowHeight({
     viewportWidth: 390,
-    viewportHeight: 761,
+    viewportHeight: 935,
     navBarHeightPx: 91,
     density: 'full',
     days: monthDays(5)
@@ -393,8 +404,8 @@ test('a calendar row never drops below the cell content minimum; full density sc
 
 test('compact density merges the holiday row into the mark row only when the standard stack does not fit', () => {
   const { computeCalendarRowHeight } = require('../utils/calendarRowHeight')
-  // 375×667：页高 619、顶栏 64、6 行。首屏 = 吸顶占位 306 + 周头 50 + 网格内边距 12 + 记录入口 114
-  // = 482rpx = 241px，移除周头底边后另有 6px 描边：每行可用 (619 − 64 − 247) / 6 = 51.33px，低于合并最小高度。
+  // 首屏 = 吸顶 218 + 摘要 88 + 周头 50 + 网格内边距 12 + 记录入口 124，另有 3px 描边。
+  // 375px 宽时每行可用 (619 - 64 - 249 - 128) / 6，低于合并最小高度。
   // 常规清爽格加上2+12rpx经期槽后需要146rpx = 73px，放不下；
   // 合并后8 + 日期38 + 色带2+12 + 信息2+42 + 底4 = 108rpx = 54px，仍需自然滚动。
   const short = computeCalendarRowHeight({
@@ -406,26 +417,26 @@ test('compact density merges the holiday row into the mark row only when the sta
   })
   assert.equal(short.infoMerged, true)
   assert.equal(short.contentMinPx, 54)
-  assert.equal(short.heightPx, 58.33)
-  assert.equal(short.actionsFit, true)
+  assert.equal(short.heightPx, 54)
+  assert.equal(short.actionsFit, false)
 
-  // 390×844 当月：首屏描边为 3px，每行可用 (761 − 91 − 213.08) / 6 = 76.15px，常规清爽格放得下，不合并，行高低于148rpx上限
+  // 每行可用 (935 - 91 - 258.84 - 128) / 6 = 76.19px，常规清爽格放得下，不合并。
   const roomy = computeCalendarRowHeight({
     viewportWidth: 390,
-    viewportHeight: 761,
+    viewportHeight: 935,
     navBarHeightPx: 91,
     density: 'compact',
     days: monthDays(6)
   })
   assert.equal(roomy.infoMerged, false)
   assert.equal(roomy.contentMinPx, 75.92)
-  assert.equal(roomy.heightPx, 76.15)
+  assert.equal(roomy.heightPx, 76.19)
   assert.equal(roomy.actionsFit, true)
 })
 
 test('a month merges only when every day fits its holiday tag and marks on one line, otherwise it scrolls', () => {
   const { computeCalendarRowHeight } = require('../utils/calendarRowHeight')
-  // 同上 375×667、6 行。一列宽 = (375 − 2×(24 + 10)×0.5 − 2px 网格描边) × 14.28% = 48.41px。
+  // 375px 宽、6 行。一列宽 = (375 - 2×(24 + 10)×0.5 - 2px 网格描边) × 14.28% = 48.41px。
   // 合并行 = 节日/调休胶囊 + 4rpx + 标记，按字宽 1em 上限算：
   //   「中秋」+ ♥ = (2×24 + 2×8)×0.5 + 2 + 24×0.5 = 46px        → 放得下
   //   「班」+ ♥   = (24 + 2×8)×0.5 + 2px 描边 + 2 + 12 = 36px    → 放得下
@@ -433,7 +444,7 @@ test('a month merges only when every day fits its holiday tag and marks on one l
   //   「班」+「预」  = 22 + 2 + 25 = 49px                         → 放不下
   //   「劳动节」+ ♥ = (3×24 + 16)×0.5 + 2 + 12 = 58px             → 放不下
   // 放不下的日子在合并行里只能被裁掉，所以整月保持常规清爽格：行高停在146rpx = 73px，记录入口改由滚动触达。
-  const base = { viewportWidth: 375, viewportHeight: 619, navBarHeightPx: 64, density: 'compact' }
+  const base = { viewportWidth: 375, viewportHeight: 791, navBarHeightPx: 64, density: 'compact' }
   const geometryWith = cell => computeCalendarRowHeight({ ...base, days: monthDays(6, { 10: cell }) })
 
   for (const cell of [
@@ -533,13 +544,22 @@ test('the first-screen ledger is the CSS flow above the record actions', async (
   // 吸顶区恒为月份导航（外边距 + 内边距 + 88rpx 控件）+ 状态行；内嵌「今」不占独立槽。
   const monthNavBox = verticalMarginRpx(monthNav) + verticalPaddingRpx(monthNav) + rpxNumber(findDecls(rules, '.nav-btn'), 'height')
   assert.equal(ledger.stickySpacer, monthNavBox + rpxNumber(findDecls(rules, '.home-status'), 'height'))
+  assert.equal(ledger.daySummary, rpxNumber(findDecls(rules, '.day-summary'), 'min-height'))
+  assert.equal(ledger.daySummary, rpxNumber(findDecls(rules, '.skeleton-day-summary'), 'height'))
+  assert.ok(ledger.daySummary >= 88)
   assert.equal(ledger.backToToday, undefined)
   assert.equal(rpxNumber(findDecls(rules, '.back-today-inline'), 'width'), 88)
   assert.equal(rpxNumber(findDecls(rules, '.back-today-inline'), 'height'), 88)
   assert.equal(rpxNumber(findDecls(rules, '.back-today-inline-surface'), 'height'), 56)
   assert.equal(monthNav.border, '0')
   const stickyBorder = borderPx(sticky, 'border-bottom')
-  assert.equal(findDecls(rules, '.home-sticky-spacer').height, `calc(${ledger.stickySpacer}rpx + ${stickyBorder}px)`)
+  // 月份固定占位，状态行在摘要之后自占 88rpx，滚动到月份下沿才吸顶。
+  const spacer = `calc(${monthNavBox}rpx + ${stickyBorder}px)`
+  assert.equal(findDecls(rules, '.home-sticky-spacer').height, spacer)
+  const dock = findDecls(rules, '.home-sticky.status-dock')
+  assert.equal(dock.position, 'sticky')
+  assert.equal(dock.top, `calc(var(--nav-bar-height) + ${monthNavBox}rpx + ${stickyBorder}px)`)
+  assert.equal(dock['border-bottom'], '0')
   assert.equal(rules.some(rule => rule.selectors.includes('.home-sticky-spacer.with-back-today')), false)
 
   // 行内重试行：border-box 的最小高 + 下外边距；最长的失败文案在 320px 下也只占一行
@@ -756,10 +776,10 @@ test('the prediction summary starts the window clause on its own line and each c
 // issue #151 的行内重试行（首次加载只有一个集合失败时也会出现）同样在吸顶占位之后的文档流里，占首屏高度
 test('the inline sync-retry row is an explicit input of the first-screen ledger', () => {
   const { computeCalendarRowHeight } = require('../utils/calendarRowHeight')
-  // 375×667 当月 6 行：首屏 404rpx + 3px 描边 = 205px，每行 (619 − 64 − 205) / 6 = 58.33px（合并信息行）。
-  // 重试行 = 最小高 88 + 下外边距 8 = 96rpx = 48px：每行 (619 − 64 − 251) / 6 = 50.66px，低于加厚色带后的合并最小54px。
+  // 375px 宽 6 行：每行 (791 - 64 - 249 - 128) / 6 = 58.33px（合并信息行）。
+  // 重试行占 48px，每行可用高度减少 8px，低于合并最小 54px。
   // 行高因此停在 54px 的内容最小值，记录入口移出首屏；内嵌「今」胶囊不再占额外高度。
-  const base = { viewportWidth: 375, viewportHeight: 619, navBarHeightPx: 64, density: 'compact', days: monthDays(6) }
+  const base = { viewportWidth: 375, viewportHeight: 791, navBarHeightPx: 64, density: 'compact', days: monthDays(6) }
   const plain = computeCalendarRowHeight(base)
   const retry = computeCalendarRowHeight({ ...base, showRefreshRetry: true })
   const retryAway = computeCalendarRowHeight({ ...base, showRefreshRetry: true })
@@ -776,11 +796,14 @@ test('the one-time partner welcome bar is an explicit input of the calendar row-
   // 页高 = 手机高度 − 底栏；without / with 是不显示 / 显示欢迎条时的行高，fits 是显示时记录入口是否仍在首屏。
   // 放不下时行高停在内容最小高度（清爽合并108rpx与44px取大、完整 159rpx），记录入口靠滚动触达（issue #153）。
   const samples = [
-    { width: 390, height: 761, nav: 91, density: 'compact', rows: 6, without: 76.15, with: 65.82, fits: true },
-    { width: 390, height: 761, nav: 91, density: 'full', rows: 5, without: 83.2, with: 82.68, fits: false },
-    { width: 375, height: 619, nav: 64, density: 'compact', rows: 6, without: 58.33, with: 54, fits: false },
-    { width: 320, height: 520, nav: 64, density: 'compact', rows: 5, without: 56.12, with: 46.08, fits: false },
-    { width: 320, height: 520, nav: 64, density: 'compact', rows: 6, without: 46.77, with: 46.08, fits: false }
+    { width: 390, height: 761, nav: 91, density: 'compact', rows: 6, without: 56.16, with: 56.16, plainFits: false, fits: false },
+    { width: 390, height: 889, nav: 91, density: 'compact', rows: 6, without: 68.52, with: 58.19, fits: true },
+    { width: 390, height: 761, nav: 91, density: 'full', rows: 5, without: 82.68, with: 82.68, plainFits: false, fits: false },
+    { width: 390, height: 935, nav: 91, density: 'full', rows: 5, without: 83.2, with: 82.68, fits: false },
+    { width: 375, height: 619, nav: 64, density: 'compact', rows: 6, without: 54, with: 54, plainFits: false, fits: false },
+    { width: 320, height: 520, nav: 64, density: 'compact', rows: 5, without: 46.08, with: 46.08, plainFits: false, fits: false },
+    { width: 320, height: 648, nav: 64, density: 'compact', rows: 5, without: 48.61, with: 46.08, fits: false },
+    { width: 320, height: 520, nav: 64, density: 'compact', rows: 6, without: 46.08, with: 46.08, plainFits: false, fits: false }
   ]
 
   for (const sample of samples) {

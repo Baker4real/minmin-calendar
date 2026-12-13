@@ -227,11 +227,13 @@ test('settings help adopts home sheet geometry while month and day keep their vi
   const month = declarations('pages/index/index.wxss', '.calendar-jump-sheet')
   const info = declarations('pages/index/index.wxss', '.calendar-info-panel')
   assert.equal(month['max-height'], '86vh')
-  assert.match(month.background, /rgba\(255,171,159,0\.14\)/)
-  assert.match(month.background, /rgba\(33,30,40,0\.96\)/)
   assert.equal(info['max-height'], '84vh')
-  assert.match(shared.background, /rgba\(255,171,159,0\.12\)/)
-  assert.match(shared.background, /rgba\(33,30,40,0\.94\)/)
+  for (const panel of [shared, month, info]) {
+    const fill = panel.background || shared.background
+    assert.match(fill, /linear-gradient\([^,]+, var\(--aurora-mid\), var\(--aurora-bg\)/)
+    assert.ok(fill.endsWith('var(--aurora-bg2)), var(--glass-fallback)'), fill)
+    assert.doesNotMatch(fill, /rgba\(/, 'the reading surface stays opaque over any mask')
+  }
 })
 
 test('date picker disables native masks, aligns pixel geometry and keeps the disabled confirm contract', () => {

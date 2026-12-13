@@ -9,9 +9,9 @@
     "pages/settings/settings"
   ],
   "tabBar": {
-    "color": "#A8A3AE",
+    "color": "#B1C9C1",
     "selectedColor": "#FFAB9F",
-    "backgroundColor": "#15141A",
+    "backgroundColor": "#0A1B1B",
     "borderStyle": "white",
     "list": [
       {
@@ -36,9 +36,9 @@
   },
   "window": {
     "navigationStyle": "custom",
-    "navigationBarBackgroundColor": "#15141A",
+    "navigationBarBackgroundColor": "#0A1B1B",
     "navigationBarTextStyle": "white",
-    "backgroundColor": "#15141A",
+    "backgroundColor": "#0A1B1B",
     "backgroundTextStyle": "light"
   },
   "sitemapLocation": "sitemap.json",

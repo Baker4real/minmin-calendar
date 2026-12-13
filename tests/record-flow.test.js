@@ -616,14 +616,14 @@ test('edit templates keep save and delete disabled after submission until return
   }
 })
 
-test('record lists clamp period notes to one line and give memory notes two warm-white body lines above single-line metadata', () => {
+test('record lists keep compact period previews and wrap full memory notes beside a stable date and weekday', () => {
   const periodWxml = readPageFile('pages/period/period.wxml')
   const memoryWxml = readPageFile('pages/memory/memory.wxml')
   const periodWxss = readPageFile('pages/period/period.wxss')
 
   assert.match(periodWxml, /wx:if="\{\{item\.note\}\}" class="item-note">\{\{item\.note\}\}/)
   assert.match(periodWxml, /wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
-  assert.match(periodWxml, /class="memory-author"> · \{\{item\.authorLabel\}\}<\/text>/)
+  assert.match(periodWxml, /wx:if="\{\{item\.authorLabel\}\}" class="memory-author">\{\{item\.authorLabel\}\}<\/text>/)
   assert.doesNotMatch(memoryWxml, /wx:for/)
 
   const periodNote = /\.item-note\s*\{[^}]*\}/.exec(periodWxss)
@@ -636,22 +636,24 @@ test('record lists clamp period notes to one line and give memory notes two warm
   assert.ok(memoryNote, 'the memory note is the primary journal text')
   assert.match(memoryNote[0], /font-size:\s*var\(--font-size-body\)/)
   assert.match(memoryNote[0], /color:\s*rgba\(255,255,255,0\.92\)/)
-  assert.match(memoryNote[0], /display:\s*-webkit-box/)
-  assert.match(memoryNote[0], /-webkit-line-clamp:\s*2/)
-  assert.match(memoryNote[0], /-webkit-box-orient:\s*vertical/)
-  assert.match(memoryNote[0], /white-space:\s*normal/)
-  assert.match(memoryNote[0], /overflow:\s*hidden/)
-  assert.match(memoryNote[0], /text-overflow:\s*ellipsis/)
+  assert.match(memoryNote[0], /white-space:\s*pre-wrap/)
+  assert.match(memoryNote[0], /overflow-wrap:\s*anywhere/)
+  assert.doesNotMatch(memoryNote[0], /line-clamp|overflow:\s*hidden|text-overflow:\s*ellipsis|(?:^|\s)(?:max-)?height:/)
 
   const memoryDate = /\.memory-date\s*\{[^}]*\}/.exec(periodWxss)
-  assert.ok(memoryDate, 'date and author share secondary metadata')
+  assert.ok(memoryDate, 'the date column cannot shrink when the journal wraps')
+  assert.match(memoryDate[0], /flex-shrink:\s*0/)
+  assert.match(memoryDate[0], /min-width:\s*calc\(8ch \+ 3em\)/)
+  assert.match(memoryDate[0], /flex-direction:\s*column/)
   assert.match(memoryDate[0], /font-size:\s*var\(--font-size-caption\)/)
   assert.match(memoryDate[0], /color:\s*var\(--text-secondary\)/)
   assert.match(memoryDate[0], /white-space:\s*nowrap/)
   const row = /<view class="list-item"[^>]*bindtap="editMemory"[\s\S]*?<view class="ui-icon ui-icon-right/.exec(periodWxml)
   assert.ok(row, 'the memory journal row exists')
-  assert.ok(row[0].indexOf('class="memory-note"') < row[0].indexOf('class="memory-date"'), 'journal text leads its date metadata')
-  assert.match(row[0], /class="memory-date">\s*<text>\{\{item\.dayLabel\}\}<\/text>\s*<text wx:if="\{\{item\.authorLabel\}\}" class="memory-author"> · \{\{item\.authorLabel\}\}<\/text>/)
+  assert.match(row[0], /class="memory-date">\s*<text>\{\{item\.dayLabel\}\}<\/text>[\s\S]*?\{\{item\.weekday\}\}[\s\S]*?class="memory-info">\s*<text wx:if="\{\{item\.authorLabel\}\}" class="memory-author">\{\{item\.authorLabel\}\}<\/text>\s*<view wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
+  assert.match(periodWxss, /\.memory-left\s*\{[^}]*display:\s*flex/)
+  const author = parseWxssRules(periodWxss).find(rule => rule.selectors.includes('.memory-author') && rule.decls.color)
+  assert.equal(author.decls.color, 'var(--text-secondary)')
 
   assert.match(periodWxss, /\.item-left\s*\{[^}]*min-width:\s*0[^}]*\}/)
   assert.match(periodWxss, /\.memory-left\s*\{[^}]*min-width:\s*0[^}]*\}/)

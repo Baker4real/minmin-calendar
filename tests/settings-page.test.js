@@ -2,8 +2,9 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const test = require('node:test')
 const { createMiniProgram } = require('./helpers/miniProgram')
+const { tapExport } = require('./helpers/settingsExport')
 const { readSource } = require('./sourceFiles')
-const { evaluateWxmlExpression, wxmlOpeningTags } = require('./wxmlTemplate')
+const { evaluateWxmlExpression, renderWxmlAttribute, wxmlOpeningTags } = require('./wxmlTemplate')
 
 function settingsApp(t, options = {}) {
   const app = createMiniProgram(options)
@@ -26,7 +27,7 @@ test('settings exports both cloud collections only after the shared-sheet explan
   const pendingMemories = app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories', roomCode: 'ROOM01' } }).defer()
   const page = app.launch('/pages/settings/settings')
   await app.settle()
-  const exporting = app.dispatch(page, 'exportData')
+  const exporting = tapExport(app, page)
   await app.settle()
   assert.equal(page.data.confirmationTitle, '导出数据')
   assert.equal(page.data.confirmationContent, '会导出全部经期和欢乐时光。建议发到「文件传输助手」保存。目前还不能导入恢复。')
@@ -57,7 +58,7 @@ test('cancelling export never reads records, writes files or shares data', async
   const app = settingsApp(t)
   const page = app.launch('/pages/settings/settings')
   await app.settle()
-  const exporting = app.dispatch(page, 'exportData')
+  const exporting = tapExport(app, page)
   await app.settle()
   await chooseConfirmation(app, page, 'cancel')
   await exporting
@@ -74,7 +75,7 @@ test('a failed collection prevents a partial export and offers retry', async (t)
   const memories = app.cloud.when({ name: 'dataOp', data: { collection: 'memories' } }).reject(new Error('网络不太稳定，请重试'))
   const page = app.launch('/pages/settings/settings')
   await app.settle()
-  const exporting = app.dispatch(page, 'exportData')
+  const exporting = tapExport(app, page)
   await app.settle()
   await chooseConfirmation(app, page)
   assert.equal(app.wx.modals.at(-1).title, '导出失败')
@@ -102,7 +103,7 @@ test('export reads its own lists in order even after Home has read the records, 
   await app.settle()
   const before = app.cloud.calls.length
   list('periods').reject(new Error('network down'))
-  const exporting = app.dispatch(app.currentPage, 'exportData')
+  const exporting = tapExport(app, app.currentPage)
   await app.settle()
   await chooseConfirmation(app, app.currentPage)
   assert.deepEqual(app.cloud.calls.slice(before).filter(call => call.name === 'dataOp').map(call => call.data.collection), ['periods'])
@@ -126,7 +127,7 @@ test('export mask, close, drag and system back all cancel before any record read
       const app = settingsApp(t)
       const page = app.launch('/pages/settings/settings')
       await app.settle()
-      const exporting = app.dispatch(page, 'exportData')
+      const exporting = tapExport(app, page)
       await app.settle()
       assert.equal(page.data.confirmationPhase, 'open')
       if (close.name === 'drag') {
@@ -161,7 +162,7 @@ test('share cancellation keeps the clipboard intact and share failure copies onl
       const page = app.launch('/pages/settings/settings')
       await app.settle()
       app.respondNext('shareFileMessage', new Error(failure))
-      const exporting = app.dispatch(page, 'exportData')
+      const exporting = tapExport(app, page)
       await app.settle()
       await chooseConfirmation(app, page)
       assert.deepEqual(app.clipboard, [])
@@ -199,7 +200,7 @@ test('share-failure mask, close, drag and system back all cancel without copying
       const page = app.launch('/pages/settings/settings')
       await app.settle()
       app.respondNext('shareFileMessage', new Error('shareFileMessage:fail unavailable'))
-      const exporting = app.dispatch(page, 'exportData')
+      const exporting = tapExport(app, page)
       await app.settle()
       await chooseConfirmation(app, page)
       assert.equal(page.data.confirmationTitle, '分享没有完成')
@@ -250,6 +251,71 @@ test('settings shows cached room code immediately, then exposes retry and bindin
   await app.settle()
   assert.equal(app.navigation.at(-1).method, 'navigateTo')
   assert.equal(app.currentPage.route, 'pages/bind/bind')
+})
+
+test('settings copies the paired code only on clipboard success and recovers from callback and thrown failures', async t => {
+  const app = settingsApp(t)
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'AB12CD', status: 'paired' } })
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  assert.equal(app.rendered(page).roomCodeDisplay, 'AB12CD')
+  assert.equal(app.rendered(page).roomMemberLabel, 'TA 已加入')
+  app.respondNext('setClipboardData', new Error('clipboard unavailable'))
+  await app.dispatch(page, 'copyRoomCode')
+  const copy = app.wx.setClipboardData
+  app.wx.setClipboardData = () => { throw new Error('clipboard unavailable') }
+  await app.dispatch(page, 'copyRoomCode')
+  assert.deepEqual(app.clipboard, [])
+  assert.deepEqual(app.wx.toasts.map(item => item.title), ['复制失败', '复制失败'])
+  app.wx.setClipboardData = copy
+  await app.dispatch(page, 'copyRoomCode')
+  assert.deepEqual(app.clipboard, ['AB12CD'])
+  assert.equal(app.wx.toasts.at(-1).title, '房间码已复制')
+})
+
+test('settings distinguishes a rejected room lookup from no membership on first entry and after resync', async t => {
+  const app = settingsApp(t)
+  const lookup = app.cloud.when('getMyRoom').reply({ code: -1, msg: '暂时不可用' })
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  assert.equal(app.rendered(page).roomCodeDisplay, '同步失败，请重试')
+  lookup.reply({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
+  await app.dispatch(page, 'retryRoomResolve')
+  await app.settle()
+  assert.equal(app.rendered(page).roomCode, 'ROOM01')
+  lookup.reply({ code: -1, msg: '暂时不可用' })
+  const request = app.dispatch(page, 'clearData')
+  await app.settle()
+  await chooseConfirmation(app, page)
+  await request
+  assert.equal(app.rendered(page).roomCodeDisplay, '同步失败，请重试')
+  assert.deepEqual(app.wx.toasts, [])
+  lookup.reply({ code: 1, errorCode: 'NO_ACTIVE_ROOM' })
+  await app.dispatch(page, 'retryRoomResolve')
+  await app.settle()
+  assert.equal(app.rendered(page).roomCodeDisplay, '未绑定')
+  await app.dispatch(page, 'goBind')
+  assert.equal(app.currentPage.route, 'pages/bind/bind')
+})
+
+test('malformed cached or paired room codes never become copyable credentials and a fresh lookup recovers', async t => {
+  const app = settingsApp(t, { storage: { roomCode: 'BAD' } })
+  const verification = app.cloud.when('getMyRoom').defer()
+  const page = app.launch('/pages/settings/settings')
+  assert.equal(app.rendered(page).roomCodeDisplay, '读取中…')
+  verification.resolve({ code: 0, room: { roomCode: 'AA?123', status: 'paired' } })
+  await app.settle()
+  assert.equal(app.rendered(page).roomCodeDisplay, '同步失败，请重试')
+  assert.equal(app.rendered(page).roomMemberLabel, '')
+  await app.dispatch(page, 'copyRoomCode')
+  assert.deepEqual(app.clipboard, [])
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
+  await app.dispatch(page, 'retryRoomResolve')
+  await app.settle()
+  assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM02')
+  assert.equal(settingsInviteVisible(app.rendered(page)), true)
+  await app.dispatch(page, 'copyRoomCode')
+  assert.deepEqual(app.clipboard, ['ROOM02'])
 })
 
 test('settings without a cache starts neutral and replaces it with the verified room', async (t) => {
@@ -316,18 +382,70 @@ test('resync from the data card uses the shared sheet and announces only after r
   await app.advance(200)
   assert.equal(app.storage.roomCode, undefined)
   assert.equal(app.storage.calendarDensity, 'full')
+  assert.equal(settingsInviteVisible(page.data), false)
+  assert.equal(app.share(page).path, '/pages/bind/bind')
   assert.deepEqual(app.wx.toasts, [], 'resolution has not completed yet')
   verification.resolve({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
   await resyncing
   await app.settle()
   assert.equal(page.data.roomCodeDisplay, 'ROOM02')
   assert.equal(app.storage.roomCode, 'ROOM02')
+  assert.equal(settingsInviteVisible(page.data), true)
+  assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM02')
   assert.deepEqual(app.cloud.calls.map(call => call.name), ['getMyRoom', 'getMyRoom'])
   assert.deepEqual(app.wx.toasts, [{ title: '已重新同步' }])
 })
 
+test('confirmed resync retires the old code, blocks duplicate actions across show and allows one retry after failure', async t => {
+  const app = settingsApp(t, { storage: { roomCode: 'ROOM01', calendarDensity: 'full' } })
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  const lookup = app.cloud.when('getMyRoom').defer()
+  const request = app.dispatch(page, 'clearData')
+  await app.settle()
+  await chooseConfirmation(app, page)
+  const view = app.rendered(page)
+  assert.equal(view.roomCode, '')
+  assert.equal(view.roomCodeDisplay, '正在重新同步…')
+  assert.equal(view.roomCodeLoaded, false)
+  const buttons = wxmlOpeningTags(readSource('pages/settings/settings.wxml'))
+  for (const handler of ['clearData', 'exportData']) {
+    const button = buttons.find(node => node.attrs.bindtap === handler)
+    assert.equal(evaluateWxmlExpression(button.attrs['aria-disabled'].slice(2, -2), view), true)
+  }
+  app.hide()
+  app.show()
+  for (const handler of ['clearData', 'retryRoomResolve', 'copyRoomCode', 'exportData', 'unbind']) {
+    app.dispatch(page, handler)
+  }
+  await app.settle()
+  assert.equal(app.rendered(page).confirmationMounted, false)
+  assert.deepEqual(app.clipboard, [])
+  assert.deepEqual(app.cloud.calls.map(call => call.name), ['getMyRoom', 'getMyRoom'])
+  lookup.reject(new Error('network down'))
+  await request
+  await app.settle()
+  assert.equal(app.rendered(page).roomCodeDisplay, '同步失败，请重试')
+  assert.deepEqual(app.wx.toasts, [])
+  const retry = app.cloud.when('getMyRoom').defer()
+  app.dispatch(page, 'retryRoomResolve')
+  app.dispatch(page, 'retryRoomResolve')
+  await app.settle()
+  assert.equal(app.rendered(page).roomCodeLoaded, false)
+  assert.equal(app.cloud.calls.length, 3)
+  retry.resolve({ code: 0, room: { roomCode: 'ROOM02', status: 'paired' } })
+  await app.settle()
+  assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM02')
+  assert.equal(app.rendered(page).roomMemberLabel, 'TA 已加入')
+  assert.equal(app.storage.roomCode, 'ROOM02')
+  assert.equal(app.storage.calendarDensity, 'full')
+  await app.dispatch(page, 'copyRoomCode')
+  assert.deepEqual(app.clipboard, ['ROOM02'])
+})
+
 test('resync mask, close, drag and system back all cancel without clearing the room', async (t) => {
   const closes = [
+    { name: 'cancel button', handler: 'onConfirmationAction', event: { currentTarget: { dataset: { action: 'cancel' } } } },
     { name: 'mask', handler: 'onConfirmationMask' },
     { name: 'close button', handler: 'onConfirmationClose' },
     { name: 'drag' },
@@ -335,9 +453,10 @@ test('resync mask, close, drag and system back all cancel without clearing the r
   ]
   for (const close of closes) {
     await t.test(close.name, async (t) => {
-      const app = settingsApp(t, { storage: { roomCode: 'ROOM01' } })
+      const app = settingsApp(t, { storage: { roomCode: 'ROOM01', calendarDensity: 'full', unrelated: { keep: true } } })
       const page = app.launch('/pages/settings/settings')
       await app.settle()
+      const before = { ...app.storage }
       const resyncing = app.dispatch(page, 'clearData')
       await app.settle()
       assert.equal(page.data.confirmationPhase, 'open')
@@ -349,7 +468,7 @@ test('resync mask, close, drag and system back all cancel without clearing the r
         await app.advance(60)
         app.dispatch(page, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [{ ...touch, pageY: 200 }] })
       } else {
-        await app.dispatch(page, close.handler)
+        await app.dispatch(page, close.handler, close.event)
       }
       assert.equal(page.data.confirmationPhase, 'leaving')
       assert.equal(app.storage.roomCode, 'ROOM01')
@@ -357,11 +476,36 @@ test('resync mask, close, drag and system back all cancel without clearing the r
       await resyncing
       assert.equal(page.data.confirmationMounted, false)
       assert.equal(page.data.pageObscured, false)
-      assert.equal(app.cloud.calls.filter(call => call.name === 'getMyRoom').length, 1)
+      assert.deepEqual(app.storage, before)
+      assert.deepEqual(app.cloud.calls.map(call => call.name), ['getMyRoom'])
       assert.deepEqual(app.wx.toasts, [])
       assert.equal(app.currentPage, page)
     })
   }
+})
+
+test('resync recovers from a local room-cache clear failure without pretending to have queried the cloud', async t => {
+  const app = settingsApp(t, { storage: { roomCode: 'ROOM01' } })
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  const remove = app.wx.removeStorageSync
+  app.wx.removeStorageSync = () => { throw new Error('storage unavailable') }
+  const request = app.dispatch(page, 'clearData')
+  await app.settle()
+  await chooseConfirmation(app, page)
+  await request
+  assert.equal(app.rendered(page).roomCodeDisplay, '同步失败，请重试')
+  assert.equal(app.storage.roomCode, 'ROOM01')
+  assert.deepEqual(app.cloud.calls.map(call => call.name), ['getMyRoom'])
+  assert.deepEqual(app.wx.toasts, [])
+  app.wx.removeStorageSync = remove
+  const retry = app.dispatch(page, 'clearData')
+  await app.settle()
+  await chooseConfirmation(app, page)
+  await retry
+  assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM01')
+  assert.deepEqual(app.cloud.calls.map(call => call.name), ['getMyRoom', 'getMyRoom'])
+  assert.equal(app.wx.toasts.at(-1).title, '已重新同步')
 })
 
 test('resync failure keeps the existing retry presentation without a success toast', async (t) => {
@@ -528,6 +672,25 @@ test('waiting settings shows a native reinvite button and shares the static room
   })
 })
 
+test('settings retires the old invitation while rechecking and never offers malformed Room codes', async t => {
+  const app = settingsApp(t)
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM01')
+  const check = app.cloud.when('getMyRoom').defer()
+  app.hide()
+  app.show()
+  await app.settle()
+  assert.equal(settingsInviteVisible(page.data), false)
+  assert.equal(app.share(page).path, '/pages/bind/bind')
+  check.resolve({ code: 0, room: { roomCode: 'XX?123', status: 'waiting' } })
+  await app.settle()
+  assert.equal(settingsInviteVisible(page.data), false)
+  assert.equal(app.share(page).path, '/pages/bind/bind')
+  assert.equal(app.platformCalls.showShareMenu.length, 1)
+  assert.deepEqual(app.clipboard, [])
+})
+
 test('non-waiting settings hides capsule sharing and unexpected shares use the ordinary static card', async (t) => {
   for (const [state, room] of [
     ['paired', { roomCode: 'ROOM01', status: 'paired' }],
@@ -599,6 +762,49 @@ test('settings writes calendar density only when the selection changes', async (
   assert.deepEqual(densityWrites, ['full'])
   await app.dispatch(page, 'setCalendarDensity', { currentTarget: { dataset: { density: 'compact' } } })
   assert.deepEqual(densityWrites, ['full', 'compact'])
+})
+
+test('settings shows the saved choice on its first frame and both density changes preserve the selected Home day', async t => {
+  const app = settingsApp(t, { storage: { roomCode: 'ROOM01', calendarDensity: 'full' }, now: '2026-06-26T12:00:00' })
+  app.cloud.when('dataOp').reply({ code: 0, data: [], roomStatus: 'waiting' })
+  const home = app.launch('/pages/index/index')
+  await app.settle()
+  const date = '2026-06-19'
+  await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date } } })
+  await app.settle()
+  const nodes = wxmlOpeningTags(readSource('pages/index/index.wxml'))
+  const lunar = nodes.find(node => node.classes.includes('day-lunar') && node.attrs['wx:if'])
+  const cell = nodes.find(node => node.attrs.bindtap === 'onDayTap')
+  const choices = wxmlOpeningTags(readSource('pages/settings/settings.wxml')).filter(node => node.attrs['aria-role'] === 'radio')
+  function checkHome(density) {
+    const view = app.rendered(home)
+    const item = view.days.find(day => day.date === date)
+    const scope = { ...view, item }
+    assert.equal(view.calendarDensity, density)
+    assert.equal(view.selectedDate, date)
+    assert.match(renderWxmlAttribute(cell.attrs['aria-label'], scope), /^已选中，/)
+    assert.equal(evaluateWxmlExpression(lunar.attrs['wx:if'].slice(2, -2), scope), density === 'full')
+  }
+  function checked(settings) {
+    return choices.filter(choice => renderWxmlAttribute(choice.attrs['aria-checked'], app.rendered(settings)) === 'true')
+      .map(choice => choice.attrs['data-density'])
+  }
+  checkHome('full')
+  app.wx.switchTab({ url: '/pages/settings/settings' })
+  const settings = app.currentPage
+  assert.deepEqual(checked(settings), ['full'], 'no compact flash while loading the saved preference')
+  for (const density of ['compact', 'full']) {
+    app.wx.switchTab({ url: '/pages/settings/settings' })
+    await app.settle()
+    await app.dispatch(settings, 'setCalendarDensity', { currentTarget: { dataset: { density } } })
+    await app.settle()
+    assert.deepEqual(checked(settings), [density])
+    assert.equal(app.storage.calendarDensity, density)
+    app.wx.switchTab({ url: '/pages/index/index' })
+    await app.settle()
+    assert.equal(app.currentPage, home)
+    checkHome(density)
+  }
 })
 
 test('settings rolls back calendar density and reports a failed preference write', async (t) => {
@@ -680,7 +886,9 @@ test('help opens after render, silences settings, keeps tabs hidden through exit
   assert.equal(page.data.helpOpen, true)
   assert.equal(page.data.helpMounted, true)
   assert.equal(page.data.helpPhase, 'closed')
-  assert.equal(app.tabBar.visible, true)
+  assert.equal(page.data.pageObscured, true, 'the first mounted frame silences and locks settings')
+  assert.equal(page.data.sheetExitGuard, true)
+  assert.equal(app.tabBar.visible, false)
   await app.settle()
   assert.equal(page.data.helpPhase, 'open')
   assert.equal(page.data.pageObscured, true)
@@ -775,6 +983,41 @@ test('settings help and confirmation keep the page obscured through direct hando
   })
 })
 
+test('a confirmation shields help from stale close and drag events until the top sheet unmounts', async t => {
+  const app = settingsApp(t)
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  await app.dispatch(page, 'openHelp')
+  await app.settle()
+  const currentTarget = { dataset: { sheet: 'help' } }
+  const touch = { identifier: 1, pageX: 100, pageY: 100 }
+  app.dispatch(page, 'sheetDrag.touchStart', { currentTarget, touches: [touch] })
+  app.dispatch(page, 'sheetDrag.touchMove', { currentTarget, touches: [{ ...touch, pageY: 200 }] })
+  const pending = app.dispatch(page, 'clearData')
+  await app.settle()
+  assert.equal(page.data.confirmationPhase, 'open')
+  await app.advance(60)
+  app.dispatch(page, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [{ ...touch, pageY: 200 }] })
+  await app.advance(16)
+  assert.equal(page.data.helpPhase, 'open')
+  assert.equal(app.viewStyle(page, '.sheet-slide-help').transform, '')
+  await app.dispatch(page, 'onSheetSystemBack')
+  await app.settle()
+  assert.equal(page.data.confirmationPhase, 'leaving')
+  await app.dispatch(page, 'closeHelp')
+  await app.advance(200)
+  await pending
+  assert.equal(page.data.confirmationMounted, false)
+  assert.equal(page.data.helpPhase, 'open')
+  assert.equal(page.data.pageObscured, true)
+  assert.equal(app.tabBar.visible, false)
+  await app.dispatch(page, 'closeHelp')
+  await app.advance(200)
+  assert.equal(page.data.pageObscured, false)
+  assert.equal(app.tabBar.visible, true)
+  assert.equal(app.currentPage, page)
+})
+
 test('reduced-motion help toggles the native tab bar without animation', async (t) => {
   const app = settingsApp(t, { reducedMotion: true })
   const page = app.launch('/pages/settings/settings')
@@ -833,6 +1076,53 @@ test('system back closes help and keeps settings in place during repeated back e
   assert.equal(page.data.sheetExitGuard, false)
   assert.equal(app.currentPage, page)
   assert.equal(app.navigation.length, 1)
+})
+
+test('settings help keeps a scrolling gesture native until a fresh pull starts at the top', async t => {
+  const app = settingsApp(t)
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  await app.dispatch(page, 'openHelp')
+  await app.settle()
+
+  const nodes = wxmlOpeningTags(readSource(path.join(__dirname, '../pages/settings/settings.wxml'), 'utf8'))
+  const body = nodes.find(node => node.classes.includes('sheet-body') && node.attrs['data-sheet'] === 'help')
+  assert.ok(body, 'the native help body must report scrolling to the shared drag handler')
+  function send(type, y) {
+    const handler = body.attrs['bind:' + type] || body.attrs['bind' + type]
+    assert.ok(handler, type)
+    const touch = { identifier: 1, pageX: 140, pageY: y }
+    app.dispatch(page, handler.slice(2, -2), {
+      currentTarget: { dataset: { sheet: 'help' } },
+      detail: { scrollTop: y }, touches: [touch], changedTouches: [touch]
+    })
+  }
+  send('scroll', 120)
+  send('touchstart', 100)
+  send('touchmove', 180)
+  send('scroll', 0)
+  send('touchmove', 280)
+  await app.advance(60)
+  send('touchend', 280)
+  assert.equal(page.data.helpPhase, 'open')
+  assert.ok(!app.viewStyle(page, '.sheet-slide-help').transform)
+  // Starting at the top is not enough: a swipe into the article belongs to the scroll view.
+  send('touchstart', 100)
+  send('touchmove', 60)
+  assert.ok(!app.viewStyle(page, '.sheet-slide-help').transform, 'reading must not lift the panel')
+  send('touchmove', 240)
+  await app.advance(60)
+  send('touchend', 240)
+  assert.equal(page.data.helpPhase, 'open')
+  send('touchstart', 100)
+  send('touchmove', 240)
+  assert.equal(app.viewStyle(page, '.sheet-slide-help').transform, 'translateY(140px)')
+  await app.advance(60)
+  send('touchend', 240)
+  assert.equal(page.data.helpPhase, 'leaving')
+  await app.advance(200)
+  assert.equal(page.data.helpMounted, false)
+  assert.equal(app.tabBar.visible, true)
 })
 
 test('settings help closes from a downward drag without leaving settings', async (t) => {

@@ -6,7 +6,6 @@ import { withStandin, defaultRecords } from './devtoolsStandin.mjs'
 import { confirmRuntimeProbe, fingerprintRuntimeSources } from './captureEvidence.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 export function verifySettingsSurface(counts, roomStatus) {
   const expectedInvites = roomStatus === 'waiting' ? 1 : 0
@@ -62,11 +61,21 @@ async function main() {
       const quietPeriodCards = (await page.$$('.month-card.quiet-card')).length
       await h.tapText('.segment-option', '欢乐时光', { settle: 0 })
       const totalMemories = (await page.data()).memoryCount
-      const mountedBefore = (await page.$$('.list-item')).length
-      const headers = await page.$$('.month-header')
+      const periodPanel = await page.$('.period-segment')
+      if (!periodPanel || await periodPanel.style('display') !== 'none') throw new Error('inactive periods still occupy space')
+      const mountedBefore = (await page.$$('.memory-segment .list-item')).length
+      const headers = await page.$$('.memory-segment .month-header')
+      const previous = (await page.data()).memoryGroups.at(-1)
+      if (previous.expanded || previous.key !== '2026-10') throw new Error('expected folded October fixture')
       await headers.at(-1).tap()
-      await sleep(0)
-      const mountedAfter = (await page.$$('.list-item')).length
+      await h.until(async () => (await page.data()).memoryGroups.at(-1).expanded, 3000, 'October expanded')
+      await h.until(async () => (await page.$$('.memory-segment .list-item')).length === totalMemories, 3000, 'rows rendered after October expansion')
+      const mountedAfter = (await page.$$('.memory-segment .list-item')).length
+      await h.tapText('.segment-option', '经期')
+      const memoryPanel = await page.$('.memory-segment')
+      if (!memoryPanel || await memoryPanel.style('display') !== 'none' || await periodPanel.style('display') === 'none') {
+        throw new Error('only periods should be visible on return')
+      }
       const settings = await settingsSurface(h, 'paired')
       await h.goto('pages/memory/edit/edit?date=2026-11-27', { settle: 0 })
       page = await h.page()

@@ -5,7 +5,7 @@
 @import '../shared/segmented-control.wxss';
 @import '../shared/retry-row.wxss';
 
-/* ===== Aurora Bloom: Bind Page ===== */
+/* 月刻 · 墨玉：启动首屏 */
 
 .content {
   padding: 128rpx 32rpx calc(var(--space-lg) + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
@@ -91,15 +91,12 @@
   animation: bindReveal var(--duration-enter) var(--ease-out) both;
 }
 
+/* 选择前后共用内缘，展开表单时不移动入口。 */
 .premium-card,
 .bind-choices {
   width: 100%;
   padding: 30rpx;
   box-sizing: border-box;
-}
-/* 未选择时只露出两个等权入口。与展开的卡片内缘对齐，选中时轨道不跳动。 */
-.bind-choices {
-  border: 1px solid transparent;
 }
 
 /* 创建/加入与记录、设置共用 shared/segmented-control.wxss；本页只保留卡内容器的下间距。 */
@@ -253,7 +250,7 @@
   color: var(--color-danger);
   text-align: center;
   overflow-wrap: normal;
-  /* 错误条压在极光上：10% 红是叠在海军回退上的平涂层（issue #163），否则极光最亮处红字不到 4.5:1 */
+  /* 使用不透明墨玉底保证不同画布位置的文字对比度。 */
   background: linear-gradient(rgba(249,115,115,0.1), rgba(249,115,115,0.1)), var(--glass-fallback);
   padding: 16rpx 30rpx;
   border-radius: var(--radius-sm);

@@ -3,6 +3,7 @@ const path = require('node:path')
 const test = require('node:test')
 const { readRaw, readSource } = require('./sourceFiles')
 const { createMiniProgram } = require('./helpers/miniProgram')
+const jadeCalendar = require('./fixtures/jade-calendar.cjs')
 const { confirmInEditor, listed, roomLookups } = require('./helpers/recordPages')
 const { evaluateWxmlExpression, renderWxmlAttribute, renderWxmlClasses, wxmlOpeningTags } = require('./wxmlTemplate')
 
@@ -75,12 +76,362 @@ function marked(app, home, className) {
   return data.days.filter(item => classes('day-cell', { ...data, item }).includes(className)).map(item => item.date)
 }
 
+function jadeApp(t, records = jadeCalendar()) {
+  return homeApp(t, { ...records, now: records.today + 'T12:00:00+08:00', roomStatus: 'paired' })
+}
+
+test('Jade day panels preserve every record id, prediction and dated action without cloud or storage changes', async t => {
+  const app = jadeApp(t)
+  const home = await launch(app)
+  const storage = structuredClone(app.storage)
+  const memories = {
+    '2026-05-16': ['example-0'], '2026-05-28': ['example-1'], '2026-06-03': ['example-2'],
+    '2026-06-12': ['example-3', 'example-4'], '2026-06-20': ['example-5']
+  }
+  const predicted = []
+  await tap(app, home, 'prevMonth')
+  for (const [month, length] of [['05', 31], ['06', 30], ['07', 31]]) {
+    if (month !== '05') await tap(app, home, 'nextMonth')
+    for (let number = 1; number <= length; number++) {
+      const date = '2026-' + month + '-' + String(number).padStart(2, '0')
+      const periods = date >= '2026-05-04' && date <= '2026-05-08' ? ['may']
+        : date >= '2026-06-01' && date <= '2026-06-05' ? ['june'] : []
+      await day(app, home, date)
+      const detail = app.rendered(home).selectedDayDetail
+      assert.deepEqual(detail.periods.map(row => row.recordId), periods, date)
+      assert.deepEqual(detail.memories.map(row => row.recordId), memories[date] || [], date)
+      if (detail.meanings.some(item => item.key === 'predict')) predicted.push(date)
+      if (date > '2026-06-22') {
+        assert.deepEqual(detail.actions, [])
+        assert.equal(detail.periodAction, null)
+        assert.equal(detail.memoryAction, null)
+      } else {
+        const prefix = date === '2026-06-22' ? '记' : '补记'
+        const labels = periods.length ? [] : [prefix + '经期']
+        assert.deepEqual(detail.actions.map(item => item.label), [...labels, prefix + '欢乐时光'])
+        const periodTarget = new URL(detail.periodAction.url, 'https://local').searchParams
+        assert.equal(periodTarget.get('startDate'), periods.length ? (month === '05' ? '2026-05-04' : '2026-06-01') : date)
+        assert.equal(periodTarget.get('id') || '', periods[0] || '')
+        assert.equal(new URL(detail.memoryAction.url, 'https://local').searchParams.get('date'), date)
+      }
+      await closeSheet(app, home, 'dayActions')
+    }
+  }
+  assert.deepEqual(predicted, ['2026-06-26', '2026-06-27', '2026-06-28', '2026-06-29', '2026-06-30', '2026-07-01', '2026-07-02'])
+  assert.deepEqual(app.cloud.calls.map(call => call.data.action), ['list', 'list'])
+  assert.deepEqual(app.storage, storage)
+  assert.deepEqual(navigation(app), [])
+})
+
+test('Jade review selects May 28 and returns to June 1 atomically without private content or another read', async t => {
+  const example = jadeCalendar()
+  Object.assign(example.periods[1], { note: '私密经期', flow: 'heavy', symptoms: ['headache'], createdByMe: true })
+  Object.assign(example.memories[1], { note: '私密回忆', createdByMe: false })
+  const app = jadeApp(t, example)
+  app.storage['recordDraft:memories:new'] = JSON.stringify({ date: '2026-05-31', note: '私密草稿' })
+  const home = await launch(app)
+  const initial = app.rendered(home)
+  await tap(app, home, 'onDayTap', { date: '2026-06-01' })
+  for (const [side, date, other, summary] of [
+    ['previous', '2026-05-28', '2026-06-01', '欢乐时光 1 条'],
+    ['next', '2026-06-01', '2026-05-28', '经期 1 条']
+  ]) {
+    const before = app.rendered(home)
+    assert.equal(before.adjacentRecords[side].date, date)
+    const start = home.setDataCalls.length
+    await tap(app, home, 'onReviewTap', { side, date })
+    const frames = home.setDataCalls.slice(start)
+    assert.equal(frames.length, 1)
+    assertCalendarFrames(before, frames)
+    const data = app.rendered(home)
+    assert.deepEqual(marked(app, home, 'selected'), [date])
+    assert.equal(data.dateDial.digits, date.slice(-2))
+    assert.equal(data.selectedDaySummary, summary)
+    assert.equal(data.adjacentRecords[side === 'previous' ? 'next' : 'previous'].date, other)
+    assert.equal(data.dayActionsMounted, false)
+    assert.equal(data.selectedDayDetail, null)
+    assert.deepEqual(data.homeStatus, initial.homeStatus)
+  }
+  assert.doesNotMatch(JSON.stringify(home.setDataCalls), /私密|heavy|headache|createdByMe|TA 记的|我记的|example-/)
+  assert.deepEqual(app.clipboard, [])
+  assert.deepEqual(navigation(app), [])
+  assert.equal(app.cloud.calls.length, 2)
+  await tap(app, home, 'onDayTap', { date: '2026-06-01' })
+  assert.equal(app.rendered(home).selectedDayDetail.periods[0].note, '私密经期')
+})
+
+test('Jade review rejects deleted, invalid, obscured and previous-room targets before following the current neighbour', async t => {
+  const example = jadeCalendar()
+  const app = homeApp(t, { ...example, autoCommit: false, now: '2026-06-22T12:00:00', roomStatus: 'paired' })
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-06-01' })
+  const stale = { side: 'previous', date: '2026-05-28' }
+  const current = { side: 'previous', date: '2026-05-16' }
+  const pending = listRoute(app, 'memories').defer()
+  const refresh = home.onPullDownRefresh()
+  pending.resolve(listed(example.memories.filter(row => row.date !== stale.date), 'paired'))
+  await refresh
+  assert.equal(app.rendered(home).adjacentRecords.previous.date, stale.date, 'the old button is still on screen')
+  await tap(app, home, 'onReviewTap', stale)
+  assert.equal(app.rendered(home).adjacentRecords.previous.date, current.date)
+  for (const dataset of [stale, { ...current, side: 'next' }, { ...current, date: '2026-02-30' }, {}, { side: 'constructor' }]) {
+    await tap(app, home, 'onReviewTap', dataset)
+    assert.equal(app.rendered(home).selectedDate, '2026-06-01')
+  }
+  await tap(app, home, 'openSelectedDay')
+  await tap(app, home, 'onReviewTap', current)
+  assert.equal(app.rendered(home).selectedDate, '2026-06-01')
+  await closeSheet(app, home, 'dayActions')
+  await tap(app, home, 'onReviewTap', current)
+  assert.equal(app.rendered(home).selectedDate, current.date)
+  app.storage.roomCode = 'ROOM02'
+  await tap(app, home, 'onReviewTap', { side: 'next', date: '2026-06-01' })
+  const cleared = app.rendered(home)
+  assert.equal(cleared.hasLoadedHomeData, false)
+  assert.equal(cleared.adjacentRecords.previous, null)
+  assert.equal(cleared.adjacentRecords.next, null)
+  assert.equal(cleared.selectedDayDetail, null)
+  assert.deepEqual(navigation(app), [])
+  assert.equal(app.cloud.calls.length, 4)
+})
+
+test('Jade review keeps native directions, dates, categories and distances without canvas and omits empty ends', async t => {
+  const example = jadeCalendar()
+  example.periods.push(period('same', '2026-06-12'))
+  const app = jadeApp(t, example)
+  const home = await launch(app)
+  const button = tagWith('review-entry')
+  assert.equal(button.tag, 'button')
+  async function visit(side, label) {
+    const data = { ...app.rendered(home), side }
+    assert.equal(data.dialPainted, false)
+    assert.equal(visible('review-entry', data), Boolean(label))
+    if (!label) return
+    assert.equal(attr('review-entry', 'aria-label', data), label)
+    const date = attr('review-entry', 'data-date', data)
+    const start = calendarFrames(home)
+    await tap(app, home, button.attrs.bindtap, { side: attr('review-entry', 'data-side', data), date })
+    assert.equal(app.rendered(home).selectedDate, date)
+    assert.equal(app.rendered(home).selectedDayDetail, null)
+    if (data.selectedDate.slice(0, 7) === date.slice(0, 7)) assert.equal(calendarFrames(home), start)
+  }
+  await visit('previous', '上一条，20⁠日，欢乐时光，相隔2 天')
+  await visit('next', null)
+  await visit('previous', '上一条，12⁠日，经期、欢乐时光，相隔8 天')
+  assert.equal(app.rendered(home).selectedDaySummary, '经期 1 条 · 欢乐时光 2 条')
+  await visit('previous', '上一条，3⁠日，欢乐时光，相隔9 天')
+  await visit('previous', '上一条，1⁠日，经期，相隔2 天')
+  await visit('previous', '上一条，5月28⁠日，欢乐时光，相隔4 天')
+  await visit('next', '下一条，6月1⁠日，经期，相隔4 天')
+  await tap(app, home, 'prevMonth')
+  await tap(app, home, 'onDayTap', { date: '2026-05-04' })
+  await visit('previous', null)
+  assert.equal(app.cloud.calls.length, 2)
+})
+
+test('Jade review draws one thread per day and bounds the 12782-day weave by visible pixels', async t => {
+  const count = (data, side) => {
+    const loop = tagWith('review-thread').attrs
+    const items = evaluateWxmlExpression(loop['wx:for'].slice(2, -2), { ...data, side })
+    return items.filter((item, index) => visible('review-thread', { ...data, side, item, index })).length
+  }
+  const sizes = []
+  for (const width of [320, 375, 390, 430]) {
+    const app = homeApp(t, { now: '2035-12-31T12:00:00',
+      windowInfo: { windowWidth: width, windowHeight: 640 },
+      memories: [memory('first', '2001-01-01'), memory('last', '2035-12-31')], periods: [] })
+    const home = await launch(app)
+    const data = app.rendered(home)
+    assert.equal(data.adjacentRecords.previous.distance, '12782 天')
+    const strands = count(data, 'previous')
+    sizes.push(strands)
+    assert.ok(strands >= 9 && strands <= Math.floor(44 * width / 750 / 2), 'leave a clear pixel between strands')
+    assert.ok(JSON.stringify(data.adjacentRecords).length < 1000)
+    await tap(app, home, 'onReviewTap', { side: 'previous', date: '2001-01-01' })
+    assert.equal(app.rendered(home).selectedDate, '2001-01-01')
+    assert.equal(app.rendered(home).prevMonthDisabled, true)
+    assert.equal(app.rendered(home).adjacentRecords.next.distance, '12782 天')
+    assert.equal(count(app.rendered(home), 'next'), strands)
+    app.teardown()
+  }
+  assert.ok(sizes[0] < sizes.at(-1), 'more pixels can separate more threads')
+  const app = jadeApp(t)
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-06-12' })
+  assert.equal(count(app.rendered(home), 'previous'), 9)
+  assert.equal(count(app.rendered(home), 'next'), 8)
+})
+
+test('Jade starts on today, selects on first tap and opens only on an untimed repeat or explicit details', async t => {
+  const app = jadeApp(t)
+  const home = await launch(app)
+  function browsing(date, label) {
+    const data = app.rendered(home)
+    assert.equal(data.selectedDate, date)
+    assert.equal(data.selectedDateLabel, label)
+    assert.equal(sheet(app, home, 'dayActions').mounted, false)
+    assert.equal(data.selectedDayDetail, null)
+    assert.equal(data.pageObscured, false)
+    assert.equal(app.tabBar.visible, true)
+  }
+  browsing('2026-06-22', '6月22⁠日 周一')
+  await tap(app, home, 'onDayTap', { date: '2026-06-22' })
+  browsing('2026-06-22', '6月22⁠日 周一')
+  await app.advance(60000)
+  await tap(app, home, 'onDayTap', { date: '2026-06-22' })
+  assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '记欢乐时光'])
+  await closeSheet(app, home, 'dayActions')
+  browsing('2026-06-22', '6月22⁠日 周一')
+  await tap(app, home, 'onDayTap', { date: '2026-06-03' })
+  browsing('2026-06-03', '6月3⁠日 周三')
+  await tap(app, home, 'onDayTap', { date: '2026-06-12' })
+  for (const date of [undefined, '', '2026-05-28', '2026-06-31']) {
+    await tap(app, home, 'onDayTap', { date })
+    browsing('2026-06-12', '6月12⁠日 周五')
+  }
+  await tap(app, home, 'openSelectedDay')
+  assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(item => item.recordId), ['example-3', 'example-4'])
+  await closeSheet(app, home, 'dayActions')
+  browsing('2026-06-12', '6月12⁠日 周五')
+  await tap(app, home, 'onDayTap', { date: '2026-06-12' })
+  assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+  assert.equal(app.cloud.calls.length, 2)
+})
+
+test('Jade date marker, weekday and accessible count summary follow the last tap together', async t => {
+  const app = jadeApp(t)
+  const home = await launch(app)
+  const initial = app.rendered(home)
+  for (const [date, label, summary] of [
+    ['2026-06-22', '6月22⁠日 周一', '无记录'],
+    ['2026-06-03', '6月3⁠日 周三', '经期 1 条 · 欢乐时光 1 条'],
+    ['2026-06-12', '6月12⁠日 周五', '欢乐时光 2 条'],
+    ['2026-06-20', '6月20⁠日 周六', '欢乐时光 1 条']
+  ]) {
+    if (date !== '2026-06-22') await tap(app, home, 'onDayTap', { date })
+    const data = app.rendered(home)
+    assert.deepEqual(marked(app, home, 'today'), ['2026-06-22'])
+    assert.deepEqual(marked(app, home, 'selected'), [date])
+    const spoken = data.days.filter(item => attr('day-cell', 'aria-label', { ...data, item }).includes('已选中'))
+    assert.deepEqual(spoken.map(item => item.date), [date])
+    assert.equal(text('day-summary-date', data), label)
+    assert.equal(text('day-summary-count', data), summary)
+    assert.equal(text('day-summary-link', data), '查看详情')
+    assert.equal(attr('day-summary', 'aria-label', data), label + '，' + summary + '，查看详情')
+    assert.deepEqual(data.homeStatus, initial.homeStatus)
+    assert.equal(data.periodQuickLabel, initial.periodQuickLabel)
+    assert.equal(data.dayActionsMounted, false)
+  }
+  assert.equal(calendarFrames(home), 1, 'selection does not resend the grid')
+  assert.equal(app.cloud.calls.length, 2)
+})
+
+test('Jade native dial announces the actual date and opens the latest selection without canvas', async t => {
+  const app = jadeApp(t)
+  const home = await launch(app)
+  assert.equal(tagWith('date-dial').tag, 'button')
+  for (const [digits, weekday, length, angle] of [
+    ['22', '周一', 30, 264], ['03', '周三', 30, 36], ['12', '周五', 30, 144],
+    ['20', '周六', 30, 240], ['20', '周一', 31, 232.25806451612902]
+  ]) {
+    if (length === 31) await tap(app, home, 'nextMonth')
+    else if (digits !== '22') await tap(app, home, 'onDayTap', { date: '2026-06-' + digits })
+    const data = app.rendered(home)
+    assert.equal(visible('dial-number', data), true)
+    assert.equal(text('dial-number', data), digits)
+    assert.equal(text('dial-weekday', data), weekday)
+    const label = '2026年' + (length === 30 ? '6' : '7') + '月' + Number(digits) + '日 ' + weekday
+    assert.equal(attr('date-dial', 'aria-label', data), label + '，查看详情')
+    assert.equal(attr('date-dial', 'aria-role', data), 'button')
+    assert.ok(Math.abs(parseFloat(attr('dial-light', 'style', data).split('rotate(')[1]) - angle) < 0.001)
+    assert.equal(data.dayActionsMounted, false)
+  }
+  await tap(app, home, 'prevMonth')
+  for (const date of ['2026-06-03', '2026-06-20', '2026-06-12']) app.dispatch(home, 'onDayTap', event({ date }))
+  await tap(app, home, tagWith('date-dial').attrs.bindtap)
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(item => item.recordId), ['example-3', 'example-4'])
+  await closeSheet(app, home, 'dayActions')
+  assert.equal(text('dial-number', app.rendered(home)), '12')
+  assert.equal(app.cloud.calls.length, 2)
+})
+
+test('Jade reduced motion keeps all native month divisions and an operable leap day', async t => {
+  const app = homeApp(t, { now: '2024-02-29T12:00:00+08:00', reducedMotion: true })
+  const home = await launch(app)
+  for (const [length, weekday] of [[29, '周四'], [28, '周五']]) {
+    if (length === 28) {
+      await tap(app, home, 'openMonthPicker')
+      await tap(app, home, 'shiftJumpYear', { delta: 1 })
+      await tap(app, home, 'selectJumpMonth', { month: 1 })
+      await app.advance(200)
+    }
+    const data = app.rendered(home)
+    const marks = evaluateWxmlExpression(tagWith('dial-tick').attrs['wx:for'].slice(2, -2), data)
+    const shown = marks.filter(item => visible('dial-tick', { ...data, item }))
+    assert.equal(shown.length, length)
+    assert.ok(shown.every(item => classes('dial-tick', { ...data, item }).includes('lit')))
+    assert.equal(text('dial-number', data), String(length))
+    assert.equal(text('dial-weekday', data), weekday)
+    assert.equal(attr('dial-light', 'style', data), 'transform:rotate(360deg)')
+    await tap(app, home, tagWith('date-dial').attrs.bindtap)
+    assert.equal(app.rendered(home).dayActionsMounted, true)
+    await closeSheet(app, home, 'dayActions')
+  }
+})
+
+test('Jade keeps private text out of home and hidden panels until explicitly opened, then unmounts it', async t => {
+  const example = jadeCalendar()
+  Object.assign(example.periods[1], { note: '核验甲经期', flow: 'heavy', symptoms: ['headache'], createdByMe: true })
+  Object.assign(example.memories[2], { note: '核验乙散步', createdByMe: false })
+  Object.assign(example.memories[3], { note: '核验丙' + '长备注'.repeat(150), createdByMe: true })
+  const app = jadeApp(t, example)
+  const home = await launch(app)
+  const privateText = /核验|长备注|我记的|TA 记的|经量|头痛|heavy|headache|authorLabel|createdByMe/
+  function assertPrivate() {
+    const data = app.rendered(home)
+    assert.doesNotMatch(JSON.stringify(data), privateText, 'even data for hidden previews must be safe')
+    for (const item of data.days) assert.doesNotMatch(attr('day-cell', 'aria-label', { ...data, item }), privateText)
+    assert.doesNotMatch(attr('day-summary', 'aria-label', data), privateText)
+    assert.equal(sheet(app, home, 'dayActions').mounted, false)
+    assert.equal(sheet(app, home, 'infoSheet').mounted, false)
+    assert.equal(data.selectedDayDetail, null)
+    assert.deepEqual(app.clipboard, [])
+  }
+  assertPrivate()
+  await tap(app, home, 'prevMonth')
+  assertPrivate()
+  await tap(app, home, 'nextMonth')
+  await tap(app, home, 'onDayTap', { date: '2026-06-03' })
+  assertPrivate()
+  assert.doesNotMatch(JSON.stringify(home.setDataCalls), privateText, 'no transient preview on the bridge')
+  await tap(app, home, tagWith('day-summary').attrs.bindtap)
+  assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+  const data = app.rendered(home)
+  const { periods, memories } = data.selectedDayDetail
+  assert.equal(periods[0].note, '核验甲经期')
+  assert.equal(periods[0].authorLabel, '我记的')
+  assert.match(periods[0].metaText, /经量.*头痛/)
+  assert.match(attr('memory-detail', 'aria-label', { item: memories[0] }), /核验乙散步.*TA 记的/)
+  assert.doesNotMatch(JSON.stringify(data), /核验丙/)
+  await closeSheet(app, home, 'dayActions')
+  assertPrivate()
+  assert.equal(app.rendered(home).selectedDate, '2026-06-03')
+  await tap(app, home, 'openMonthlyRecap')
+  assert.match(app.rendered(home).monthlyRecap.shareText, /核验乙散步/)
+  await closeSheet(app, home, 'infoSheet')
+  assertPrivate()
+})
+
 test('cloud records render the calendar, summary and the selected day detail', async t => {
   const app = homeApp(t, { periods: [period('p1', '2026-06-01', '2026-06-03')], memories: [memory('m1', '2026-06-02', '散步')] })
   const home = await launch(app)
   assert.deepEqual(marked(app, home, 'period'), ['2026-06-01', '2026-06-02', '2026-06-03'])
   assert.deepEqual(marked(app, home, 'memory'), ['2026-06-02'])
   assert.equal(app.rendered(home).monthSummaryLine, '本月 经期 3 天 · 欢乐时光 1 条')
+  await tap(app, home, 'onDayTap', { date: '2026-06-02' })
+  assert.equal(sheet(app, home, 'dayActions').mounted, false)
   await tap(app, home, 'onDayTap', { date: '2026-06-02' })
   const detail = app.rendered(home).selectedDayDetail
   assert.equal(detail.periods[0].range, '6月1⁠日–6月3⁠日')
@@ -99,6 +450,7 @@ test('cold display submits only skeleton geometry until one whole-month frame re
   assert.equal(app.rendered(home).hasLoadedHomeData, false)
   assert.equal(calendarFrames(home), 0, 'the skeleton must not submit a whole month')
   const skeletonRowHeight = app.rendered(home).calendarRowHeightPx
+  const placeholderSize = attr('skeleton-dial', 'style', app.rendered(home))
 
   pendingPeriods.resolve(listed([], 'paired'))
   pendingMemories.resolve(listed([], 'paired'))
@@ -113,6 +465,7 @@ test('cold display submits only skeleton geometry until one whole-month frame re
   assert.equal(reveal.hasLoadedHomeData, true)
   assert.ok(reveal.days.length > 0)
   assert.equal(reveal.calendarRowHeightPx, skeletonRowHeight, 'the skeleton used the revealed month geometry')
+  assert.equal(attr('date-dial', 'style', app.rendered(home)), placeholderSize)
 })
 
 test('whole-month commits include only fields referenced by the day-cell template', async t => {
@@ -151,7 +504,8 @@ test('first show measures the viewport once and later commits reuse it while she
   assert.equal(calendarFrames(home), 1, 'an existing snapshot also reveals one whole month')
   assert.equal(viewportReads, 1, 'first show measures the calendar viewport once')
   const firstRowHeight = app.rendered(home).calendarRowHeightPx
-  assert.equal(firstRowHeight, 74)
+  assert.equal(app.rendered(home).dialSizePx, 128)
+  assert.equal(firstRowHeight, 70.2) // (812 - 84 - 249 - 128) / 5
 
   app.wx.getWindowInfo = () => {
     viewportReads++
@@ -184,6 +538,45 @@ test('a preloaded snapshot on a later month still reveals the current month once
   assert.equal(calendarFrames(home), 1)
 })
 
+test('welcome hearts mount once on pairing and leave the legend immediately usable in both motion modes', async t => {
+  for (const reducedMotion of [false, true]) {
+    await t.test(reducedMotion ? 'reduced' : 'normal', async t => {
+      const app = homeApp(t, { reducedMotion })
+      const home = await launch(app)
+      const hearts = () => visible('welcome-pair', app.rendered(home))
+      assert.equal(hearts(), false)
+      assert.equal(app.share(home).path, '/pages/bind/bind?roomCode=ROOM01')
+      app.hide()
+      app.show()
+      await app.settle()
+      assert.equal(hearts(), false)
+      assert.deepEqual(app.clipboard, [])
+      for (const collection of ['periods', 'memories']) listRoute(app, collection).reply(listed([], 'paired'))
+      await home.onPullDownRefresh()
+      await app.settle()
+      assert.equal(hearts(), true)
+      assert.equal(tagWith('welcome-pair').attrs['aria-hidden'], 'true')
+      assert.equal(app.rendered(home).partnerInvite, false)
+      await tap(app, home, tagWith('partner-welcome').attrs.bindtap)
+      assert.equal(sheet(app, home, 'infoSheet').name, '日历图例')
+      await closeSheet(app, home, 'infoSheet')
+      const start = home.setDataCalls.length
+      await home.onPullDownRefresh()
+      await app.settle()
+      assert.equal(hearts(), true)
+      assert.ok(home.setDataCalls.slice(start).every(patch => patch.partnerWelcome !== false))
+      app.hide()
+      app.show()
+      await app.settle()
+      assert.equal(hearts(), false)
+      app.wx.reLaunch({ url: '/pages/index/index' })
+      await app.settle()
+      assert.equal(visible('welcome-pair', app.rendered(app.currentPage)), false)
+      assert.equal(roomLookups(app), 0)
+    })
+  }
+})
+
 test('navbar legend button and one-time partner welcome both open the legend directly', async t => {
   const app = homeApp(t, { roomStatus: 'paired', storage: { roomCode: 'ROOM01', partnerWelcome: 'pending' } })
   const home = await launch(app)
@@ -205,7 +598,7 @@ test('navbar legend button and one-time partner welcome both open the legend dir
 test('legend entries and band samples stay in initial data instead of calendar commits', async t => {
   const app = homeApp(t, { roomStatus: 'paired' })
   const home = await launch(app)
-  assert.equal(home.data.legendItems.length, 6)
+  assert.equal(home.data.legendItems.length, 7)
   assert.deepEqual(home.data.periodBandSample, {
     cellClass: 'period period-single',
     parts: [{ kind: 'band', className: 'period-band', text: '' }]
@@ -283,9 +676,9 @@ function renderedSheet(data, id) {
     maskName: renderWxmlAttribute(mask.attrs['aria-label'], data)
   }
 }
-const openers = { monthPicker: 'openMonthPicker', dayActions: 'onDayTap', infoSheet: 'openPredictionSheet' }
+const openers = { monthPicker: 'openMonthPicker', dayActions: 'openSelectedDay', infoSheet: 'openPredictionSheet' }
 const closers = { monthPicker: 'closeMonthPicker', dayActions: 'closeDayActions', infoSheet: 'closeInfoSheet' }
-async function openSheet(app, home, id) { await tap(app, home, openers[id], id === 'dayActions' ? { date: '2026-06-10' } : {}) }
+async function openSheet(app, home, id) { await tap(app, home, openers[id]) }
 async function closeSheet(app, home, id) { await tap(app, home, closers[id]); await app.advance(200); app.commit(home) }
 async function selectMonth(app, home, year, month) {
   await tap(app, home, 'openMonthPicker')
@@ -299,7 +692,8 @@ async function selectMonth(app, home, year, month) {
 }
 async function day(app, home, date) {
   assert.ok(app.rendered(home).days.some(item => item.date === date), 'tap a date actually displayed in the grid')
-  await tap(app, home, 'onDayTap', { date })
+  if (app.rendered(home).selectedDate !== date) await tap(app, home, 'onDayTap', { date })
+  await tap(app, home, 'openSelectedDay')
 }
 function navigation(app) { return app.navigation.filter(call => call.method === 'navigateTo').map(call => call.url) }
 async function back(app) { app.wx.navigateBack(); await app.settle() }
@@ -390,19 +784,19 @@ test('a refresh that only changes pairing re-projects an open day detail with re
   const periods = [{ ...period('p1', '2026-06-01', '2026-06-03'), createdByMe: false }]
   const app = homeApp(t, { roomStatus: 'waiting', periods })
   const home = await launch(app)
-  await day(app, home, '2026-06-02')
-  assert.deepEqual(selectedPeriodAuthors(app, home), [undefined])
-  listRoute(app, 'periods').reply(listed(periods, 'paired'))
-  listRoute(app, 'memories').reply(listed([], 'paired'))
-  app.hide(); app.show(); await app.settle()
-  app.commit(home)
-  assert.equal(sheet(app, home, 'dayActions').mounted, true)
-  assert.deepEqual(selectedPeriodAuthors(app, home), ['TA 记的'])
-  listRoute(app, 'periods').reply(listed(periods, 'waiting'))
-  listRoute(app, 'memories').reply(listed([], 'waiting'))
-  app.hide(); app.show(); await app.settle()
-  app.commit(home)
-  assert.deepEqual(selectedPeriodAuthors(app, home), [undefined], 'TA left: the Room is waiting again')
+  for (const [status, before, after] of [['paired', undefined, 'TA 记的'], ['waiting', 'TA 记的', undefined]]) {
+    const pending = listRoute(app, 'periods').defer()
+    listRoute(app, 'memories').reply(listed([], status))
+    const task = home.onPullDownRefresh()
+    await day(app, home, '2026-06-02')
+    assert.deepEqual(selectedPeriodAuthors(app, home), [before])
+    pending.resolve(listed(periods, status))
+    await task
+    await app.settle()
+    assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+    assert.deepEqual(selectedPeriodAuthors(app, home), [after])
+    await closeSheet(app, home, 'dayActions')
+  }
 })
 
 const ownershipScreens = [
@@ -516,8 +910,35 @@ test('empty rooms show the first-record guide and records supply status, recap a
   assert.equal(visible('back-today-inline', app.rendered(home)), false)
 })
 
+test('Jade returns from another day this month, resets the target and keeps quick entries on today', async t => {
+  const app = jadeApp(t)
+  const home = await launch(app)
+  const initialStatus = app.rendered(home).homeStatus
+  await tap(app, home, 'onDayTap', { date: '2026-06-03' })
+  const browsing = app.rendered(home)
+  assert.equal(visible('back-today-inline', browsing), true)
+  assert.deepEqual(browsing.homeStatus, initialStatus)
+  await tap(app, home, 'quickMemory')
+  assert.equal(navigation(app).at(-1), '/pages/memory/edit/edit?date=2026-06-22')
+  await back(app)
+  await tap(app, home, 'quickPeriod')
+  assert.equal(app.rendered(app.currentPage).startDate, '2026-06-22')
+  await back(app)
+  assert.equal(app.rendered(home).selectedDate, '2026-06-03')
+  await tap(app, home, attr('back-today-inline', 'bindtap', browsing))
+  assert.equal(app.rendered(home).selectedDate, '2026-06-22')
+  assert.equal(visible('back-today-inline', app.rendered(home)), false)
+  await tap(app, home, 'nextMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-07-22')
+  await tap(app, home, 'prevMonth')
+  await tap(app, home, 'onDayTap', { date: '2026-06-21' })
+  await tap(app, home, 'onDayTap', { date: '2026-06-22' })
+  assert.equal(visible('back-today-inline', app.rendered(home)), false)
+})
+
 test('inline back-to-today preserves sticky geometry and triggers the today halo without shifting the month title', async t => {
-  const app = homeApp(t)
+  // July and June both have five rows: only the inline today control changes.
+  const app = homeApp(t, { now: '2026-07-26T12:00:00+08:00' })
   const home = await launch(app)
   const current = app.rendered(home)
   assert.equal(visible('back-today-inline', current), false)
@@ -630,6 +1051,71 @@ test('real day rows open their own editor and blank days offer dated actions', a
   assert.equal(navigation(app).at(-1), '/pages/memory/edit/edit?date=2026-06-26')
 })
 
+test('same-day rows edit only their own identity and reject deleted, moved or mismatched records', async t => {
+  const date = '2026-06-03'
+  const periods = [
+    { ...period('first', '2026-06-01', '2026-06-05'), createdByMe: true },
+    { ...period('second', date, '', 'ongoing'), createdByMe: false }
+  ]
+  const memories = [memory('first', date, '一起散步'), { ...memory('second', date, '看星星'), createdByMe: false }]
+  const app = homeApp(t, { periods, memories, roomStatus: 'paired' })
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date })
+  for (const [kind, id, author] of [
+    ['period', 'first', '我记的'], ['period', 'second', 'TA 记的'],
+    ['memory', 'first', undefined], ['memory', 'second', 'TA 记的']
+  ]) {
+    await tap(app, home, 'openSelectedDay')
+    const data = app.rendered(home)
+    const rows = kind === 'period' ? data.selectedDayDetail.periods : data.selectedDayDetail.memories
+    const item = rows.find(row => row.recordId === id)
+    assert.equal(item.authorLabel, author)
+    const row = kind + '-detail'
+    await tap(app, home, attr(row, 'bindtap', data), {
+      kind: attr(row, 'data-kind', data), id: attr(row, 'data-id', { ...data, item })
+    })
+    assert.equal(app.currentPage.route, 'pages/' + kind + '/edit/edit')
+    assert.equal(app.rendered(app.currentPage).id, id)
+    assert.equal(app.rendered(app.currentPage).authorLabel, author)
+    assertRedacted(app.rendered(home))
+    await back(app)
+  }
+  const pending = listRoute(app, 'memories').defer()
+  const task = home.onPullDownRefresh()
+  await tap(app, home, 'openSelectedDay')
+  pending.resolve(listed([memory('replacement', date), memory('second', '2026-06-05')], 'paired'))
+  await task
+  await app.settle()
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(item => item.recordId), ['replacement'])
+  for (const dataset of [{ kind: 'memory', id: 'first', index: 0 }, { kind: 'memory', id: 'second' }, { kind: 'unknown', id: 'first' }]) {
+    await tap(app, home, 'onDayRecordTap', dataset)
+    assert.equal(navigation(app).length, 4)
+  }
+  await tap(app, home, 'onDayRecordTap', { kind: 'memory', id: 'replacement' })
+  assert.equal(app.rendered(app.currentPage).id, 'replacement')
+})
+
+test('refreshing an open day switches between actions and details when its first row arrives or last row disappears', async t => {
+  const app = homeApp(t)
+  const home = await launch(app)
+  const date = '2026-06-03'
+  for (const rows of [[period('added', date)], []]) {
+    const pending = listRoute(app, 'periods').defer()
+    const task = home.onPullDownRefresh()
+    await day(app, home, date)
+    assert.equal(visible('day-detail-list', app.rendered(home)), !rows.length)
+    pending.resolve(listed(rows, 'waiting'))
+    await task
+    await app.settle()
+    const data = app.rendered(home)
+    assert.equal(data.selectedDate, date)
+    assert.equal(visible('day-detail-list', data), Boolean(rows.length))
+    assert.equal(data.dayDetailFade, Boolean(rows.length))
+    assert.deepEqual(data.selectedDayDetail.actions.map(item => item.key), rows.length ? ['memory'] : ['period', 'memory'])
+    await closeSheet(app, home, 'dayActions')
+  }
+})
+
 test('blank day actions reject the retired detail action and show no empty record state', async t => {
   const app = homeApp(t)
   const home = await launch(app)
@@ -640,6 +1126,27 @@ test('blank day actions reject the retired detail action and show no empty recor
   assert.equal(app.rendered(home).daySheetMode, 'actions')
   assert.equal(visible('day-detail-list', app.rendered(home)), false)
   assert.equal(visible('day-detail-empty', app.rendered(home)), false)
+})
+
+test('future days expose only an explanation and reject record and action taps even with dated records', async t => {
+  const date = '2026-06-30'
+  const app = homeApp(t, {
+    periods: [{ ...period('p', date), note: '未来备注' }],
+    memories: [memory('m', date, '未来正文')]
+  })
+  const home = await launch(app)
+  await day(app, home, date)
+  const data = app.rendered(home)
+  assert.equal(visible('future-notice', data), true)
+  assert.equal(visible('day-detail-list', data), false)
+  assert.deepEqual(data.selectedDayDetail.actions, [])
+  assert.doesNotMatch(JSON.stringify(data), /未来备注|未来正文|编辑这次经期|编辑欢乐时光/)
+  for (const [kind, id] of [['period', 'p'], ['memory', 'm']]) {
+    await tap(app, home, 'onDayRecordTap', { kind, id })
+    await tap(app, home, 'onDayActionTap', { action: kind })
+  }
+  assert.deepEqual(navigation(app), [])
+  assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
 })
 
 test('future dates keep holiday and workday meanings with a persistent no-record notice', async t => {
@@ -674,6 +1181,60 @@ test('future dates keep holiday and workday meanings with a persistent no-record
   await day(app, home, '2020-05-23')
   assert.equal(app.rendered(home).selectedDateLabel, '2020年5月23⁠日 周六')
   assert.equal(app.rendered(home).selectedDateSubtitle, '闰四月初一')
+})
+
+test('Jade keeps the chosen day after a month change and midnight while forecasts and actions advance', async t => {
+  const app = homeApp(t, {
+    now: '2026-07-31T23:59:59',
+    periods: [period('may', '2026-05-18', '2026-05-22'), period('june', '2026-06-15', '2026-06-19'), period('july', '2026-07-13', '2026-07-17')]
+  })
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-07-20' })
+  await tap(app, home, 'nextMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-08-20')
+  assert.equal(app.rendered(home).homeStatus.countdownText, '还有 10 天')
+  await tap(app, home, 'openMonthPicker')
+  app.hide()
+  await app.advance(2000)
+  app.show()
+  await app.settle()
+  const data = app.rendered(home)
+  assert.deepEqual(data.jumpMonths.filter(item => item.isRealTodayMonth).map(item => item.value), [7])
+  assert.equal(data.homeStatus.countdownText, '还有 9 天')
+  assert.deepEqual(marked(app, home, 'today'), ['2026-08-01'])
+  assert.deepEqual(marked(app, home, 'selected'), ['2026-08-20'])
+  await closeSheet(app, home, 'monthPicker')
+  await tap(app, home, 'onDayTap', { date: '2026-08-20' })
+  assert.equal(sheet(app, home, 'dayActions').mounted, false)
+  await tap(app, home, 'onDayTap', { date: '2026-08-20' })
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions, [])
+  await closeSheet(app, home, 'dayActions')
+  await day(app, home, '2026-08-01')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '记欢乐时光'])
+})
+
+test('Jade holds a month-only landing across midnight until today resumes following', async t => {
+  const app = homeApp(t, { now: '2026-01-31T23:59:59' })
+  const home = await launch(app)
+  await swipe(app, home, -80)
+  assert.equal(app.rendered(home).selectedDate, '2026-02-28')
+  app.hide()
+  await app.advance(2000)
+  app.show()
+  await app.settle()
+  assert.deepEqual(marked(app, home, 'today'), ['2026-02-01'])
+  assert.deepEqual(marked(app, home, 'selected'), ['2026-02-28'])
+  assert.equal(visible('back-today-inline', app.rendered(home)), true)
+  await tap(app, home, 'nextMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-03-31')
+  await tap(app, home, 'jumpToToday')
+  assert.equal(app.rendered(home).selectedDate, '2026-02-01')
+  app.hide()
+  await app.advance(24 * 60 * 60 * 1000)
+  app.show()
+  await app.settle()
+  assert.equal(app.rendered(home).selectedDate, '2026-02-02')
+  assert.equal(visible('back-today-inline', app.rendered(home)), false)
 })
 
 test('returning on a later day updates status and editor dates even when cloud records are unchanged', async t => {
@@ -720,8 +1281,14 @@ test('day titles and quick entries keep the rendered today across midnight until
   await tap(app, home, 'quickPeriod')
   assert.equal(navigation(app).at(-1), '/pages/period/edit/edit?id=live&startDate=2026-12-25&endDate=2026-12-31&status=known-end&intent=complete')
   await back(app)
+  assert.deepEqual(marked(app, home, 'selected'), ['2027-01-01'])
+  assert.deepEqual(marked(app, home, 'today'), ['2027-01-01'])
+  assert.equal(app.rendered(home).showBackToToday, false)
+  await tap(app, home, 'prevMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-12-01')
   await tap(app, home, 'nextMonth')
   const january = app.rendered(home)
+  assert.equal(january.selectedDate, '2027-01-01')
   assert.equal(january.showBackToToday, false)
   assert.equal(january.homeStatus.text, '经期第 8 天 · 比预期多 3 天')
   assert.deepEqual(january.days.filter(item => item.isToday).map(item => item.date), ['2027-01-01'])
@@ -730,9 +1297,7 @@ test('day titles and quick entries keep the rendered today across midnight until
   assert.equal(navigation(app).at(-1), '/pages/memory/edit/edit?date=2027-01-01')
 })
 
-test('a calendar render samples today once even when the system clock crosses midnight during projection', async t => {
-  const app = homeApp(t, { now: '2026-12-31T23:59:59', periods: [period('live', '2026-12-25', '', 'ongoing')] })
-  const home = await launch(app)
+function acrossMidnight(action) {
   const Clock = global.Date
   let todayReads = 0
   function MidnightDate(...args) {
@@ -743,13 +1308,45 @@ test('a calendar render samples today once even when the system clock crosses mi
   Object.setPrototypeOf(MidnightDate, Clock)
   try {
     global.Date = MidnightDate
-    app.dispatch(home, 'nextMonth')
+    action()
   } finally {
     global.Date = Clock
   }
+  assert.equal(todayReads, 1)
+}
+
+test('Jade reveals a preloaded calendar with one sample even across New Year', async t => {
+  const app = homeApp(t, { now: '2026-12-31T23:59:59' })
+  await launch(app)
+  acrossMidnight(() => app.launch('/pages/index/index'))
+  await app.settle()
+  const home = app.currentPage
+  assert.equal(calendarFrames(home), 1)
+  assert.deepEqual(marked(app, home, 'today'), ['2026-12-31'])
+  assert.equal(app.rendered(home).selectedDate, '2026-12-31')
+})
+
+test('Jade uses one date for the today button, month picker and future restrictions', async t => {
+  const app = homeApp(t, { now: '2026-12-31T23:59:59' })
+  const home = await launch(app)
+  await tap(app, home, 'prevMonth')
+  await tap(app, home, 'openMonthPicker')
+  acrossMidnight(() => app.dispatch(home, 'jumpToToday'))
   await app.settle()
   const data = app.rendered(home)
-  assert.equal(todayReads, 1)
+  assert.equal(data.selectedDate, '2026-12-31')
+  assert.deepEqual(data.jumpMonths.filter(item => item.isRealTodayMonth).map(item => item.value), [11])
+  await app.advance(200)
+  await tap(app, home, 'openSelectedDay')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '记欢乐时光'])
+})
+
+test('a calendar render samples today once even when the system clock crosses midnight during projection', async t => {
+  const app = homeApp(t, { now: '2026-12-31T23:59:59', periods: [period('live', '2026-12-25', '', 'ongoing')] })
+  const home = await launch(app)
+  acrossMidnight(() => app.dispatch(home, 'nextMonth'))
+  await app.settle()
+  const data = app.rendered(home)
   assert.equal(data.showBackToToday, true)
   assert.equal(data.homeStatus.text, '经期第 7 天 · 比预期多 2 天')
   assert.equal(data.periodQuickLabel, '经期第 7 天 · 记结束')
@@ -837,10 +1434,16 @@ for (const id of Object.keys(openers)) {
   test(`${id} enters in two poses, leaves for the exit duration, and can reopen mid-leave`, async t => {
     const app = homeApp(t, { autoCommit: false })
     const home = await launch(app)
-    app.dispatch(home, openers[id], event(id === 'dayActions' ? { date: '2026-06-10' } : {}))
+    app.dispatch(home, openers[id], event())
     app.commit(home)
     assert.equal(sheet(app, home, id).pose, 'sheet-closed')
-    assert.equal(classes('page', app.rendered(home)).includes('page-obscured'), false)
+    assert.equal(classes('page', app.rendered(home)).includes('page-obscured'), true)
+    assert.equal(app.tabBar.visible, false)
+    assert.equal(app.rendered(home).sheetExitGuard, true)
+    const calls = app.cloud.calls.length
+    home.onPullDownRefresh()
+    assert.equal(app.platformCalls.stopPullDownRefresh.length, 1)
+    assert.equal(app.cloud.calls.length, calls)
     await app.settle(); app.commit(home)
     assert.equal(sheet(app, home, id).pose, 'sheet-open')
     assert.equal(classes('page', app.rendered(home)).includes('page-obscured'), true)
@@ -866,7 +1469,7 @@ for (const id of Object.keys(openers)) {
   })
 }
 
-test('close controls start leaving in their first rendered frame and retain content until unmount', async t => {
+test('close controls start leaving and remove private content in their first frame, retaining the shell until unmount', async t => {
   const app = homeApp(t, { autoCommit: false })
   const home = await launch(app)
   for (const id of Object.keys(openers)) {
@@ -883,11 +1486,253 @@ test('close controls start leaving in their first rendered frame and retain cont
     }
     app.commit(home)
     assert.equal(sheet(app, home, id).name, renderedSheet(before, id).name)
-    if (id === 'dayActions') assert.deepEqual(app.rendered(home).selectedDayDetail, before.selectedDayDetail)
+    if (id === 'dayActions') {
+      assert.equal(app.rendered(home).selectedDayDetail, null)
+      assert.equal(app.rendered(home).selectedDateSubtitle, before.selectedDateSubtitle)
+    }
     await app.advance(200)
     app.commit(home)
     assert.equal(sheet(app, home, id).pose, 'unmounted')
     if (id === 'dayActions') assert.equal(app.rendered(home).selectedDayDetail, null)
+  }
+})
+
+const privatePanels = { dayActions: 'openSelectedDay', infoSheet: 'openMonthlyRecap' }
+function privateHome(t) {
+  return homeApp(t, {
+    roomStatus: 'paired',
+    selectors: { '.sheet-slide-dayActions': { height: 400 }, '.sheet-slide-infoSheet': { height: 400 } },
+    periods: [{ ...period('p', '2026-06-03'), note: '私密甲', symptoms: ['headache'], flow: 'heavy', createdByMe: true }],
+    memories: [{ ...memory('m', '2026-06-03', '私密乙'), createdByMe: false }]
+  })
+}
+
+function assertRedacted(data) {
+  assert.equal(data.selectedDate, '2026-06-03')
+  assert.equal(data.selectedDayDetail, null)
+  assert.equal(data.monthlyRecap, null)
+  assert.doesNotMatch(JSON.stringify(data), /私密|我记的|TA 记的|经量|头痛|heavy|headache|authorLabel|createdByMe/)
+}
+
+async function leavePanel(app, home, id, exit) {
+  const { mask, slide } = sheetTags(id)
+  if (exit === 'drag') {
+    const currentTarget = { dataset: { sheet: id } }
+    const touch = { identifier: 1, pageX: 100, pageY: 100 }
+    const end = { ...touch, pageY: 240 }
+    app.dispatch(home, 'sheetDrag.touchStart', { currentTarget, touches: [touch] })
+    app.dispatch(home, 'sheetDrag.touchMove', { currentTarget, touches: [end] })
+    await app.advance(80)
+    app.dispatch(home, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [end] })
+  } else {
+    const close = tags.slice(tags.indexOf(slide)).find(tag => tag.classes.includes('sheet-close'))
+    const back = tags.find(tag => tag.attrs.bindbeforeleave === 'onSheetSystemBack')
+    const handler = { mask: mask.attrs.bindtap, close: close.attrs.bindtap, back: back.attrs.bindbeforeleave }
+    app.dispatch(home, handler[exit], event())
+  }
+  await app.settle()
+}
+
+test('day and recap redact on close, mask, drag and system back before any late tap or unmount', async t => {
+  const app = privateHome(t)
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-06-03' })
+  for (const [id, open] of Object.entries(privatePanels)) {
+    const { mask, slide } = sheetTags(id)
+    const hidden = (node, data) => expression(node.attrs['aria-hidden'], { sheetPhase: data[id + 'Phase'], sheetCovered: false })
+    for (const exit of ['close', 'mask', 'drag', 'back']) {
+      await tap(app, home, open)
+      const frame = { ...app.rendered(home) }
+      assert.match(JSON.stringify(frame), /私密乙/)
+      for (const node of [mask, slide]) assert.equal(hidden(node, frame), false)
+      const start = home.setDataCalls.length
+      await leavePanel(app, home, id, exit)
+      assert.equal(sheet(app, home, id).pose, 'sheet-leaving', id + ': ' + exit)
+      for (const patch of home.setDataCalls.slice(start)) {
+        Object.assign(frame, patch)
+        assertRedacted(frame)
+        assert.equal(frame.pageObscured, true)
+        for (const node of [mask, slide]) assert.equal(hidden(node, frame), true)
+      }
+      await tap(app, home, 'onDayRecordTap', { kind: 'period', id: 'p' })
+      await tap(app, home, 'onDayActionTap', { action: 'memory' })
+      await tap(app, home, 'copyMonthlyRecap')
+      assert.deepEqual(navigation(app), [])
+      assert.deepEqual(app.clipboard, [])
+      await app.advance(200)
+      assertRedacted(app.rendered(home))
+      assert.equal(sheet(app, home, id).mounted, false)
+      assert.equal(app.tabBar.visible, true)
+    }
+  }
+})
+
+test('an upper sheet blocks reading and tapping the day below until it unmounts', async t => {
+  const app = privateHome(t)
+  const home = await launch(app)
+  await day(app, home, '2026-06-03')
+  const raw = readRaw('pages/index/index.wxml')
+  const call = wxmlOpeningTags(raw).find(tag => tag.attrs.data?.includes("sheetId: 'dayActions'"))
+  const { slide, mask } = sheetTags('dayActions')
+  function checkReading(hidden) {
+    const scope = evaluateWxmlExpression(call.attrs.data.slice(1, -1), app.rendered(home))
+    for (const node of [slide, mask]) assert.equal(expression(node.attrs['aria-hidden'], { sheetCovered: false, ...scope }), hidden)
+  }
+  checkReading(false)
+  for (const id of ['monthPicker', 'infoSheet']) {
+    await openSheet(app, home, id)
+    for (const phase of ['sheet-open', 'sheet-leaving']) {
+      assert.equal(sheet(app, home, id).pose, phase)
+      checkReading(true)
+      await tap(app, home, 'onDayRecordTap', { kind: 'period', id: 'p' })
+      await tap(app, home, 'onDayActionTap', { action: 'memory' })
+      assert.deepEqual(navigation(app), [])
+      if (phase === 'sheet-open') await tap(app, home, closers[id])
+    }
+    await app.advance(200)
+    checkReading(false)
+  }
+  await tap(app, home, 'onDayRecordTap', { kind: 'period', id: 'p' })
+  assert.equal(app.rendered(app.currentPage).id, 'p')
+})
+
+test('only the open panel accepts edits, dated actions and copies, never a tap queued before reopen', async t => {
+  const app = privateHome(t)
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-06-03' })
+  for (const [id, open] of Object.entries(privatePanels)) {
+    const controls = id === 'dayActions' ? ['period-detail', 'memory-detail', 'sheet-action'] : ['copy-recap']
+    function sendTaps(data) {
+      const detail = data.selectedDayDetail
+      for (const name of controls) {
+        const node = tagWith(name)
+        const item = detail && ({ 'period-detail': detail.periods[0], 'memory-detail': detail.memories[0], 'sheet-action': detail.actions[0] })[name]
+        const dataset = {}
+        for (const [key, binding] of Object.entries(node.attrs)) {
+          if (key.startsWith('data-')) dataset[key.slice(5)] = renderWxmlAttribute(binding, { ...data, item })
+        }
+        app.dispatch(home, node.attrs.bindtap, event(dataset))
+      }
+    }
+    app.dispatch(home, open)
+    app.commit(home)
+    assert.equal(sheet(app, home, id).pose, 'sheet-closed')
+    sendTaps(app.rendered(home))
+    await app.settle()
+    assert.deepEqual(navigation(app), [])
+    assert.deepEqual(app.clipboard, [])
+    const old = app.rendered(home)
+    await tap(app, home, closers[id])
+    await tap(app, home, open)
+    sendTaps(old)
+    await app.settle()
+    assert.deepEqual(navigation(app), [])
+    assert.deepEqual(app.clipboard, [])
+    assert.equal(sheet(app, home, id).pose, 'sheet-open')
+    if (id === 'infoSheet') {
+      sendTaps(app.rendered(home))
+      await app.settle()
+      assert.deepEqual(app.clipboard, [app.rendered(home).monthlyRecap.shareText])
+    }
+    await closeSheet(app, home, id)
+  }
+})
+
+test('a refresh during leave cannot republish private rows; reopening shows only current details', async t => {
+  const app = privateHome(t)
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-06-03' })
+  for (const [id, open] of Object.entries(privatePanels)) {
+    const pending = listRoute(app, 'memories').defer()
+    listRoute(app, 'periods').reply(listed([], 'paired'))
+    const task = home.onPullDownRefresh()
+    await tap(app, home, open)
+    await tap(app, home, closers[id])
+    const start = home.setDataCalls.length
+    const note = '私密新内容' + id
+    pending.resolve(listed([memory('new', '2026-06-03', note)], 'paired'))
+    await task
+    await app.settle()
+    assertRedacted(app.rendered(home))
+    assert.doesNotMatch(JSON.stringify(home.setDataCalls.slice(start)), /私密/)
+    await tap(app, home, open)
+    await app.advance(200)
+    assert.equal(sheet(app, home, id).pose, 'sheet-open')
+    const data = app.rendered(home)
+    if (id === 'dayActions') assert.equal(data.selectedDayDetail.memories[0].note, note)
+    else assert.ok(data.monthlyRecap.shareText.includes(note))
+    assert.doesNotMatch(JSON.stringify(data), /私密乙/)
+    await closeSheet(app, home, id)
+  }
+})
+
+test('background and tab switches discard private panels before hiding and retain the selection on return', async t => {
+  const app = privateHome(t)
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-06-03' })
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+  for (const [id, open] of Object.entries(privatePanels)) {
+    for (const switchTab of [false, true]) {
+      await tap(app, home, open)
+      const frame = { ...app.rendered(home) }
+      assert.match(JSON.stringify(frame), /私密乙/)
+      const start = home.setDataCalls.length
+      if (switchTab) app.wx.switchTab({ url: '/pages/settings/settings' })
+      else app.hide()
+      await app.settle()
+      assertRedacted(Object.assign(frame, home.setDataCalls[start]))
+      assert.equal(app.rendered(home).pageHidden, true)
+      assert.equal(sheet(app, home, id).mounted, false)
+      await tap(app, home, open)
+      assertRedacted(app.rendered(home))
+      if (switchTab) app.wx.switchTab({ url: '/pages/index/index' })
+      else app.show()
+      await app.settle()
+      assertRedacted(app.rendered(home))
+      assert.equal(app.rendered(home).pageObscured, false)
+      assert.equal(app.tabBar.visible, true)
+    }
+  }
+})
+
+test('relaunch cancels pending private panel exits without unlocking the next home', async t => {
+  const app = privateHome(t)
+  const home = await launch(app)
+  await day(app, home, '2026-06-03')
+  await tap(app, home, 'closeDayActions')
+  const replacement = await launch(app)
+  await tap(app, replacement, 'openMonthlyRecap')
+  await app.advance(200)
+  assert.equal(sheet(app, replacement, 'infoSheet').pose, 'sheet-open')
+  assert.equal(app.tabBar.visible, false)
+  await closeSheet(app, replacement, 'infoSheet')
+  assert.equal(app.tabBar.visible, true)
+})
+
+test('loss of Room access while reading dismisses private panels and prevents late reopening', async t => {
+  for (const [id, open] of Object.entries(privatePanels)) {
+    const app = privateHome(t)
+    const home = await launch(app)
+    const denied = { code: -1, errorCode: 'ROOM_ACCESS_DENIED' }
+    app.cloud.when('getMyRoom').reply({ code: 0, room: null })
+    const periods = listRoute(app, 'periods').defer()
+    const memories = listRoute(app, 'memories').defer()
+    const task = home.onPullDownRefresh()
+    await tap(app, home, 'onDayTap', { date: '2026-06-03' })
+    await tap(app, home, open)
+    assert.match(JSON.stringify(app.rendered(home)), /私密乙/)
+    periods.resolve(denied)
+    memories.resolve(denied)
+    await task
+    await app.settle()
+    assert.equal(app.rendered(home).noRoom, true)
+    assert.equal(sheet(app, home, id).mounted, false)
+    await tap(app, home, open)
+    assert.equal(app.rendered(home).selectedDate, '2026-06-26')
+    assert.equal(app.rendered(home).pageObscured, false)
+    assert.equal(app.rendered(home).selectedDayDetail, null)
+    assert.equal(app.rendered(home).monthlyRecap, null)
+    assert.doesNotMatch(JSON.stringify(app.rendered(home)), /私密|我记的|TA 记的|经量|头痛/)
   }
 })
 
@@ -1289,6 +2134,57 @@ function assertCalendarFrames(before, patches) {
   }
 }
 
+test('Jade restores January 31 after either February until a tap replaces the target day', async t => {
+  const app = homeApp(t, { now: '2026-01-15T12:00:00' })
+  const home = await launch(app)
+  for (const [year, last] of [[2026, '2026-02-28'], [2024, '2024-02-29']]) {
+    await selectMonth(app, home, year, 0)
+    await tap(app, home, 'onDayTap', { date: year + '-01-31' })
+    await tap(app, home, 'nextMonth')
+    assert.deepEqual(marked(app, home, 'selected'), [last])
+    await swipe(app, home, -80)
+    assert.deepEqual(marked(app, home, 'selected'), [year + '-03-31'])
+    await selectMonth(app, home, year, 1)
+    assert.deepEqual(marked(app, home, 'selected'), [last])
+    await tap(app, home, 'onDayTap', { date: year + '-02-20' })
+    await tap(app, home, 'nextMonth')
+    const date = year + '-03-20'
+    assert.deepEqual(marked(app, home, 'selected'), [date])
+    await tap(app, home, 'onDayTap', { date })
+    assert.equal(sheet(app, home, 'dayActions').mounted, false)
+    await tap(app, home, 'onDayTap', { date })
+    assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+    await closeSheet(app, home, 'dayActions')
+  }
+  assert.deepEqual(app.cloud.calls.map(call => call.data.action), ['list', 'list'])
+})
+
+test('Jade crosses years by arrow, swipe and picker without reading lists or accepting a cancelled jump', async t => {
+  const app = homeApp(t, { now: '2026-12-26T12:00:00' })
+  const home = await launch(app)
+  await tap(app, home, 'onDayTap', { date: '2026-12-31' })
+  await tap(app, home, 'openMonthPicker')
+  await tap(app, home, 'shiftJumpYear', { delta: 1 })
+  await tap(app, home, 'closeMonthPicker')
+  assert.equal(sheet(app, home, 'monthPicker').pose, 'sheet-leaving')
+  await tap(app, home, 'selectJumpMonth', { month: 1 })
+  await app.advance(200)
+  assert.deepEqual(marked(app, home, 'selected'), ['2026-12-31'])
+  await tap(app, home, 'onDayTap', { date: '2026-12-31' })
+  assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+  await closeSheet(app, home, 'dayActions')
+  await tap(app, home, 'nextMonth')
+  assert.equal(app.rendered(home).selectedDate, '2027-01-31')
+  await swipe(app, home, 80)
+  assert.equal(app.rendered(home).selectedDate, '2026-12-31')
+  await selectMonth(app, home, 2027, 1)
+  assert.equal(app.rendered(home).selectedDate, '2027-02-28')
+  await selectMonth(app, home, 2026, 11)
+  assert.equal(app.rendered(home).selectedDate, '2026-12-31')
+  assert.equal(sheet(app, home, 'dayActions').mounted, false)
+  assert.deepEqual(app.cloud.calls.map(call => call.data.action), ['list', 'list'])
+})
+
 test('month picker year browsing preserves the active month and one month selection commits once', async t => {
   const app = homeApp(t, { now: '2026-11-08T12:00:00+08:00' })
   const home = await launch(app)
@@ -1385,13 +2281,20 @@ for (const [year, month, blockedArrow, dx] of [[2001, 0, 'prevMonth', 80], [2035
   test(`month arrows, WXS swipe and year stepper stop quietly at ${year}-${month + 1}`, async t => {
     const app = homeApp(t)
     const home = await launch(app)
+    await tap(app, home, 'onDayTap', { date: '2026-06-20' })
     await selectMonth(app, home, year, month)
+    const selected = year === 2001 ? '2001-01-20' : '2035-12-20'
+    assert.deepEqual(marked(app, home, 'selected'), [selected])
     const arrow = tags.find(tag => tag.attrs.bindtap === blockedArrow)
     assert.equal(renderWxmlAttribute(arrow.attrs['aria-disabled'], app.rendered(home)), 'true')
     assert.ok(renderWxmlClasses(arrow.attrs.class, app.rendered(home)).includes('disabled'))
     const before = app.rendered(home).days
+    const frames = calendarFrames(home)
     await tap(app, home, blockedArrow)
     await swipe(app, home, dx)
+    assert.equal(calendarFrames(home), frames)
+    assert.deepEqual(marked(app, home, 'selected'), [selected])
+    assert.equal(sheet(app, home, 'dayActions').mounted, false)
     assert.deepEqual([app.rendered(home).year, app.rendered(home).month], [year, month])
     assert.deepEqual(app.rendered(home).days, before)
     assert.deepEqual(app.wx.toasts, [])
@@ -1404,6 +2307,8 @@ for (const [year, month, blockedArrow, dx] of [[2001, 0, 'prevMonth', 80], [2035
     await tap(app, home, 'shiftJumpYear', { delta: -delta })
     assert.equal(app.rendered(home).jumpYear, year - delta)
     await tap(app, home, 'jumpToToday')
+    assert.equal(app.rendered(home).selectedDate, '2026-06-26')
+    assert.deepEqual(app.cloud.calls.map(call => call.data.action), ['list', 'list'])
     assert.equal(renderWxmlAttribute(arrow.attrs['aria-disabled'], app.rendered(home)), 'false')
   })
 }
@@ -1419,6 +2324,8 @@ test('real calendar WXS touchcancel resets without flipping and allows a later s
   app.dispatch(home, 'monthSwipe.touchCancel', { changedTouches: [end] })
   await app.settle()
   app.commit(home)
+  assert.equal(app.rendered(home).selectedDate, before.selectedDate)
+  assert.equal(sheet(app, home, 'dayActions').mounted, false)
   assert.deepEqual([app.rendered(home).year, app.rendered(home).month], [before.year, before.month])
   assert.deepEqual(app.rendered(home).days, before.days)
   await swipe(app, home, -80)

@@ -1024,6 +1024,45 @@ test('Room membership lifecycle preserves records for creator recovery and isola
   })
 })
 
+test('only the remaining member can read both collections until archive, then explicit creator recovery restores access', async () => {
+  const roomCode = 'ROOM01'
+  const db = createFakeDb({
+    periods: [{ _id: 'shared-period', roomCode, createdBy: 'first', startDate: '2026-06-01', endDate: '2026-06-05' }],
+    memories: [{ _id: 'shared-memory', roomCode, createdBy: 'second', date: '2026-06-03', note: 'shared' }]
+  })
+  const lifecycle = createRoomMembershipLifecycle({ db, serverDate: () => SERVER_DATE, generateRoomCode: () => roomCode })
+  async function checkAccess(openid, allowed) {
+    const list = createDataOpHandler({
+      db,
+      getWXContext: () => ({ OPENID: openid }),
+      records: createRoomRecords({ db, serverDate: () => SERVER_DATE, getOpenid: () => openid })
+    })
+    for (const [collection, id] of [['periods', 'shared-period'], ['memories', 'shared-memory']]) {
+      const result = await list({ action: 'list', roomCode, collection })
+      if (allowed) {
+        assert.equal(result.code, 0)
+        assert.deepEqual(result.data.map(row => row._id), [id])
+      } else {
+        assert.equal(result.errorCode, 'ROOM_ACCESS_DENIED')
+        assert.equal(result.data, undefined)
+      }
+    }
+  }
+  assert.equal((await lifecycle.create({ openid: 'first' })).code, 0)
+  assert.equal((await lifecycle.join({ openid: 'second', roomCode })).code, 0)
+  await checkAccess('first', true)
+  await checkAccess('second', true)
+  assert.equal((await lifecycle.leave({ openid: 'first' })).removedCount, 1)
+  await checkAccess('first', false)
+  await checkAccess('second', true)
+  assert.equal((await lifecycle.leave({ openid: 'second' })).archivedCount, 1)
+  assert.equal((await lifecycle.getActive({ openid: 'second' })).errorCode, 'NO_ACTIVE_ROOM')
+  await checkAccess('second', false)
+  assert.equal((await lifecycle.create({ openid: 'second' })).room.roomCode, roomCode)
+  await checkAccess('second', true)
+  await checkAccess('first', false)
+})
+
 test('Room membership lifecycle artifact stays deployable in each room cloud function directory', () => {
   const root = path.join(__dirname, '..')
   const functionNames = ['createRoom', 'joinRoom', 'getMyRoom', 'leaveRoom']

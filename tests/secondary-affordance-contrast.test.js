@@ -124,7 +124,7 @@ function declarationsFor(file, selector) {
   return found
 }
 
-// 表面下面的两处背景：画布和极光最亮处（issue #163，见 tests/contrast.js）
+// 表面下面的两处背景：墨玉画布各色标（issue #163，见 tests/contrast.js）
 const GROUNDS = contrastGrounds(APP_WXSS).map(([, value]) => parseColor(value))
 
 function applySurface(bg, decl) {
@@ -177,6 +177,11 @@ const CASES = [
   // #271：两页复制胶囊的玫瑰字在深海票根与 14% 玫瑰淡底的实际合成面上验收。
   { file: 'pages/bind/bind.wxss', selector: '.copy-btn-surface', surfaces: [['app.wxss', '.premium-card'], ['pages/shared/room-code.wxss', '.room-credential-ticket']], note: '绑定页凭证复制胶囊' },
   { file: 'pages/settings/settings.wxss', selector: '.copy-btn-surface', surfaces: [['app.wxss', '.premium-card'], ['pages/shared/room-code.wxss', '.room-credential-ticket']], note: '设置页凭证复制胶囊' },
+  { file: 'pages/settings/settings.wxss', selector: '.room-action-btn', surfaces: [], note: '设置房间恢复入口' },
+  { file: 'pages/settings/settings.wxss', selector: '.room-progress', surfaces: [], note: '设置同步进度' },
+  { file: 'pages/settings/settings.wxss', selector: '.settings-group-title.danger-title', surfaces: [], note: '设置危险区标题' },
+  // 勾号与文字同色，选中时文字按更严格的 4.5:1 一起守住。
+  { file: 'pages/settings/settings.wxss', selector: '.density-option.active', surfaces: [['pages/settings/settings.wxss', '.density-control'], ['pages/settings/settings.wxss', '.segment-thumb']], note: '设置当前密度及勾号' },
   { file: 'pages/bind/bind.wxss', selector: '.tab', surfaces: [['app.wxss', '.premium-card'], ['pages/bind/bind.wxss', '.tab-bar']], note: '绑定页未选中 tab' },
   // issue #149：刚创建房间时的幽灵「进入应用」，玫瑰字落在卡片合成面上
   { file: 'pages/bind/bind.wxss', selector: '.btn-ghost', surfaces: [['app.wxss', '.premium-card']], note: '绑定页次操作进入应用' },
@@ -202,8 +207,9 @@ const CASES = [
   { file: 'pages/settings/settings.wxss', selector: '.menu-item.danger .menu-text', surfaces: [['app.wxss', '.premium-card']], note: '设置页解除绑定危险行文字' }
 ]
 
-test('the 4.5:1 benchmark: unselected tab grey on canvas navy', () => {
-  const ratio = contrastRatio('#A8A3AE', '#15141A')
+test('the 4.5:1 benchmark: unselected tab text on jade', () => {
+  const { color, backgroundColor } = JSON.parse(readFile('app.json')).tabBar
+  const ratio = contrastRatio(color, backgroundColor)
   assert.ok(ratio >= MIN_SECONDARY_RATIO, `benchmark drifted: ${ratio.toFixed(2)}:1`)
 })
 
@@ -221,7 +227,7 @@ test('every clickable arrow and secondary entry meets the secondary-text contras
   assert.deepEqual(failures, [])
 })
 
-test('bind incomplete room-code action keeps neutral text at 4.5:1 on canvas and aurora-peak glass', () => {
+test('bind incomplete room-code action keeps neutral text at 4.5:1 on canvas and jade canvas glass', () => {
   const caseItem = {
     file: 'pages/bind/bind.wxss',
     selector: '.btn-premium.join-code-inert',
@@ -245,9 +251,8 @@ test('input placeholder color is a registered token no weaker than secondary tex
   assert.equal(declarationsFor('app.wxss', '.input-placeholder').color, 'var(--text-placeholder)')
   const placeholder = parseColor(APP_TOKENS['--text-placeholder'])
   const secondary = parseColor(APP_TOKENS['--text-secondary'])
-  assert.equal(placeholder.r, 255)
-  assert.equal(placeholder.g, 255)
-  assert.equal(placeholder.b, 255)
+  assert.deepEqual(placeholder, parseColor('#B1C9C1'))
+  assert.deepEqual(placeholder, secondary)
   assert.ok(
     placeholder.a + 1e-9 >= secondary.a,
     `placeholder alpha ${placeholder.a} is weaker than secondary ${secondary.a}`

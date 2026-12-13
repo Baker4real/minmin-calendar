@@ -3,6 +3,7 @@ const test = require('node:test')
 
 const cycle = require('../utils/cycle')
 const insights = require('../utils/calendarInsights')
+const jadeCalendar = require('./fixtures/jade-calendar.cjs')
 
 test('buildPredictionExplanation turns prediction math into plain copy', () => {
   const prediction = cycle.predictNextPeriod([
@@ -116,6 +117,93 @@ test('prediction summary names the possible start window instead of promising it
   assert.doesNotMatch(explanation.summary, /正常|健康/)
   // 非医疗建议声明继续留在说明末尾
   assert.equal(explanation.lines.at(-1), '根据记录估算，不是医疗建议')
+})
+
+test('buildMonthlyRecap with unsynced periods keeps known details and omits the total and prediction', () => {
+  const { today, periods } = jadeCalendar()
+  const prediction = cycle.predictNextPeriod(periods, { today })
+  const recap = insights.buildMonthlyRecap({
+    year: 2026, month: 5, today, periods, prediction, periodsSynced: false,
+    memories: [{ date: '2026-06-12', note: '散步' }]
+  })
+
+  assert.equal(recap.periodDays, null)
+  assert.equal(recap.memoryCount, 1)
+  assert.equal(recap.summaryLine, '本月 经期未同步 · 欢乐时光 1 条')
+  assert.equal(recap.periodSummary, '本月经期未同步')
+  assert.equal(recap.predictionSummary, '经期未同步，暂不预测')
+  assert.equal(recap.shareText, [
+    '2026年6月小结', '本月经期未同步', '留下 1 条欢乐时光', '经期未同步，暂不预测',
+    '经期：6月1⁠日–6月5⁠日，5 天', '欢乐时光：6月12⁠日，散步'
+  ].join('\n'))
+})
+
+test('buildMonthlyRecap with unsynced memories keeps the period union and local notes without a memory total', () => {
+  const recap = insights.buildMonthlyRecap({
+    year: 2026, month: 5, today: '2026-06-05', memoriesSynced: false,
+    periods: [
+      { startDate: '2026-06-04', status: 'ongoing' },
+      period('2026-05-30', '2026-06-04'),
+      { startDate: '2026-06-03', status: 'unknown-end' }
+    ],
+    memories: [{ date: '2026-06-02', note: '本地记录' }]
+  })
+
+  assert.equal(recap.memoryCount, null)
+  assert.equal(recap.periodDays, 5)
+  assert.equal(recap.summaryLine, '本月 经期 5 天 · 欢乐时光未同步')
+  assert.equal(recap.memorySummary, '本月欢乐时光未同步')
+  assert.equal(recap.shareText, [
+    '2026年6月小结', '本月 5 天', '本月欢乐时光未同步', '下次预测暂无，记录更多后会更稳',
+    '经期：6月4⁠日–6月5⁠日，进行中，本月 2 天',
+    '经期：5月30⁠日–6月4⁠日，整段 6 天，本月 4 天',
+    '经期：6月3⁠日，结束日期不详',
+    '欢乐时光：6月2⁠日，本地记录'
+  ].join('\n'))
+})
+
+test('buildMonthlyRecap distinguishes an unsynced empty snapshot from a synced empty month', () => {
+  const month = { year: 2026, month: 5, today: '2026-06-22' }
+  const partial = insights.buildMonthlyRecap({ ...month, periodsSynced: false, memoriesSynced: false })
+  const synced = insights.buildMonthlyRecap(month)
+
+  assert.deepEqual([partial.periodDays, partial.memoryCount], [null, null])
+  assert.equal(partial.summaryLine, '本月 经期未同步 · 欢乐时光未同步')
+  assert.deepEqual(partial.highlightItems, [])
+  assert.equal(partial.shareText, '2026年6月小结\n本月经期未同步\n本月欢乐时光未同步\n经期未同步，暂不预测')
+  assert.deepEqual([synced.periodDays, synced.memoryCount], [0, 0])
+  assert.equal(synced.summaryLine, '本月 经期 0 天 · 欢乐时光 0 条')
+  assert.equal(synced.shareText, '2026年6月小结\n本月暂无经期记录\n本月还没有欢乐时光\n下次预测暂无，记录更多后会更稳')
+})
+
+test('Jade June recap text covers five days and preserves four notes on three dates in input order without identities', () => {
+  const { today, periods, memories } = jadeCalendar()
+  const identity = { createdBy: 'private-openid', roomCode: 'private-room', createdByMe: true }
+  const notes = ['五月一条', '五月另一条', '六月初', '先写的十二日', '后写的十二日\n保留换行', '二十日']
+  const prediction = cycle.predictNextPeriod(periods, { today })
+  const recap = insights.buildMonthlyRecap({
+    year: 2026, month: 5, today, prediction,
+    periods: periods.map(record => ({ ...record, ...identity, note: '不复制这条经期备注' })),
+    memories: memories.map((record, index) => ({ ...record, ...identity, note: notes[index] })).reverse()
+  })
+
+  assert.equal(recap.periodDays, 5)
+  assert.equal(recap.memoryCount, 4)
+  assert.equal(recap.summaryLine, '本月 经期 5 天 · 欢乐时光 4 条')
+  assert.deepEqual(recap.highlightItems.map(({ kind, dateBadge }) => [kind, dateBadge]), [
+    ['period', '6月1⁠日–6月5⁠日'],
+    ['memory', '6月20⁠日'], ['memory', '6月12⁠日'], ['memory', '6月12⁠日'], ['memory', '6月3⁠日']
+  ])
+  assert.equal(recap.shareText, [
+    '2026年6月小结', '本月记录了 1 次经期，共 5 天', '留下 4 条欢乐时光',
+    '下次预测 6月29⁠日，区间 6月26⁠日–7月2⁠日，记录还不多，仅供参考',
+    '经期：6月1⁠日–6月5⁠日，5 天',
+    '欢乐时光：6月20⁠日，二十日',
+    '欢乐时光：6月12⁠日，后写的十二日\n保留换行',
+    '欢乐时光：6月12⁠日，先写的十二日',
+    '欢乐时光：6月3⁠日，六月初'
+  ].join('\n'))
+  assert.doesNotMatch(JSON.stringify(recap), /private-openid|private-room|example-\d|june|createdByMe|我记的|TA 记的|经期备注/)
 })
 
 test('buildMonthlyRecap creates a gentle shareable recap with projected highlight kinds', () => {

@@ -5,6 +5,35 @@ const {
   dismissSheetOnSystemBack
 } = require('../../utils/sheetLifecycle')
 
+const { drawMonthlyVinyl } = require('./monthlyVinyl')
+
+function renderVinyl(page) {
+  if (!page.data.monthlyRecap?.vinyl) return
+  const { revision } = page.data.monthlyRecap
+  // 关闭、替换和卸载在同一拍撤下小结。换房还可能早于下一次 onShow。
+  const current = () => page.data.monthlyRecap?.revision === revision &&
+    page.data.infoSheetPhase === 'open' && page.isCurrentRecapRoom()
+  wx.nextTick(() => {
+    if (!current()) return
+    const fallback = () => page.setData({ 'monthlyRecap.vinyl': null })
+    try {
+      wx.createSelectorQuery().in(page).select('.vinyl-canvas').fields({ node: true, size: true }).exec(result => {
+        if (!current()) return
+        const surface = result?.[0]
+        if (!surface?.node || !(surface.width > 0)) return fallback()
+        try {
+          drawMonthlyVinyl(surface, page._pageViewport.pixelRatio || 1, page.data.monthlyRecap.vinyl)
+        } catch (error) {
+          return fallback()
+        }
+        page.setData({ 'monthlyRecap.vinylReady': true })
+      })
+    } catch (error) {
+      fallback()
+    }
+  })
+}
+
 function leaveSheet(page, lifecycle, extra) {
   lifecycle.leave(page, undefined, extra)
 }
@@ -14,27 +43,21 @@ function leaveSheet(page, lifecycle, extra) {
 const registry = [
   {
     name: 'infoSheet',
+    clear: { infoSheetMode: '', infoSheetName: '' },
     close(page, lifecycle, extra) {
       lifecycle.leave(page, () => {
-        page.setData({ infoSheetMode: '', infoSheetName: '' })
-      }, { ...page._predictionEmphasisPatch(), ...extra })
+        page.setData(this.clear)
+      }, { ...page._predictionEmphasisPatch(), ...extra, monthlyRecap: null })
     }
   },
   { name: 'monthPicker', close: leaveSheet },
   {
     name: 'dayActions',
+    clear: { daySheetMode: 'actions', dayDetailFade: false, selectedDateSubtitle: '', selectedDateIsFuture: false },
     close(page, lifecycle, extra) {
       lifecycle.leave(page, () => {
-        page.setData({
-          daySheetMode: 'actions',
-          dayDetailFade: false,
-          selectedDate: '',
-          selectedDateLabel: '',
-          selectedDateSubtitle: '',
-          selectedDateIsFuture: false,
-          selectedDayDetail: null
-        })
-      }, extra)
+        page.setData(this.clear)
+      }, { ...extra, selectedDayDetail: null })
     }
   }
 ].map(entry => ({
@@ -44,10 +67,18 @@ const registry = [
   phaseKey: `${entry.name}Phase`
 }))
 
-const decorate = sheetPageDecorator({
-  phaseKeys: registry.map(entry => entry.phaseKey),
+const decoratePage = sheetPageDecorator({
   mountedKeys: registry.map(entry => entry.mountedKey)
 })
+
+function decorate(page, patch) {
+  const next = decoratePage(page, patch)
+  if (next.pageObscured !== page.data.pageObscured) {
+    if (next.pageObscured) Object.assign(next, page.releaseDateDial())
+    else wx.nextTick(() => page.syncDateDial())
+  }
+  return next
+}
 
 function homepageSheetData() {
   const data = { pageObscured: false, sheetExitGuard: false, sheetDragClear: {} }
@@ -78,8 +109,25 @@ function homepageSheets(page) {
       }
     }
     page._homepageSheets = {
+      dismiss({ all = false } = {}) {
+        const patch = {}
+        for (const entry of sheets) {
+          if (!entry.lifecycle.isMounted(page)) continue
+          if (all || entry.name === 'dayActions' || (entry.name === 'infoSheet' && page.data.infoSheetMode === 'recap')) {
+            Object.assign(patch, entry.lifecycle.dismissPatch(), entry.clear)
+          }
+        }
+        if (Object.keys(patch).length) {
+          page.setData(decoratePage(page, { ...patch, selectedDayDetail: null, monthlyRecap: null }))
+        }
+      },
       open(name, extra) {
+        if (page.data.pageHidden) return
         find(name).lifecycle.open(page, extra)
+        if (name === 'infoSheet') renderVinyl(page)
+      },
+      refreshVinyl() {
+        renderVinyl(page)
       },
       close(name) {
         close(find(name))

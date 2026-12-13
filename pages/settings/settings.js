@@ -1,6 +1,7 @@
 const cloud = require('../../utils/cloud')
 const roomSession = require('../../utils/room')
-const { buildRoomShareCard } = require('../../utils/roomShare')
+const roomRecordsSync = require('../../utils/roomRecordsSync')
+const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
 const roomPresence = require('../../utils/roomPresence')
 const roomAccessOutcome = require('../../utils/roomAccessOutcome')
 const settingsFlow = require('../../utils/settingsFlow')
@@ -54,7 +55,7 @@ const SETTINGS_HELP_TOPICS = [
 // 必须在页面实例创建时读。写进 data 字面量会在模块求值时只跑一次，同一次进程里的下一次进入仍是那张快照。
 function cachedRoomFirstFrame() {
   const roomCode = roomSession.getRoomCode()
-  if (roomCode) return { roomCode, roomCodeDisplay: roomCode }
+  if (settingsFlow.isUsableRoomCode(roomCode)) return { roomCode, roomCodeDisplay: roomCode }
   return { roomCode: '', roomCodeDisplay: '读取中…' }
 }
 
@@ -66,10 +67,12 @@ function settingsInitialData() {
     capsuleRight: safeArea.getCapsuleRightInset(),
     ...safeArea.getNavTitlePadding('placeholder'),
     ...cachedRoomFirstFrame(),
+    roomLoading: false,
+    roomRevision: 0,
     roomCodeLoaded: false,
     roomStatus: '',
     roomMemberLabel: '',
-    calendarDensity: 'compact',
+    calendarDensity: getSavedCalendarDensity(),
     // 使用说明弹层：closed → open → leaving → closed，与首页弹层同一生命周期（issue #154）
     helpOpen: false,
     helpMounted: false,
@@ -89,11 +92,9 @@ Page(withPageVisibility({
 
   async onShow() {
     restoreTabBarOnShow(this)
-    // Unknown and non-waiting states never expose the capsule's forward action.
-    wx.hideShareMenu()
     this.setData({ calendarDensity: getSavedCalendarDensity() })
     probeReducedMotion(this)
-    await this.resolveRoom()
+    if (!this.data.roomLoading) await this.resolveRoom(cachedRoomFirstFrame())
   },
 
   onReady() {
@@ -101,20 +102,22 @@ Page(withPageVisibility({
   },
 
   onUnload() {
+    this._activeExport = null
     confirmationSheet(this).unload()
   },
 
   // 房间码解析：同步失败或未绑定都停在这张卡上，由重试/去绑定操作接续（issue #79）
-  async resolveRoom() {
-    const room = await roomSession.getVerifiedActiveRoom()
-    syncActiveRoom(this, room)
-    if (roomPresence.rememberRoomStatus(room && room.status)) {
+  async resolveRoom(firstFrame) {
+    suspendInvitation(this, { ...firstFrame, roomLoading: true, roomCodeLoaded: false })
+    const commit = beginSettingsLookup(this)
+    if (commit(await settingsFlow.readSettingsRoom())) {
       wx.showToast({ title: 'TA 已加入', icon: 'none' })
     }
   },
 
   retryRoomResolve() {
-    return this.resolveRoom()
+    if (this.data.roomLoading) return
+    return this.resolveRoom({ roomCode: '', roomCodeDisplay: '读取中…' })
   },
 
   goBind() { wx.navigateTo({ url: '/pages/bind/bind' }) },
@@ -134,53 +137,85 @@ Page(withPageVisibility({
   },
 
   async copyRoomCode() {
+    if (!this.data.roomCode || !matchesCachedRoom(this)) return
     await settingsFlow.copyRoomCode({
       roomCode: this.data.roomCode
     })
   },
 
   onShareAppMessage() {
-    return buildRoomShareCard(this.data)
+    return buildRoomShareCard(this.data.roomCode === roomSession.getRoomCode() ? this.data : {})
   },
 
   // issue #102 / #139：解除绑定在页底危险区；二次确认仍走 leaveRoom，成功后 reLaunch 回绑定页
   unbind() {
+    const { roomCode, roomStatus, roomLoading, confirmationMounted } = this.data
+    if (!roomCode || roomLoading || confirmationMounted) return
     return settingsFlow.leaveRoom({
-      roomStatus: this.data.roomStatus,
-      roomCode: this.data.roomCode,
+      roomStatus,
+      roomCode,
       notifyOnBind: true,
-      confirm: panel => confirmationSheet(this).open(panel),
+      confirm: async panel => {
+        const action = await confirmationSheet(this).open(panel)
+        if (action === 'confirm') {
+          if (this.data.roomLoading || roomCode !== this.data.roomCode || !matchesCachedRoom(this)) return null
+          this._activeExport = null
+          suspendInvitation(this, { roomLoading: true, roomCodeLoaded: false, roomCode: '', roomCodeDisplay: '正在解除绑定…' })
+        }
+        return action
+      },
       onResult: result => {
         if (result.kind === 'success') {
+          syncActiveRoom(this, null)
           // bind 非 tab 页，解绑成功后回绑定页只能 reLaunch
           wx.reLaunch({ url: '/pages/bind/bind' })
+        } else if (result.kind === 'superseded' || (result.kind === 'failure' && roomSession.getRoomCode() !== roomCode)) {
+          showCachedRoom(this)
         } else if (result.kind === 'failure') {
+          syncActiveRoom(this, { bound: true, roomCode, status: roomStatus })
           wx.showToast({ title: result.message, icon: 'none' })
         }
       }
     })
   },
 
-  async exportData() {
+  async exportData(e) {
+    if (this.data.roomLoading || this.data.confirmationMounted || !matchesCachedRoom(this)) return
+    // setData 先改逻辑层，旧画面的排队点击不能替下一间房确认导出。
+    if (Number(e?.currentTarget?.dataset?.revision) !== this.data.roomRevision) return
+    const roomCode = this.data.roomCode
+    const request = {}
+    this._activeExport = request
     const result = await settingsFlow.exportRecordsAsJson({
       cloud,
       roomSession,
+      isCurrent: () => this._activeExport === request && !this.data.roomLoading,
       confirmBeforeExport: true,
-      confirm: panel => confirmationSheet(this).open(panel)
+      confirm: panel => {
+        // 导出自身修复换房后，点「重试」才会再开确认；此时先让房间卡与新确认一致。
+        if (this.data.roomCode !== roomSession.getRoomCode()) showCachedRoom(this)
+        return confirmationSheet(this).open(panel)
+      }
     })
+    if (this._activeExport !== request) return
+    this._activeExport = null
+    if (this.data.roomLoading) return
+    const currentRoom = roomSession.getRoomCode()
+    if (roomCode !== currentRoom) return showCachedRoom(this)
     const displayState = roomAccessOutcome.buildRoomDisplayStateFromAccessOutcome(result)
-    if (displayState) {
-      this.setData(displayState)
-    }
+    if (displayState && displayState.roomCode === currentRoom) suspendInvitation(this, displayState)
   },
 
   async clearData() {
+    if (this.data.roomLoading || this.data.confirmationMounted) return
     const confirmation = await settingsFlow.confirmResync({
       confirm: panel => confirmationSheet(this).open(panel)
     })
     if (confirmation.kind !== 'confirmed') return confirmation
+    suspendInvitation(this, { roomLoading: true, roomCodeLoaded: false, roomCode: '', roomCodeDisplay: '正在重新同步…' })
+    const commit = beginSettingsLookup(this)
     const result = await settingsFlow.clearLocalCache({ roomSession })
-    syncActiveRoom(this, result.room)
+    commit(result.room)
     return result
   },
 
@@ -189,6 +224,7 @@ Page(withPageVisibility({
   },
 
   closeHelp() {
+    if (this.data.confirmationMounted) return
     settingsHelpSheet(this).leave(this)
   },
 
@@ -206,6 +242,7 @@ Page(withPageVisibility({
 
   onSheetDragRelease(detail) {
     if (detail && detail.sheet === 'help') {
+      if (this.data.confirmationMounted) return this.onSheetDragCancel(detail)
       settingsHelpSheet(this).dragRelease(this, detail)
       return
     }
@@ -232,15 +269,50 @@ Page(withPageVisibility({
   noop() {}
 }))
 
+function showCachedRoom(page) {
+  const { roomCode } = cachedRoomFirstFrame()
+  syncActiveRoom(page, { bound: !!roomCode, roomCode })
+}
+
+function matchesCachedRoom(page) {
+  if (page.data.roomCode === roomSession.getRoomCode()) return true
+  showCachedRoom(page)
+  return false
+}
+
+function suspendInvitation(page, fields) {
+  wx.hideShareMenu()
+  page.setData({ ...fields, roomStatus: '', roomMemberLabel: '' })
+}
+
+function beginSettingsLookup(page) {
+  const acceptPairing = roomRecordsSync.beginRoomLookup()
+  return room => {
+    if (room?.status && !acceptPairing(room.roomCode, room.status)) {
+      showCachedRoom(page)
+      return false
+    }
+    syncActiveRoom(page, room)
+    return roomPresence.rememberRoomStatus(page.data.roomStatus)
+  }
+}
+
 function syncActiveRoom(page, room) {
+  // 换房或解绑时先核对共享记录的归属，跳转失败也不会留下旧内容和在途读取。
+  roomRecordsSync.readCurrentRoom()
+  const display = roomAccessOutcome.buildRoomDisplayState(room)
+  const waiting = canInviteToRoom({ roomStatus: room && room.status, roomCode: display.roomCode })
+  const roomStatus = waiting ? 'waiting' : room && room.status === 'paired' ? 'paired' : ''
   // roomCodeLoaded：首次解析完成前不出重试/去绑定操作，避免未绑定文案闪出可点入口
   page.setData({
+    roomLoading: false,
     roomCodeLoaded: true,
-    roomStatus: room && room.status || '',
-    roomMemberLabel: membershipLabel(room && room.status),
-    ...roomAccessOutcome.buildRoomDisplayState(room)
+    roomRevision: page.data.roomRevision + 1,
+    roomStatus,
+    roomMemberLabel: membershipLabel(roomStatus),
+    ...display
   })
-  if (page.data.roomStatus === 'waiting' && page.data.roomCode) {
+  if (waiting) {
     wx.showShareMenu({ menus: ['shareAppMessage'] })
   } else {
     wx.hideShareMenu()

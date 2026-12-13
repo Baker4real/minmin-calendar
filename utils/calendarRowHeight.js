@@ -6,11 +6,13 @@
 
 const ROW_CAP_RPX = { full: 160, compact: 148 }
 const ROW_FLOOR_PX = 44
+const DIAL_FLOOR_PX = 128
 
-// 首屏文档流，自上而下：吸顶区占位、可选的欢迎/邀请共用槽位与行内重试、周头、网格上下内边距、记录入口。
-// 吸顶区（月份导航 130 + 状态行 88）本身 position: fixed，滚动时留在顶栏下；内嵌「今」不占独立行。
+// 首屏文档流：吸顶区占位、可缩圆盘（另以 px 计算）、选日摘要、可选的欢迎/邀请与行内重试、周头、网格上下内边距、记录入口。
+// 月份固定占位 130，摘要后的状态行自占 88，滚动时一起留在顶栏下；内嵌「今」不占独立行。
 const FIRST_SCREEN_RPX = {
   stickySpacer: 218,
+  daySummary: 88,
   // 一次性配对欢迎条与等待邀请条共用：上下外边距 8 + 8，caption 26rpx × 1.4 的两行，加内边距 13.2 + 17.2
   partnerWelcome: 119.2,
   // 行内同步重试行：最小高 88 + 下外边距 8，文案一行
@@ -142,17 +144,22 @@ function computeCalendarRowHeight({
   const rows = Math.max(1, Math.ceil((Array.isArray(days) ? days.length : 0) / 7))
   const layout = density === 'full' ? 'full' : 'compact'
   if (!(width > 0) || !(pageHeight > 0)) {
-    return { heightPx: ROW_FLOOR_PX, contentMinPx: ROW_FLOOR_PX, capPx: ROW_FLOOR_PX, floorPx: ROW_FLOOR_PX, infoMerged: false, actionsFit: false }
+    return { dialGapPx: 0, dialSizePx: DIAL_FLOOR_PX, heightPx: ROW_FLOOR_PX, contentMinPx: ROW_FLOOR_PX, capPx: ROW_FLOOR_PX, floorPx: ROW_FLOOR_PX, infoMerged: false, actionsFit: false }
   }
 
   const pxPerRpx = width / 750
-  const chromeRpx = FIRST_SCREEN_RPX.stickySpacer + FIRST_SCREEN_RPX.weekHeader +
+  const chromeRpx = FIRST_SCREEN_RPX.stickySpacer + FIRST_SCREEN_RPX.daySummary + FIRST_SCREEN_RPX.weekHeader +
     FIRST_SCREEN_RPX.gridPadding + FIRST_SCREEN_RPX.quickActions +
     (showPartnerWelcome ? FIRST_SCREEN_RPX.partnerWelcome : 0) +
     (showRefreshRetry ? FIRST_SCREEN_RPX.refreshRetry : 0)
   const chromePx = chromeRpx * pxPerRpx + FIRST_SCREEN_BORDER_PX
-  const rawPx = (pageHeight - nav - chromePx) / rows
   const capPx = floor2(ROW_CAP_RPX[layout] * pxPerRpx)
+  // 圆盘上方只用余量留白；先收完留白，再缩盘至 128px，最后才压行高、尝试合并或滚动。
+  const availablePx = pageHeight - nav - chromePx
+  const dialBudget = availablePx - capPx * rows
+  const dialSizePx = floor2(Math.max(DIAL_FLOOR_PX, Math.min(width * 0.46, dialBudget)))
+  const dialGapPx = floor2(Math.max(0, Math.min(24 * pxPerRpx, dialBudget - dialSizePx)))
+  const rawPx = (availablePx - dialSizePx - dialGapPx) / rows
   const minPxOf = cellLayout => ceil2(Math.max(ROW_FLOOR_PX, cellContentMinRpx(cellLayout) * pxPerRpx))
   // 清爽密度先用常规三行；每行放不下常规格、且这个月每一天都能并成一行时，合并信息行
   const infoMerged = layout === 'compact' && rawPx < minPxOf('compact') &&
@@ -160,12 +167,16 @@ function computeCalendarRowHeight({
   const contentMinPx = minPxOf(infoMerged ? 'merged' : layout)
   const heightPx = floor2(Math.min(capPx, Math.max(contentMinPx, rawPx)))
   return {
+    dialSizePx,
+    dialGapPx,
+    // 两侧各 44rpx 的织线槽，每根丝与间隔至少占 2px，长间隔只合并图形。
+    reviewThreadLimit: Math.floor(44 * pxPerRpx / 2),
     heightPx,
     contentMinPx,
     capPx,
     floorPx: ROW_FLOOR_PX,
     infoMerged,
-    actionsFit: nav + chromePx + heightPx * rows <= pageHeight + 0.05
+    actionsFit: dialGapPx + dialSizePx + heightPx * rows <= availablePx + 0.05
   }
 }
 

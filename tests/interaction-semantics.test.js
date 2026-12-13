@@ -121,6 +121,56 @@ test('every tap target exposes an explicit role and a readable name', () => {
   assert.deepEqual(failures, [])
 })
 
+test('date rows keep the label, displayed value and change affordance inside a single named button', () => {
+  for (const [file, count] of [['pages/period/edit/edit.wxml', 2], ['pages/memory/edit/edit.wxml', 1]]) {
+    const pickers = elementsOf(file).filter(node => node.classes.includes('form-picker'))
+    assert.equal(pickers.length, count)
+    for (const picker of pickers) {
+      assert.equal(picker.attrs['aria-role'], 'button')
+      assert.ok(picker.attrs['aria-label'])
+      assert.ok(isTapTarget(picker))
+      const children = []
+      walk(picker.children, node => children.push(node))
+      assert.ok(!children.some(isTapTarget), 'no duplicated tap targets')
+      const pieces = file.includes('/period/') ? ['form-label', 'date-field-value', 'form-picker-arrow'] : ['memory-date-value', 'memory-date-action']
+      for (const piece of pieces) assert.ok(children.some(node => node.classes.includes(piece)), file + ': ' + piece)
+    }
+  }
+})
+
+test('memory letter heads its single date button with the silent optical pair', () => {
+  const nodes = elementsOf('pages/memory/edit/edit.wxml')
+  const date = nodes.find(node => node.classes.includes('form-picker'))
+  const header = []
+  walk(date.children, node => header.push(node))
+  const mark = header.find(node => node.classes.includes('nav-pair-mark'))
+  assert.ok(mark, 'the date row contains the small brand mark')
+  assert.equal(mark.attrs['aria-hidden'], 'true')
+  for (const tone of ['mint', 'rose']) {
+    assert.equal(mark.children.filter(node => node.classes.includes('nav-pair-heart-' + tone)).length, 1)
+  }
+  assert.ok(header.indexOf(mark) < header.findIndex(node => node.classes.includes('memory-date-value')))
+})
+
+test('memory letter ends with silent threads after the growing note and its optional count', () => {
+  const nodes = elementsOf('pages/memory/edit/edit.wxml')
+  const input = nodes.find(node => node.tag === 'textarea')
+  const counter = nodes.find(node => node.classes.includes('memory-note-meta'))
+  const threads = nodes.filter(node => node.classes.includes('memory-letter-threads'))
+  assert.equal(threads.length, 1)
+  assert.equal(threads[0].attrs['aria-hidden'], 'true')
+  assert.equal(threads[0].parent, input.parent)
+  assert.ok(nodes.indexOf(input) < nodes.indexOf(counter) && nodes.indexOf(counter) < nodes.indexOf(threads[0]))
+  assert.equal(input.attrs.maxlength, '500')
+  for (const noteCountText of ['', '350 / 500', '500 / 500']) {
+    assert.equal(Boolean(renderWxmlAttribute(counter.attrs['wx:if'], { noteCountText })), Boolean(noteCountText))
+  }
+  const rules = parseWxssRules(readPage('pages/memory/edit/edit.wxss'))
+  const footer = rules.find(rule => rule.selectors.includes('.memory-letter-threads'))
+  assert.equal(footer.decls['pointer-events'], 'none')
+  assert.ok(!['absolute', 'fixed', 'sticky'].includes(footer.decls.position))
+})
+
 test('pickers and text inputs expose accessible names', () => {
   const failures = []
   for (const file of PAGE_WXML) {
@@ -196,7 +246,9 @@ test('calendar day cells keep composed domain aria labels, a button role, and hi
   const dayCell = elementsOf('pages/index/index.wxml').find((element) => element.classes.includes('day-cell'))
   assert.ok(dayCell, 'expected the calendar day cell in index.wxml')
   assert.equal(dayCell.attrs['aria-role'], 'button')
-  assert.equal(dayCell.attrs['aria-label'], '{{item.ariaLabel}}')
+  const item = { date: '2026-06-03', ariaLabel: '6月3日 周三 经期第 3 天 欢乐时光' }
+  assert.equal(renderWxmlAttribute(dayCell.attrs['aria-label'], { item, selectedDate: '2026-06-22' }), item.ariaLabel)
+  assert.equal(renderWxmlAttribute(dayCell.attrs['aria-label'], { item, selectedDate: item.date }), '已选中，' + item.ariaLabel)
   assert.equal(dayCell.attrs['aria-hidden'], '{{item.isEmpty}}')
   // 记录成功反馈只是格子上的一个类（issue #167）：读屏名、角色、隐藏和点按都不看它
   for (const [name, value] of Object.entries(dayCell.attrs)) {
@@ -526,6 +578,37 @@ test('every sheet panel keeps its title and close in a title row above one conte
   }
 })
 
+test('settings exposes only the active sheet mask, title, close and body to the reader', () => {
+  const file = 'pages/settings/settings.wxml'
+  const hosts = sheetHosts(wxmlElementTree(readPage(file)), 'day-sheet-mask')
+  const [help, confirmation] = hosts
+  const [mask, slide] = help.children
+  assert.equal(mask.attrs['aria-label'], '关闭使用说明')
+  const [chrome, body] = slide.children[0].children
+  const controls = []
+  walk(chrome.children, node => {
+    if (node.classes.includes('sheet-title')) controls.push('title')
+    if (node.attrs.bindtap) controls.push(node.attrs['aria-label'])
+  })
+  assert.deepEqual(controls, ['title', '关闭使用说明'])
+  assert.equal(body.tag, 'scroll-view')
+  const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+  const helpCall = wxmlOpeningTags(raw).find(tag => tag.attrs.data?.includes("sheetId: 'help'"))
+  for (const sheetPhase of ['closed', 'open', 'leaving']) {
+    for (const confirmationMounted of [false, true]) {
+      const scope = evaluateWxmlExpression(helpCall.attrs.data.slice(1, -1), {
+        helpMounted: true, helpPhase: sheetPhase, confirmationMounted, helpTopics: [], helpDragClear: {}
+      })
+      for (const node of help.children) {
+        assert.equal(renderWxmlAttribute(node.attrs['aria-hidden'] || '', scope), String(confirmationMounted || sheetPhase !== 'open'))
+      }
+    }
+    for (const node of confirmation.children) {
+      assert.equal(renderWxmlAttribute(node.attrs['aria-hidden'] || '', { sheetPhase, sheetCovered: undefined }), String(sheetPhase !== 'open'))
+    }
+  }
+})
+
 test('no page claims WeChat honors aria-modal', () => {
   for (const file of PAGE_WXML) {
     assert.doesNotMatch(readPage(file), /aria-modal/, `${file} must not rely on aria-modal`)
@@ -539,6 +622,7 @@ const SHEET_TRIGGERS = {
   'pages/index/index.wxml': [
     ['openMonthPicker', 'month-title-trigger'],
     ['onDayTap', 'day-cell'],
+    ['openSelectedDay', 'day-summary'],
     ['openLegendSheet', 'nav-tool'],
     ['openLegendSheet', 'partner-welcome'],
     ['openPredictionSheet', 'home-status'],

@@ -1,0 +1,76 @@
+// 以 1 日格心为正上方。中心轴和四角不选日。
+function dayAt(touch, rect, count) {
+  var x = touch.clientX - rect.left - rect.width / 2
+  var y = touch.clientY - rect.top - rect.height / 2
+  var radius = Math.sqrt(x * x + y * y) / rect.width
+  if (!(radius >= 0.07 && radius <= 0.5)) return 0
+  var offset = Math.round(Math.atan2(x, -y) * count / (2 * Math.PI))
+  return (offset + count) % count + 1
+}
+
+function start(event, owner) {
+  var disc = owner.selectComponent('.vinyl-frame')
+  if (!disc) return
+  var state = disc.getState()
+  if (state.revision && state.revision != event.currentTarget.dataset.revision) return
+  if (state.active) cancel(event, owner)
+  if (event.touches.length !== 1) return
+  var touch = event.touches[0]
+  var data = event.currentTarget.dataset
+  state.rect = disc.getBoundingClientRect()
+  state.count = data.count * 1
+  state.day = data.day * 1
+  state.revision = data.revision
+  state.identifier = touch.identifier
+  state.active = !!dayAt(touch, state.rect, state.count)
+}
+
+// 内层只显示相对于已确认角度的偏移，取消时不必从页面重新取值。
+function preview(owner, transform) {
+  var arm = owner.selectComponent('.vinyl-arm')
+  if (arm) arm.setStyle({ transform: transform })
+}
+
+function cancel(event, owner) {
+  var disc = owner.selectComponent('.vinyl-frame')
+  if (!disc) return
+  var state = disc.getState()
+  if (state.revision != event.currentTarget.dataset.revision) return
+  state.active = false
+  preview(owner, '')
+}
+
+function move(event, owner) {
+  var disc = owner.selectComponent('.vinyl-frame')
+  if (!disc) return
+  var state = disc.getState()
+  if (!state.active || state.revision != event.currentTarget.dataset.revision) return
+  var touch = event.touches[0]
+  if (event.touches.length !== 1 || touch.identifier !== state.identifier) return cancel(event, owner)
+  var day = dayAt(touch, state.rect, state.count)
+  preview(owner, day ? 'rotate(' + ((day - state.day) * 360 / state.count) + 'deg)' : '')
+  return false
+}
+
+function end(event, owner) {
+  var disc = owner.selectComponent('.vinyl-frame')
+  if (!disc) return
+  var state = disc.getState()
+  if (!state.active || state.revision != event.currentTarget.dataset.revision) return
+  cancel(event, owner)
+  var touch = event.changedTouches[0]
+  if (!touch || touch.identifier !== state.identifier) return
+  var day = dayAt(touch, state.rect, state.count)
+  if (day) owner.callMethod('seekRecap', { day: day, revision: state.revision })
+}
+
+function reset(value, previous, owner) {
+  var disc = owner.selectComponent('.vinyl-frame')
+  if (!disc) return
+  var state = disc.getState()
+  state.active = false
+  state.revision = value
+  preview(owner, '')
+}
+
+module.exports = { start: start, move: move, end: end, cancel: cancel, reset: reset }

@@ -895,16 +895,12 @@ test('today is a compact capsule around the date number and never paints the who
     }
   }
 
-  // 图例样本是同一枚胶囊：样本格按完整密度度量，日期居中，胶囊完整落在样本格里
+  // 图例不改写槽位，复用上面验证过的日期和边框几何。
   const legend = ruleBody(wxss, '.legend-sample.day-cell')
-  assert.match(legend, /justify-content:\s*center/)
-  const tile = declarationRpx(legend, 'height')
-  const fullBox = todayCapsuleBox(wxss, 'full')
-  const legendDateTop = (tile - declarationRpx(ruleBody(wxss, '.day-num'), 'line-height')) / 2
-  assert.ok(
-    legendDateTop + fullBox.top >= 0 && legendDateTop + fullBox.top + fullBox.height <= tile && fullBox.width <= declarationRpx(legend, 'width'),
-    'the legend sample holds the whole today capsule'
-  )
+  assert.doesNotMatch(legend, /(?:height|padding|justify-content)\s*:/)
+  for (const density of ['full', 'compact']) {
+    assert.ok(todayCapsuleBox(wxss, density).width <= declarationRpx(legend, 'width'))
+  }
 })
 
 // 行高变量缺省时，CSS 退回的就是账本上限：完整 160rpx、清爽 148rpx（合并信息行沿用清爽格的高度规则）
@@ -993,42 +989,21 @@ test('period band uses the breathable full-density slot and caps the open end wi
   const single = ruleBody(wxss, '.day-cell.period-single .period-band')
   assert.match(single, /border-radius:\s*var\(--radius-full\)/)
 
-  const openEnd = ruleBody(wxss, '.day-cell.period-open.period-end .period-band')
+  const openEnd = ruleBody(wxss, '.day-cell.period-open .period-slot .period-band')
   assert.match(openEnd, /border-top-right-radius:\s*0/)
   assert.match(openEnd, /border-bottom-right-radius:\s*0/)
-  const openSingle = ruleBody(wxss, '.day-cell.period-open.period-single .period-band')
-  assert.match(openSingle, /border-top-right-radius:\s*0/)
-  assert.match(openSingle, /border-bottom-right-radius:\s*0/)
-
 })
 
-test('period band overlaps 1rpx right only when the next cell continues', () => {
+test('period band containment leaves neighboring cells readable and never extends across a row fold', () => {
   const wxss = readWxss()
   assert.match(ruleBody(wxss, '.period-band'), /inset:\s*0\s+0\s+auto/, 'other segments stop at the cell edge')
-  for (const selector of ['.day-cell.period-start .period-band', '.day-cell.period-middle .period-band']) {
-    assert.match(ruleBody(wxss, selector), /right:\s*-1rpx/, `${selector} must overlap the next cell`)
-  }
-  for (const selector of [
-    '.day-cell.period-end .period-band',
-    '.day-cell.period-single .period-band',
-    '.day-cell.period-open.period-end .period-band',
-    '.day-cell.period-open.period-single .period-band'
-  ]) {
-    assert.doesNotMatch(ruleBody(wxss, selector), /right:\s*-\d/, `${selector} must not extend past the cell`)
-  }
-})
-
-test('connected period cells expose the band overlap while their labels stay clipped', () => {
-  const wxss = readWxss()
-  for (const segment of ['period-start', 'period-middle']) {
-    const cell = mergedDecls(wxss, `.day-cell.${segment}`)
-    assert.equal(cell.overflow, 'visible', `${segment} clips the 1rpx band overlap`)
-    assert.equal(cell['z-index'], '1', `${segment} must paint its overlap over the next cell background`)
-    assert.equal(
-      mergedDecls(wxss, `.day-cell.${segment} .day-tag-line`).overflow,
-      'hidden',
-      `${segment} must keep long holiday labels inside its own cell`
-    )
+  assert.equal(anchoredDeclaration(ruleBody(wxss, '.day-cell'), 'overflow'), 'hidden')
+  for (const rule of require('./designTokens').parseWxssRules(wxss)) {
+    for (const selector of rule.selectors) {
+      if (!/\.day-cell\.period/.test(selector)) continue
+      assert.notEqual(rule.decls.overflow, 'visible', `${selector} must clip labels within their column`)
+      if (selector.endsWith(' .period-band')) assert.ok(!/^-\d/.test(rule.decls.right || ''), `${selector} doubles the silk alpha`)
+    }
   }
 })
 
@@ -1052,7 +1027,7 @@ test('DESIGN.md registers the today capsule the CSS draws', () => {
 })
 
 // issue #162：图例样本就是一枚日历格：铺日历网格同款玻璃底、同款圆角，今天胶囊和各个标记落在和网格相同的合成面上；
-// 经期样本的色带在样本格里竖向居中，不贴在格子顶上
+// #306：色带与正文同槽，不允许图例脱离农历或独立窄带槽重新定位。
 test('legend samples are calendar cells on the grid glass', () => {
   const wxss = readWxss()
   const legend = ruleBody(wxss, '.legend-sample.day-cell')
@@ -1064,21 +1039,17 @@ test('legend samples are calendar cells on the grid glass', () => {
   // 与经期格的直角同特异度，图例规则写在后面才压得住，经期样本也保留格子圆角
   assert.equal(anchoredDeclaration(legend, 'border-radius'), anchoredDeclaration(ruleBody(wxss, '.day-cell'), 'border-radius'))
   assert.ok(wxss.indexOf('\n.legend-sample.day-cell {') > wxss.indexOf('\n.day-cell.period {'), 'the legend corner rule must follow the period square-corner rule')
-  const tile = declarationRpx(legend, 'height')
-  const band = declarationRpx(ruleBody(wxss, '.period-slot'), 'height')
-  const sampleBand = ruleBody(wxss, '.legend-sample .period-band')
-  assert.equal(declarationRpx(sampleBand, 'top'), 21, 'the 30rpx band sample is centered in its 72rpx tile')
-  assert.equal(declarationRpx(sampleBand, 'height'), 30, 'the band sample keeps the breathable full slot height')
-  assert.equal(declarationRpx(sampleBand, 'top'), (tile - band) / 2, 'the band sample sits in the middle of its tile')
-  assert.equal(declarationRpx(sampleBand, 'height'), band, 'the band sample keeps the full slot height')
+  assert.equal(anchoredDeclaration(legend, 'pointer-events'), 'none')
+  assert.doesNotMatch(wxss, /\.legend-[^{}]*\s\.(?:period-band|period-slot|predict-mark)\s*\{/)
+  assert.equal(declarationRpx(ruleBody(wxss, '.period-slot'), 'height'), 30)
+  assert.equal(declarationRpx(ruleBody(wxss, '.calendar-density-compact .period-slot'), 'height'), 12)
 })
 
 test('legend prediction and compact today samples share the calendar cell alignment', () => {
   const wxss = readWxss()
-  const tile = ruleBody(wxss, '.legend-sample.day-cell')
   assert.match(ruleBody(wxss, '.day-cell'), /align-items:\s*center/)
-  assert.match(tile, /justify-content:\s*center/)
-  assert.match(ruleBody(wxss, '.legend-sample .predict-mark'), /align-self:\s*center/)
+  assert.match(ruleBody(wxss, '.day-info'), /align-items:\s*center/)
+  assert.match(ruleBody(wxss, '.predict-mark'), /align-self:\s*flex-start/)
 
   const compact = mergedDecls(wxss, COMPACT_TODAY_CAPSULE_SELECTOR)
   const legendCompact = mergedDecls(wxss, '.legend-sample.day-cell.today.calendar-density-compact .day-num::before')

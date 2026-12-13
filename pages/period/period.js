@@ -14,7 +14,7 @@ const { syncPill } = require('../../utils/syncPill')
 const { withPageVisibility } = require('../../utils/pageVisibility')
 
 Page(withPageVisibility({
-  data: { safeTop: safeArea.getSafeTop(), safeBottom: safeArea.getSafeBottom(), navBarHeight: safeArea.getNavBarHeight(), capsuleRight: safeArea.getCapsuleRightInset(), ...safeArea.getNavTitlePadding('placeholder'), segment: 'period', segmentMotion: 'a', periodCount: 0, periodGroups: [], periodQuickLabel: '记经期', periodQuickMode: 'add', periodQuickAriaLabel: '记经期', predictionThresholdText: '记两次经期后就能估下次', avgCycle: null, avgDuration: null, loading: true, refreshing: false, loadFailed: false, hasLoaded: false, memoryCount: 0, memoryYearCount: 0, memoryGroups: [], memoryContentMounts: {}, periodContentMounts: {}, memoryLoading: true, memoryLoadFailed: false, memoryHasLoaded: false, syncStatusVisible: false, syncStatusText: '', syncStatusMounted: false, syncStatusPhase: 'closed' },
+  data: { safeTop: safeArea.getSafeTop(), safeBottom: safeArea.getSafeBottom(), navBarHeight: safeArea.getNavBarHeight(), capsuleRight: safeArea.getCapsuleRightInset(), ...safeArea.getNavTitlePadding('placeholder'), segment: 'period', segmentMotion: 'a', keepPeriodPanel: false, keepMemoryPanel: false, periodCount: 0, periodGroups: [], periodQuickLabel: '记经期', periodQuickMode: 'add', periodQuickAriaLabel: '记经期', predictionThresholdText: '记两次经期后就能估下次', avgCycle: null, avgDuration: null, loading: true, refreshing: false, loadFailed: false, hasLoaded: false, memoryCount: 0, memoryYearCount: 0, memoryGroups: [], memoryContentMounts: {}, periodContentMounts: {}, memoryLoading: true, memoryLoadFailed: false, memoryHasLoaded: false, syncStatusVisible: false, syncStatusText: '', syncStatusMounted: false, syncStatusPhase: 'closed' },
 
   // 欢乐时光月份卡的展开选择（issue #109）：页面内存按月份键记「用户点过卡头」的月份，
   // 值为 memoryMonthGroups.EXPANDED / COLLAPSED；尚无选择时仅首月默认展开。
@@ -22,7 +22,6 @@ Page(withPageVisibility({
   memoryMonthChoices: {},
   periodMonthChoices: {},
   periodYearChoices: {},
-  _recordsDirty: false,
   _renderedToday: '',
   _pendingSegment: '',
 
@@ -41,7 +40,7 @@ Page(withPageVisibility({
     restoreTabBarOnShow(this)
     this.consumeSegmentIntent()
     // 先请共享记录加载：它先按本机当前的房间码核对归属，换了 Room 就先清空。
-    // 只有记录脏标记或 Today 样本变化才重画行；无变化的再次显示不多发一份分组（#224）。
+    // 无变化的再次显示不多发一份分组（#224）。
     const loaded = this.loadRecords()
     this.renderRecords(roomRecordsSync.getState())
     return loaded
@@ -65,11 +64,12 @@ Page(withPageVisibility({
   showSegment(segment) {
     if (segment !== 'period' && segment !== 'memory') return
     if (segment === this.data.segment) return
-    this.setData({ segment, segmentMotion: this.data.segmentMotion === 'a' ? 'b' : 'a' })
+    this.setData(segmentPatch(this.data, segment))
   },
 
   // 两个分段渲染同一份共享记录，切换分段不读取
   selectSegment(e) {
+    if (this.data.pageHidden) return
     this.showSegment(e.currentTarget.dataset.segment)
   },
 
@@ -104,10 +104,12 @@ Page(withPageVisibility({
 
   // 两个分段的重试（失败画面与行内重试行）都请共享记录加载一次
   loadData() {
+    if (this.data.pageHidden || this.data.segment !== 'period') return
     return this.loadRecords()
   },
 
   loadMemoryData() {
+    if (this.data.pageHidden || this.data.segment !== 'memory') return
     return this.loadRecords()
   },
 
@@ -124,83 +126,91 @@ Page(withPageVisibility({
 
   // 两个分段渲染共享记录：已同步的集合直接显示；未同步的不显示空态，给失败画面与重试，手里已保存的记录照常列出，
   // 经期条数和平均值显示占位；曾同步、最近一次刷新失败的保留列表并给行内重试。
-  // 行只在显示时、记录或配对变化时（calendarChanged）和落到一次记录变化时重画，记录作者随同一次渲染给出；
+  // 两类分组独立重画，记录作者随同一次渲染给出；
   // 点按入口按 id 回读共享记录，不从页面保存另一份记录副本
-  renderRecords(state, { calendarChanged = false, recordChange = null } = {}) {
+  renderRecords(state, { recordChange = null } = {}) {
     if (recordChange) {
       const landing = this.landOnRecordChange(recordChange)
       this._pendingSegment = landing.segment
     }
-    if (calendarChanged || recordChange) this._recordsDirty = true
-    // 隐藏期间只保留脏标记和展开选择；onShow 用共享记录的最新状态补画（#224）。
-    if (this.data.pageHidden) return
+    const { periods, memories } = state.collections
+    // 普通变更等 onShow 补画（#224），但换房或失权清空的旧内容不等页面再次可见。
+    const cleared = !state.hasLoadedRecords && !periods.records.length && !memories.records.length &&
+      (this.data.periodCount || this.data.memoryCount || this.data.hasLoaded || this.data.memoryHasLoaded)
+    if (this.data.pageHidden && !cleared) return
     const today = util.formatDate(new Date())
-    const drawRows = this._recordsDirty || this._renderedToday !== today
+    // 共享记录只在数据变化时替换列表。弱引用识别已画过的数组，不持有记录或副本。
+    const redraw = this._renderedToday !== today || this._renderedPaired !== state.roomPaired
+    const drawPeriods = redraw || this._pendingSegment === 'period' || this.data.hasLoaded !== periods.synced || !this._renderedLists.has(periods.records)
+    const drawMemories = redraw || this._pendingSegment === 'memory' || !this._renderedLists.has(memories.records)
     const update = {
       ...segmentState(state, 'periods', { loading: 'loading', loaded: 'hasLoaded', failed: 'loadFailed' }),
-      ...segmentState(state, 'memories', { loading: 'memoryLoading', loaded: 'memoryHasLoaded', failed: 'memoryLoadFailed' }),
-      ...periodStats(state.collections.periods)
+      ...segmentState(state, 'memories', { loading: 'memoryLoading', loaded: 'memoryHasLoaded', failed: 'memoryLoadFailed' })
     }
     if (this._pendingSegment) {
-      if (this._pendingSegment !== this.data.segment) update.segmentMotion = this.data.segmentMotion === 'a' ? 'b' : 'a'
-      update.segment = this._pendingSegment
+      if (this._pendingSegment !== this.data.segment) Object.assign(update, segmentPatch(this.data, this._pendingSegment))
       this._pendingSegment = ''
     }
-    if (drawRows) Object.assign(update, this.recordRows(state))
+    if (drawPeriods) Object.assign(update, this.periodProjection(state, today))
+    if (drawMemories) Object.assign(update, this.memoryProjection(state, today))
+    if (cleared) {
+      this.periodYearChoices = {}
+      this.periodMonthChoices = {}
+      this.memoryMonthChoices = {}
+      update.periodContentMounts = {}
+      update.memoryContentMounts = {}
+      update.keepPeriodPanel = false
+      update.keepMemoryPanel = false
+    }
     const patch = changedFields(this.data, update)
     if (Object.keys(patch).length) this.setData(patch)
-    if (drawRows) {
-      this._recordsDirty = false
+    if (drawPeriods || drawMemories) {
+      this._renderedLists = new WeakSet([periods.records, memories.records])
+      this._renderedPaired = state.roomPaired
       this._renderedToday = today
     }
     if (state.pill) this.showSyncStatus(state.pill.text, state.pill)
     else this.hideSyncStatus()
   },
 
-  recordRows(state) {
-    const today = util.formatDate(new Date())
+  periodProjection(state, today) {
     const quickEntry = buildPeriodQuickEntry(state.collections.periods.records, {
       today,
       periodsSynced: state.collections.periods.synced,
       roomPaired: state.roomPaired
     })
-    const memoryContentMounts = preservedMemoryMounts(this.data)
     return {
-      ...(memoryContentMounts ? { memoryContentMounts } : {}),
+      ...periodStats(state.collections.periods),
       periodCount: state.collections.periods.records.length,
-      periodGroups: this.periodProjection(state),
+      periodGroups: buildPeriodGroups(state.collections.periods.records, {
+        today, paired: state.roomPaired, monthChoices: this.periodMonthChoices, yearChoices: this.periodYearChoices
+      }),
       periodQuickLabel: quickEntry.label,
       periodQuickMode: quickEntry.mode,
       periodQuickAriaLabel: quickEntry.ariaLabel,
-      predictionThresholdText: cycle.buildPredictionThresholdText(state.collections.periods.records),
-      memoryCount: state.collections.memories.records.length,
-      memoryYearCount: state.collections.memories.records.filter(record => record.date.slice(0, 4) === today.slice(0, 4)).length,
-      memoryGroups: this.memoryProjection(state)
+      predictionThresholdText: cycle.buildPredictionThresholdText(state.collections.periods.records)
     }
   },
 
-  periodProjection(state) {
-    const today = util.formatDate(new Date())
-    const periods = [...state.collections.periods.records]
-      .sort((a, b) => b.startDate.localeCompare(a.startDate))
-      .map(period => withAuthorLabel(cycle.decoratePeriod(period, { today }), state.roomPaired))
-    return buildPeriodGroups(periods, this.periodMonthChoices, this.periodYearChoices)
-  },
-
-  memoryProjection(state) {
-    const today = util.formatDate(new Date())
-    const memories = [...state.collections.memories.records]
-      .sort((a, b) => b.date.localeCompare(a.date))
+  memoryProjection(state, today) {
+    const memories = state.collections.memories.records
       .map(memory => withAuthorLabel(memory, state.roomPaired))
     // 欢乐时光月份分组：展开状态由页面内存选择推导；外层 0fr / 1fr 网格常驻，
     // 默认展开或首次点开的月份挂载记录行，访问过的月份由页面稀疏映射保留（#286）。
-    return memoryMonthGroups.applyMemoryMonthExpansion(
-      memoryMonthGroups.buildMemoryMonthGroups(memories, { today }),
-      this.memoryMonthChoices
-    )
+    const memoryContentMounts = preservedMemoryMounts(this.data)
+    return {
+      ...(memoryContentMounts ? { memoryContentMounts } : {}),
+      memoryCount: memories.length,
+      memoryYearCount: memories.filter(record => record.date.slice(0, 4) === today.slice(0, 4)).length,
+      memoryGroups: memoryMonthGroups.applyMemoryMonthExpansion(
+        memoryMonthGroups.buildMemoryMonthGroups(memories, { today }),
+        this.memoryMonthChoices
+      )
+    }
   },
 
   addPeriod() {
+    if (this.data.pageHidden || this.data.segment !== 'period') return
     const state = roomRecordsSync.readCurrentRoom()
     const periods = state.collections.periods.records
     const today = util.formatDate(new Date())
@@ -218,59 +228,66 @@ Page(withPageVisibility({
   },
 
   togglePeriodYear(e) {
+    if (this.data.segment !== 'period' || this.data.pageHidden) return
+    roomRecordsSync.readCurrentRoom()
     const key = e.currentTarget.dataset.key
     const yearIndex = this.data.periodGroups.findIndex(group => group.key === key)
     if (yearIndex < 0) return
     const year = this.data.periodGroups[yearIndex]
     this.periodYearChoices = { ...this.periodYearChoices, [key]: !year.expanded }
-    const next = this.periodProjection(roomRecordsSync.readCurrentRoom())[yearIndex]
-    const root = `periodGroups[${yearIndex}]`
-    const patch = {
-      [`${root}.expanded`]: next.expanded,
-      [`${root}.toggleLabel`]: next.toggleLabel,
-      [`${root}.ariaLabel`]: next.ariaLabel
-    }
-    this.setData(patch)
+    this.setData({
+      periodContentMounts: { ...this.data.periodContentMounts, [key]: true },
+      ...periodFoldPatch(`periodGroups[${yearIndex}]`, year.title, !year.expanded)
+    })
   },
 
   togglePeriodMonth(e) {
+    if (this.data.segment !== 'period' || this.data.pageHidden) return
+    roomRecordsSync.readCurrentRoom()
     const key = e.currentTarget.dataset.key
-    const yearIndex = this.data.periodGroups.findIndex(year => year.months.some(group => group.key === key))
+    const yearIndex = this.data.periodGroups.findIndex(year => year.expanded && year.months.some(group => group.key === key))
     if (yearIndex < 0) return
-    const monthIndex = this.data.periodGroups[yearIndex].months.findIndex(group => group.key === key)
-    const month = this.data.periodGroups[yearIndex].months[monthIndex]
+    const year = this.data.periodGroups[yearIndex]
+    const monthIndex = year.months.findIndex(group => group.key === key)
+    const month = year.months[monthIndex]
     this.periodMonthChoices = { ...this.periodMonthChoices, [key]: !month.expanded }
-    const next = this.periodProjection(roomRecordsSync.readCurrentRoom())[yearIndex].months[monthIndex]
     const root = `periodGroups[${yearIndex}].months[${monthIndex}]`
     this.setData({
       periodContentMounts: { ...this.data.periodContentMounts, [key]: true },
-      [`${root}.expanded`]: next.expanded,
-      [`${root}.toggleLabel`]: next.toggleLabel,
-      [`${root}.ariaLabel`]: next.ariaLabel
+      ...periodFoldPatch(root, year.title + month.title, !month.expanded)
     })
   },
 
   editPeriod(e) {
+    if (this.data.segment !== 'period' || this.data.pageHidden) return
     const record = findRecordById('periods', e.currentTarget.dataset.id)
     if (!record) return
+    if (this.periodYearChoices[record.startDate.slice(0, 4)] === false ||
+        this.periodMonthChoices[record.startDate.slice(0, 7)] === false) return
     wx.navigateTo({ url: recordEditRoute.buildPeriodEditUrl(withAuthorLabel(record, roomRecordsSync.getState().roomPaired)) })
   },
 
   addMemory() {
+    if (this.data.pageHidden || this.data.segment !== 'memory') return
     const today = util.formatDate(new Date())
     wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl({ date: today }) })
   },
 
   editMemory(e) {
+    if (this.data.segment !== 'memory' || this.data.pageHidden) return
     // 页面不持有记录副本：按行里的 id 从共享记录取被点的那条（#224）。
     const record = findRecordById('memories', e.currentTarget.dataset.id)
     if (!record) return
+    const key = memoryMonthGroups.monthKey(record.date)
+    if (!this.data.memoryGroups.some(group => group.key === key && group.expanded)) return
     wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl(withAuthorLabel(record, roomRecordsSync.getState().roomPaired)) })
   },
 
   // 点月份卡头：切换该月展开/收起，不跳转；网格过渡由模板类与共享时长驱动。
   // 手动选择记进页面内存，重载/切分段后仍保留；不写本地存储
   toggleMonth(e) {
+    if (this.data.segment !== 'memory' || this.data.pageHidden) return
+    roomRecordsSync.readCurrentRoom()
     const key = e.currentTarget.dataset.key
     const index = this.data.memoryGroups.findIndex(group => group.key === key)
     if (index < 0) return
@@ -279,7 +296,7 @@ Page(withPageVisibility({
       ...this.memoryMonthChoices,
       [key]: target.expanded ? memoryMonthGroups.COLLAPSED : memoryMonthGroups.EXPANDED
     }
-    const nextGroups = this.memoryProjection(roomRecordsSync.readCurrentRoom())
+    const nextGroups = memoryMonthGroups.applyMemoryMonthExpansion(this.data.memoryGroups, this.memoryMonthChoices)
     const memoryContentMounts = { ...this.data.memoryContentMounts, [key]: true }
     for (const group of this.data.memoryGroups) {
       if (group.expanded) memoryContentMounts[group.key] = true
@@ -303,6 +320,18 @@ Page(withPageVisibility({
     syncPill(this).hide()
   }
 }))
+
+function segmentPatch(data, segment) {
+  const patch = { segment, segmentMotion: data.segmentMotion === 'a' ? 'b' : 'a' }
+  // 切出时保留已显示的列表，未访问的分段、月份仍延迟挂载。经期卸载仅为收起动画暂留的行。
+  if (segment === 'memory') {
+    if (data.periodCount && !data.loading && !data.keepPeriodPanel) patch.keepPeriodPanel = true
+    if (Object.keys(data.periodContentMounts).length) patch.periodContentMounts = {}
+  } else if (data.memoryCount && !data.keepMemoryPanel) {
+    patch.keepMemoryPanel = true
+  }
+  return patch
+}
 
 function preservedMemoryMounts(data) {
   const current = data.memoryContentMounts || {}
@@ -345,40 +374,63 @@ function periodStats({ records, synced }) {
   }
 }
 
-// 列表已按开始日稳定倒序；跨月记录只按开始年月出现一次。
-function buildPeriodGroups(periods, choices, yearChoices) {
+function periodFold(title, expanded) {
+  const toggleLabel = expanded ? '收起' : '展开'
+  return { expanded, toggleLabel, ariaLabel: `${title}，${expanded ? '已展开' : '已收起'}，${toggleLabel}经期记录` }
+}
+
+// 收展只改命中的标题，不重新排序、装饰记录或计算月尺。
+function periodFoldPatch(root, title, expanded) {
+  return Object.fromEntries(Object.entries(periodFold(title, expanded)).map(([key, value]) => [`${root}.${key}`, value]))
+}
+
+// 按开始日稳定倒序；跨月记录只按开始年月出现一次。
+function buildPeriodGroups(records, { monthChoices, yearChoices, today, paired }) {
+  const periods = [...records].sort((a, b) => b.startDate.localeCompare(a.startDate))
   const years = []
   for (const record of periods) {
     const key = record.startDate.slice(0, 7)
     const yearKey = key.slice(0, 4)
     let year = years[years.length - 1]
     if (!year || year.key !== yearKey) {
-      const expanded = yearChoices[yearKey] !== false
-      const toggleLabel = expanded ? '收起' : '展开'
-      year = {
-        key: yearKey, title: `${yearKey}年`, expanded, toggleLabel,
-        ariaLabel: `${yearKey}年，${expanded ? '已展开' : '已收起'}，${toggleLabel}经期记录`,
-        months: []
-      }
+      const title = `${yearKey}年`
+      year = { key: yearKey, title, ...periodFold(title, yearChoices[yearKey] !== false), months: [] }
       years.push(year)
     }
     let month = year.months[year.months.length - 1]
     if (!month || month.key !== key) {
-      const title = `${Number(key.slice(5))}月`
-      const expanded = choices[key] !== false
-      const toggleLabel = expanded ? '收起' : '展开'
+      const monthNumber = Number(key.slice(5))
+      const title = `${monthNumber}月`
       month = {
-        key, title, expanded, toggleLabel, count: 0,
-        ariaLabel: `${yearKey}年${title}，${expanded ? '已展开' : '已收起'}，${toggleLabel}经期记录`,
+        key, title, ...periodFold(year.title + title, monthChoices[key] !== false), count: 0,
+        days: util.getDaysInMonth(Number(yearKey), monthNumber - 1),
         records: []
       }
       year.months.push(month)
     }
     month.count += 1
     month.countText = util.formatQuantity(month.count, '条')
-    month.records.push(record)
+    month.records.push(periodRow(record, month, today, paired))
   }
   return years
+}
+
+function periodRow(record, month, today, paired) {
+  const projectedRange = periodCoverage.projectPeriodRange(record, today)
+  const { status, dateLabel, durationText, rangeSummary, flowLabel, symptomLabels } =
+    cycle.decoratePeriod(record, { today, projectedRange })
+  const authorLabel = cycle.recordAuthorLabel(record, { paired })
+  return {
+    _id: record._id, status, dateLabel, durationText, flowLabel, symptomLabels,
+    rangeSummary: [rangeSummary, status === 'known-end' && durationText, authorLabel, cycle.recordNoteSummary(record.note)]
+      .filter(Boolean).join('，'),
+    note: record.note || '',
+    ...(authorLabel ? { authorLabel } : {}),
+    ruler: projectedRange && {
+      first: Number(projectedRange.startDate.slice(8)),
+      last: projectedRange.endDate.slice(0, 7) === month.key ? Number(projectedRange.endDate.slice(8)) : month.days
+    }
+  }
 }
 
 function findRecordById(collection, id) {
