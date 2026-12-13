@@ -105,7 +105,7 @@ WXML/WXSS 的 Impeccable 静态检查走 `npm run impeccable:detect -- --target 
 
 视觉审计传 `--out` 时，先看回执的 `sections`，按文件与行号读取对应段落，不必展开全部历史截图账本。改色时从 [设计色板](DESIGN.md#colors) 对照 `app.wxss` 和 `app.json`，通过 `npm run assets:generate` 重绘，随后用 `npm run assets:check` 核对全部 PNG；字体渲染与量化依赖本机环境，不用另一平台生成的图覆盖原件。
 
-UI 改动仍需微信开发者工具验证。连接预检、MCP 备用路径、截图与视口记录见 [开发者工具验证](docs/devtools-verification.md)。选择器 `tap()` 可以绕过遮挡，不能证明实际点击可达；Chromium 回归覆盖导航、快捷入口、返回键、跨节日日期与经期带对齐、骨架留白，微信验收另行记录实际视口。
+UI 改动以微信开发者工具当前机型的模拟器验收为准。连接预检、替身数据、视口和交互证据见 [UI 收尾清单](docs/devtools-verification.md#ui-收尾清单)。选择器 `tap()` 可以绕过遮挡，实际点击可达性需在模拟器内按坐标核对。Chromium 回归覆盖导航、快捷入口、返回键、跨节日日期与经期带对齐、骨架留白。
 
 每个 epic 的验证记录（要点、测试数、未验证项）在 [docs/verification-log.md](docs/verification-log.md)。
 
