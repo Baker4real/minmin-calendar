@@ -162,6 +162,7 @@ automator 驱动时，由页面内 `wx.navigateTo` 打开的页面常常退不�
 需要 current 替身截图时，给 `withStandin` / `openStandin` 传 `runtimeProof`（probe 对象或本轮 proof JSON 路径），并先完成上述 runtime-proof prepare 与当前 IDE 编译。每次 `screenshot(name, { state, crop })` 都在截图前、后分别从编译环境 `require('utils/__captureProbe.js')`，复用 `confirmRuntimeProbe` 验证 nonce、worktree 和业务源码指纹，再复用 `buildCaptureEvidence` 写入 `captureToolVersion=2`、source/runtime（含实际 ws 端口）、route/state/density、实际 viewport、图片 SHA-256、scenario、crop 与 standin/privacy 检查；编译挑战或来源绑定不符时拒绝登记，恢复同轮编译后可重新截图。pre 或 post page-data scan 只要 truncated 就拒绝采集，不写图片或 `captures.jsonl`，更不会标 current/privacy clean；非替身记录 id 与真实房间码继续拒绝。未传 proof 的定位图仍可生成，但只能分类为 `runtime-unconfirmed`，不能进入 current 验收。最终账本逐条用 `classifyCaptureEvidence` 和同一个 current context 分类；current-only 入口用 `assertCurrentCaptureEvidence` 拒绝 `stale`、`runtime-unconfirmed` 与 `historical-unbound`。aesthetic-proof 等独立结果不能替代某张图自己的前后挑战。
 
 - 编辑页：先 `goto` 到 tab 页，再 `openFrom('<入口方法>', 参数)` 打开；保存、删除和返回都回到这个 tab 页。
+- `goto()` 重建页面时，开发者工具可能把旧页滚动量带进新页的原生画布，布局查询却显示已回顶。替身会在后续 `goto()` 之前让即将销毁的旧页回顶，回读为 0 后才重启。不改首次进入前或还原后的页面，不动截图目标页。验证滚动和返回时直接用 `scrollTo()`、应用入口或 `switchTab`，保留原滚动量，并目检实际画布像素。单独复现工具偏移时保留直接调用 `reLaunch` 的反例。
 - 进程被强杀、存储没还原时：`npm run devtools:standin -- --restore` 放回快照；下一次启动也会先做这一步。
 - 截图、`captures.jsonl` 和恢复文件都在 `.scratch/standin/`。
 

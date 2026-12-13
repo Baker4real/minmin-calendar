@@ -106,6 +106,34 @@ function removeProbeAfter(t, root, probe) {
   })
 }
 
+test('standin goto clears the outgoing synthetic scroll before reLaunch and leaves the new viewport alone', async () => {
+  const { StandinSession } = await loadModule('tests/tools/devtoolsStandin.mjs')
+  const session = new StandinSession()
+  const actions = []
+  let offset = 80
+  session.currentPath = async () => 'pages/period/period'
+  session.navigate = async url => actions.push(url)
+  session.evaluate = async () => { actions.push(offset); return offset }
+  session.mp = { callWxMethod: async (name, options) => {
+    actions.push([name, options])
+    offset = options.scrollTop
+  } }
+  const next = () => session.performGoto({ route: 'pages/index/index', settle: 0, skipReady: true })
+  await next()
+  assert.deepEqual(actions.splice(0), ['/pages/index/index'], 'first navigation leaves the pre-session page alone')
+  session.journal = [{ kind: 'goto', route: 'pages/period/period' }]
+  await next()
+  assert.deepEqual(actions.splice(0), [80, ['pageScrollTo', { scrollTop: 0, duration: 0 }], 0, '/pages/index/index'])
+  await next()
+  assert.deepEqual(actions.splice(0), [0, '/pages/index/index'], 'no scroll event when already at the top')
+  offset = undefined
+  await assert.rejects(next(), /Missing viewport scroll offset/)
+  assert.deepEqual(actions.splice(0), [undefined], 'missing offset must not be treated as zero')
+  session.closed = true
+  await next()
+  assert.deepEqual(actions, ['/pages/index/index'], 'do not touch the viewport after restoring the real account')
+})
+
 test('standin screenshots confirm the compiled nonce before and after capture and bind current evidence', async t => {
   const root = project(t)
   const outDir = path.join(root, 'shots')

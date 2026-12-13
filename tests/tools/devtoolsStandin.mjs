@@ -1063,10 +1063,26 @@ export class StandinSession {
     await this.until(async () => (await this.currentPath()) === target, 15000, `route ${target}`)
   }
 
+  // DevTools can carry the previous page's scroll into native canvas pixels on reLaunch,
+  // even when the new viewport reports 0. Reset only the outgoing stand-in page, never a capture.
+  async resetOutgoingScroll() {
+    const offset = () => this.evaluate(function viewportOffset() {
+      return new Promise(resolve => {
+        wx.createSelectorQuery().selectViewport().scrollOffset(rect => resolve(rect.scrollTop)).exec()
+      })
+    })
+    const top = await offset()
+    if (!Number.isFinite(top)) throw new StandinAbort('Missing viewport scroll offset before reLaunch')
+    if (top === 0) return
+    await this.call('reset outgoing scroll', mp => mp.callWxMethod('pageScrollTo', { scrollTop: 0, duration: 0 }), 10000)
+    await this.until(async () => (await offset()) === 0, 3000, 'outgoing viewport at top')
+  }
+
   // Always lands on a fresh page instance: reLaunching to the current route does not return in automator,
   // so detour through another tab page first.
   async performGoto({ route, waitFor, settle, root, skipReady }) {
     const target = route.split('?')[0]
+    if (this.journal.length && !this.closed) await this.resetOutgoingScroll()
     if ((await this.currentPath()) === target) {
       await this.navigate(target === 'pages/settings/settings' ? `/${HOME}` : '/pages/settings/settings')
       await sleep(600)
