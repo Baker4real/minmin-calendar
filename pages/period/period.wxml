@@ -24,7 +24,7 @@
     </view>
 
     <view class="segment-panel segment-panel-{{segmentMotion}}">
-    <view wx:if="{{segment === 'period'}}" class="record-segment {{loading && !hasLoaded ? 'record-skeleton' : 'record-content-reveal'}}">
+    <view wx:if="{{segment === 'period' || keepPeriodPanel}}" hidden="{{segment !== 'period'}}" aria-hidden="{{segment !== 'period'}}" class="record-segment period-segment {{loading && !hasLoaded ? 'record-skeleton' : 'record-content-reveal'}}">
       <!-- 首次加载与首次失败仍保留概览；确认同步成功且为零条时撤掉，让空态紧跟新增按钮。 -->
       <view wx:if="{{loading || !hasLoaded || periodCount > 0}}" class="cycle-card glass-surface">
         <view class="overview-heading"><text class="card-label">周期概览</text></view>
@@ -144,7 +144,7 @@
       </view>
     </view>
 
-    <view wx:else class="record-segment memory-segment {{memoryLoading && !memoryCount ? 'record-skeleton' : 'record-content-reveal'}}">
+    <view wx:if="{{segment === 'memory'}}" class="record-segment memory-segment {{memoryLoading && !memoryCount ? 'record-skeleton' : 'record-content-reveal'}}">
       <!-- 与周期概览对称：只有成功同步后的数字才作为事实呈现；首次加载与失败保留同高占位。 -->
       <view wx:if="{{memoryLoading || !memoryHasLoaded || memoryCount > 0}}" class="cycle-card memory-overview glass-surface">
         <view class="overview-heading"><text class="card-label">共同点滴</text></view>
