@@ -64,6 +64,10 @@ function createRoomRecordsSync() {
   // Load results some caller has already presented a prompt for (#194).
   const promptedResults = new WeakSet()
 
+  function awaitingListedStatus() {
+    return !!confirmedPairing && !listedStatus
+  }
+
   function getState() {
     const scope = failedCollections.length === 2 ? 'all' : failedCollections[0]
     return {
@@ -74,7 +78,7 @@ function createRoomRecordsSync() {
       }])),
       roomStatus: listedStatus,
       roomPaired: listedStatus === 'paired',
-      awaitingListedStatus: !!confirmedPairing && !listedStatus,
+      awaitingListedStatus: awaitingListedStatus(),
       newRecordIds: newRecordIds.map(entry => ({ ...entry })),
       hasLoadedRecords,
       loading,
@@ -119,7 +123,6 @@ function createRoomRecordsSync() {
       if (order < confirmedPairing) return false
       confirmedPairing = order
       if (listedStatus && listedStatus !== status) {
-        launchLoad = null
         const hadAuthors = listedStatus === 'paired'
         listedStatus = ''
         publish(hadAuthors)
@@ -193,6 +196,18 @@ function createRoomRecordsSync() {
     launchLoad = null
   }
 
+  // 只有借用的读取早于启动校验。校验能撤销冲突的配对状态，不能自行开启邀请或作者。
+  function preloadForLaunch() {
+    const previous = inFlight
+    load()
+    launchLoad = inFlight
+    if (previous !== launchLoad) return null
+    const confirm = beginRoomLookup()
+    return ({ roomCode, status }) => {
+      if (status && confirm(roomCode, status)) previous.validation = { order: confirmedPairing, status }
+    }
+  }
+
   // Callers never choose: holding data already read for this Room makes any load a silent refresh.
   // The result is what the calling page presents from: success / partial-success (with only the
   // roomStatus this load's own lists brought back), retryable-failure / blocked (with the outcome
@@ -205,10 +220,11 @@ function createRoomRecordsSync() {
     // One promise per Room serializes all callers, which also keeps an older load from
     // arriving after a newer one. Local changes have their own revision gate.
     if (inFlight) {
-      if (source === 'launch') launchLoad = inFlight
-      return inFlight
+      if (source === 'home-show' && preload === inFlight) inFlight.homeJoinedLaunch = true
+      return inFlight.promise
     }
-    if (source === 'home-show' && preload && hasLoadedRecords && !failedCollections.length && !hasPending()) return preload
+    if (source === 'home-show' && preload && hasLoadedRecords && !failedCollections.length &&
+        !hasPending() && !awaitingListedStatus()) return preload.promise
     const background = hasLoadedRecords
     const startGeneration = generation
     const pairingOrder = ++pairingSequence
@@ -218,7 +234,8 @@ function createRoomRecordsSync() {
     blockedOutcome = null
     if (!background) failedCollections = []
     pill = background ? (hasPending() ? syncingPill() : refreshingPill()) : null
-    const loaded = Promise.resolve().then(async () => {
+    const request = { homeJoinedLaunch: false }
+    request.promise = Promise.resolve().then(async () => {
       try {
         let snapshot = await readSnapshot()
         // The revision gate sets aside a list read before a local change (failure mode 7). A collection with no
@@ -237,7 +254,7 @@ function createRoomRecordsSync() {
           fail(snapshot.outcome, background)
           return { kind: 'retryable-failure', outcome: snapshot.outcome }
         }
-        return resolveSnapshot(snapshot, startRevisions, background, pairingOrder)
+        return resolveSnapshot(snapshot, startRevisions, background, pairingOrder, request.validation)
       } catch (error) {
         console.error('load error', error)
         if (startGeneration !== generation) return { kind: 'superseded' }
@@ -245,13 +262,20 @@ function createRoomRecordsSync() {
         fail(outcome, background)
         return { kind: 'retryable-failure', outcome }
       }
+    }).then(result => {
+      // 旧列表仍能提供同房记录。首页已并入时，等它结束再补读配对，失败仍可保留记录并重试。
+      if (inFlight === request && request.homeJoinedLaunch && result.kind === 'success' &&
+          pairingOrder < confirmedPairing && awaitingListedStatus()) {
+        inFlight = null
+        return load()
+      }
+      return result
     }).finally(() => {
-      if (inFlight === loaded) inFlight = null
+      if (inFlight === request) inFlight = null
     })
-    inFlight = loaded
-    if (source === 'launch') launchLoad = loaded
+    inFlight = request
     publish(cleared)
-    return loaded
+    return request.promise
   }
 
   // A blocked load ends with the room code the device holds now: a Room repair may have moved it
@@ -310,7 +334,7 @@ function createRoomRecordsSync() {
     })
   }
 
-  function resolveSnapshot(snapshot, startRevisions, startedInBackground, pairingOrder) {
+  function resolveSnapshot(snapshot, startRevisions, startedInBackground, pairingOrder, validation) {
     // Adopting list results follows the room code they were read for: a load that started without a
     // local room code reads the Room its lookup finds. Content held for another code goes first,
     // local changes included, so this load's revision baseline and background start no longer apply.
@@ -331,7 +355,11 @@ function createRoomRecordsSync() {
     const arrived = []
     const statuses = new Set(adopted.map(key => snapshot.collections[key].roomStatus).filter(Boolean))
     let freshStatus = ''
-    if (pairingOrder > confirmedPairing && statuses.size) {
+    // 较早的列表仅在与仍有效的启动校验一致时可用，更新的设置确认仍有优先权。
+    if (validation?.order === confirmedPairing && statuses.size === 1 && statuses.has(validation.status)) {
+      freshStatus = [...statuses][0]
+      listedStatus = freshStatus
+    } else if (pairingOrder > confirmedPairing && statuses.size) {
       // 两类列表给出相反结果时，先收起邀请和作者，等下一次明确的结果。
       if (statuses.size === 1) {
         confirmedPairing = pairingOrder
@@ -440,7 +468,7 @@ function createRoomRecordsSync() {
     return consumed
   }
 
-  return { subscribe, load, cancelLaunchHandoff, discard, applyRecordChange, getState, readCurrentRoom, beginRoomLookup, getSyncedRecordIds, claimPrompt, consumeNewRecordIds }
+  return { subscribe, load, preloadForLaunch, cancelLaunchHandoff, discard, applyRecordChange, getState, readCurrentRoom, beginRoomLookup, getSyncedRecordIds, claimPrompt, consumeNewRecordIds }
 }
 
 function refreshingPill() {
@@ -499,6 +527,7 @@ const shared = createRoomRecordsSync()
 module.exports = {
   subscribe: shared.subscribe,
   load: shared.load,
+  preloadForLaunch: shared.preloadForLaunch,
   cancelLaunchHandoff: shared.cancelLaunchHandoff,
   discard: shared.discard,
   applyRecordChange: shared.applyRecordChange,

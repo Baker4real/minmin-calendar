@@ -121,13 +121,14 @@ Page(withPageVisibility({
     }
     const preload = firstCheck && roomSession.getRoomCode()
     const checking = roomSession.getVerifiedActiveRoom()
-    if (preload) roomRecordsSync.load('launch')
+    const confirmPreload = preload && roomRecordsSync.preloadForLaunch()
     const room = await checking
     if (this._openingCalendarHintTimer) {
       clearTimeout(this._openingCalendarHintTimer)
       this._openingCalendarHintTimer = null
     }
     if (preload && !room.bound) roomRecordsSync.discard()
+    else if (confirmPreload) confirmPreload(room)
     const inviteCode = this.pendingInviteCode || ''
     this.pendingInviteCode = ''
     if (room.bound) {
