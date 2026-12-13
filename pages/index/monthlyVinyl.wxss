@@ -152,7 +152,7 @@
 }
 .vinyl-details {
   flex: 0 0 auto;
-  max-height: 24vh;
+  max-height: clamp(104rpx, calc(84vh - 1130rpx - var(--safe-bottom, 0px)), 24vh);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

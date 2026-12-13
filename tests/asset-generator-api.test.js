@@ -14,11 +14,12 @@ const { Jimp } = workspaceRequire(root)('jimp-modern')
 const noise = require('./tools/indexedBlueNoise.cjs')
 
 test('jade icon and invite keep distinct coral and mint hearts inside a legible dial at preview size', async () => {
-  for (const [file, width, centerY, radius] of [['app-icon.png', 48, 24, 20], ['invite-card.png', 250, 70, 52]]) {
+  for (const [file, width, centerY, radius] of [['app-icon.png', 48, 24, 19], ['invite-card.png', 250, 70, 59]]) {
     const image = await Jimp.read(path.join(root, 'images', file))
     const { data } = image.resize({ w: width }).bitmap
     let coral = 0
     let mint = 0
+    const crossing = [0, 0]
     let touching = 0
     const ticks = new Set()
     for (let y = 0; y < centerY + radius + 2; y++) {
@@ -30,7 +31,10 @@ test('jade icon and invite keep distinct coral and mint hearts inside a legible 
         const [r, g, b] = data.subarray(offset, offset + 3)
         if (distance < .8 && dx < 0 && r > 110 && r > g + 20) coral++
         if (distance < .8 && dx > 0 && g > 110 && g > r + 30 && b > r + 15) mint++
-        if (distance >= .81 && distance < .85 && Math.max(r, g, b) > 90) touching++
+        // The ribbon crosses the dial at the sides only. Leave the caps clear.
+        if (distance >= .81 && distance < .85 && Math.abs(dy) > .74 * radius && Math.max(r, g, b) > 90) touching++
+        if (Math.abs(dy) < radius * .22 && Math.abs(dx) >= radius * .94 &&
+          (dx < 0 ? r > g + 20 && r > 100 : g > r + 20 && g > 100)) crossing[dx < 0 ? 0 : 1]++
         if (distance >= .86 && distance <= 1.05 && g > 90) {
           ticks.add(Math.floor((Math.atan2(dy, dx) + Math.PI) * 8 / Math.PI))
         }
@@ -38,12 +42,13 @@ test('jade icon and invite keep distinct coral and mint hearts inside a legible 
     }
     assert.ok(coral >= radius && mint >= radius, file + ': coral=' + coral + ', mint=' + mint)
     assert.equal(ticks.size, 16, file + ' needs visible dial marks all around the pair')
-    assert.equal(touching, 0, file + ' needs clear space between the threads and the ticks')
+    assert.equal(touching, 0, file + ' needs clear space above and below the pair')
+    assert.ok(crossing.every(count => count >= radius / 3), `${file} should cross both sides of the dial, got ${crossing}`)
   }
 })
 
 test('both ribbon marks share a light arch, an open centre and a luminous joined tip', async () => {
-  for (const [file, cx, cy, radius] of [['app-icon.png', 512, 512, 410], ['invite-card.png', 500, 280, 208]]) {
+  for (const [file, cx, cy, radius] of [['app-icon.png', 512, 512, 410], ['invite-card.png', 500, 280, 236]]) {
     const { data, width } = (await Jimp.read(path.join(root, 'images', file))).bitmap
     const green = (x, y) => data[(Math.round(cy + y * radius) * width + Math.round(cx + x * radius)) * 4 + 1]
     for (const x of [-.04, 0, .04]) {

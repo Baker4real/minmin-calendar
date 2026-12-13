@@ -162,6 +162,11 @@ async function main() {
       const june = await show(page, 'june', { width })
       junePixels(june.sample)
       assert.equal(june.ticks, 30)
+      if (width === 390) {
+        const copy = await page.locator('.copy-recap').boundingBox()
+        const body = await page.locator('.sheet-body').boundingBox()
+        assert.ok(copy.y + copy.height <= body.y + body.height + 1, 'the short monthly recap keeps Copy inside the sheet')
+      }
       assert.deepEqual(june.labels, ['1', '5', '10', '15', '20', '25', '30'])
       assert.deepEqual(june.transition.map(item => item.duration), [280])
       const [from, to] = june.transition[0].transforms

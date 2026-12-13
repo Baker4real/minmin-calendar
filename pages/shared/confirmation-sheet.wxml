@@ -254,8 +254,8 @@
       </cover-view>
     </view>
     <view class="recap-overview">
-      <text class="text-pair-title recap-summary recap-main">{{monthlyRecap.periodSummary}}</text>
-      <text class="text-pair-desc recap-summary">{{monthlyRecap.memorySummary}}</text>
+      <text class="text-pair-title recap-summary recap-main" aria-label="{{monthlyRecap.periodSummary}}">{{monthlyRecap.periodCaption}}</text>
+      <text class="text-pair-desc recap-summary" aria-label="{{monthlyRecap.memorySummary}}">{{monthlyRecap.memoryCaption}}</text>
       <text class="text-pair-desc recap-summary">{{monthlyRecap.predictionSummary}}</text>
     </view>
     <view wx:if="{{monthlyRecap.highlightItems.length > 0 || monthlyRecap.vinylReady}}" class="vinyl-nav">

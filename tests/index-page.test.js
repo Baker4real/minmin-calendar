@@ -346,8 +346,8 @@ test('homepage retires the tools menu and keeps direct prediction, recap and hel
 test('monthly recap keeps projected summaries and date badges with distinct semantic colors', () => {
   const wxml = readIndexWxml()
   const recap = wxml.slice(wxml.indexOf('class="monthly-recap"'), wxml.indexOf('class="copy-recap"'))
-  assert.match(recap, /<view class="recap-overview">\s*<text class="text-pair-title recap-summary recap-main">\{\{monthlyRecap\.periodSummary\}\}/)
-  assert.match(recap, /class="text-pair-desc recap-summary">\{\{monthlyRecap\.memorySummary\}\}/)
+  assert.match(recap, /class="text-pair-title recap-summary recap-main" aria-label="\{\{monthlyRecap\.periodSummary\}\}">\{\{monthlyRecap\.periodCaption\}\}/)
+  assert.match(recap, /class="text-pair-desc recap-summary" aria-label="\{\{monthlyRecap\.memorySummary\}\}">\{\{monthlyRecap\.memoryCaption\}\}/)
   assert.match(recap, /class="text-pair-desc recap-summary">\{\{monthlyRecap\.predictionSummary\}\}/)
   const row = /<view\s+wx:for="\{\{monthlyRecap\.highlightItems\}\}"[^>]+>[^]*?<\/view>/.exec(recap)?.[0]
   assert.ok(row)

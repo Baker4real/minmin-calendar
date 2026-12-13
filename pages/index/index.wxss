@@ -72,8 +72,7 @@
 .review-memory {
   color: var(--color-memory);
 }
-.review-date:first-child ~ .review-period:not(.review-weave),
-.review-date:first-child ~ .review-memory:not(.review-weave) {
+.review-entry .review-caption {
   order: 1;
 }
 .review-weave {
@@ -1821,12 +1820,18 @@ button.home-share-invite {
   color: rgba(255,255,255,0.72);
   overflow-wrap: normal;
 }
+.calendar-info-sheet .calendar-info-panel {
+  background-color: var(--aurora-mid);
+  background-image: none;
+}
 .recap-overview {
   display: flex;
-  flex-direction: column;
-  gap: 14rpx;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8rpx;
   box-sizing: border-box;
-  padding-bottom: 24rpx;
+  padding-bottom: 12rpx;
   border-bottom: 1px solid var(--glass-border);
 }
 .recap-summary {
@@ -1847,14 +1852,15 @@ button.home-share-invite {
   color: var(--color-memory);
 }
 .recap-overview .recap-summary:last-child {
+  flex-basis: 100%;
   color: rgba(255,255,255,0.72);
   font-size: var(--font-size-caption);
 }
 .recap-highlights {
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
-  padding: 10rpx 0;
+  gap: 14rpx;
+  padding: 6rpx 0;
 }
 .recap-highlight-row {
   display: flex;

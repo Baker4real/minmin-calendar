@@ -27,7 +27,7 @@ function gradient(name, colors) {
     `<stop offset="${at}" stop-color="${color}"/>`).join('')}</linearGradient>`
 }
 
-function ribbonSvg({ coral, mint, pearl }, compact = false) {
+function ribbonSvg({ coral, mint, pearl }, tickWidth = 2) {
   const defs = [
     gradient('arch', [[0, '#FFF8E4'], [.4, '#C9C1AE'], [.62, '#FFF8E4'], [1, pearl]]),
     gradient('coral', [[0, coral], [.22, '#F59772'], [.48, '#FFBE9D'], [.79, '#FF8C78'], [1, '#FFF1CE']]),
@@ -43,10 +43,10 @@ function ribbonSvg({ coral, mint, pearl }, compact = false) {
   const mirror = body => `<g transform="translate(1024 0) scale(-1 1)">${body}</g>`
   const dial = `<g transform="translate(512 512)" stroke="${pearl}">
     <g opacity=".24" stroke-width="1.8"><circle r="381"/><circle r="366"/><circle r="350"/></g>
-    <g stroke-width="${compact ? 16 : 2}" opacity="${compact ? .9 : .42}">${marks}</g></g>`
+    <g stroke-width="${tickWidth}" opacity="${tickWidth > 2 ? .82 : .42}">${marks}</g></g>`
   return `<defs>${defs}</defs><g fill="none" stroke-width="1.65">
     ${dial}
-    <g transform="translate(512 0) scale(${compact ? .74 : 1} 1) translate(-512 0)">
+    <g>
       ${bundle(loop, 'coral', 126)}${mirror(bundle(loop, 'mint', 126))}
       ${bundle(arch, 'arch', 160)}${mirror(bundle(crossing, 'warm', 125))}${bundle(crossing, 'cool', 125)}
       <g opacity=".28">${ripple}${mirror(ripple)}</g>

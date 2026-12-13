@@ -239,6 +239,8 @@ test('buildMonthlyRecap creates a gentle shareable recap with projected highligh
   assert.equal(recap.shareTitle, '2026年8月小结')
   assert.equal(recap.periodSummary, '本月记录了 1 次经期，共 5 天')
   assert.equal(recap.memorySummary, '留下 2 条欢乐时光')
+  assert.equal(recap.periodCaption, '经期 1 次，共 5 天')
+  assert.equal(recap.memoryCaption, '欢乐时光 2 条')
   assert.equal(recap.predictionSummary, '下次预测 8月8⁠日，区间 8月7⁠日–8月9⁠日，已经有几次记录，大致可以参考')
   assert.deepEqual(recap.highlights, [
     '经期：8月9⁠日–8月13⁠日，5 天，经量 量多，痛经',

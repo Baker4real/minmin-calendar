@@ -29,14 +29,14 @@ const { ribbonSvg } = require('./jadeRibbon.cjs')
 const colors = { coral, mint, pearl }
 
 function artworkSvg(width, height, applicationIcon = false) {
-  const transform = applicationIcon ? '' : 'translate(244 24) scale(.5)'
+  const transform = applicationIcon ? '' : 'translate(500 280) scale(.57) translate(-512 -512)'
   const lettering = applicationIcon ? '' : `
     <text x="500" y="625" text-anchor="middle" fill="${pearl}"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="66" font-weight="600">美少女的日历</text>
-    <text x="500" y="735" text-anchor="middle" fill="${mint}"
+    <text x="500" y="709" text-anchor="middle" fill="${mint}"
       font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="40" font-weight="400">把这一份温柔，留给我们</text>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-    <g transform="${transform}">${ribbonSvg(colors, true)}</g>
+    <g transform="${transform}">${ribbonSvg(colors, applicationIcon ? 15 : 6)}</g>
     ${lettering}
   </svg>`
 }
@@ -49,15 +49,8 @@ function hexRgb(hex) {
 
 function createBackground(width, height, seed, withNoise) {
   const image = new Jimp({ width, height })
-  const top = hexRgb('#102E2A')
-  const middle = hexRgb('#0E2925')
-  const bottom = hexRgb('#0C2724')
+  const color = hexRgb(width === height ? '#0C2724' : '#0E2925')
   for (let y = 0; y < height; y++) {
-    const t = y / (height - 1)
-    const from = t < .7 ? top : middle
-    const to = t < .7 ? middle : bottom
-    const fraction = t < .7 ? t / .7 : (t - .7) / .3
-    const color = from.map((value, channel) => Math.round(value + (to[channel] - value) * fraction))
     for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4
       image.bitmap.data.set(color, offset)

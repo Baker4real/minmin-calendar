@@ -123,9 +123,9 @@ function buildMonthlyRecap({
   })
 
   const shareTitle = `${year}年${month + 1}月小结`
-  const periodSummary = periodsSynced
+  const { periodSummary, periodCaption } = periodsSynced
     ? formatPeriodSummary(monthPeriods, periodDays, monthStart, monthEnd, today)
-    : '本月经期未同步'
+    : { periodSummary: '本月经期未同步', periodCaption: '经期未同步' }
   const memorySummary = !memoriesSynced ? '本月欢乐时光未同步'
     : memoryCount === 0 ? '本月还没有欢乐时光'
       : `留下 ${util.formatQuantity(memoryCount, '条')}欢乐时光`
@@ -140,7 +140,9 @@ function buildMonthlyRecap({
     subtitle: `${year}年${month + 1}月`,
     shareTitle,
     periodSummary,
+    periodCaption,
     memorySummary,
+    memoryCaption: memoryLabel,
     predictionSummary,
     summaryLine,
     periodDays,
@@ -206,16 +208,17 @@ function formatDurationLine(prediction) {
 }
 
 function formatPeriodSummary(monthPeriods, periodDays, monthStart, monthEnd, today) {
-  if (!monthPeriods.length) return '本月暂无经期记录'
+  if (!monthPeriods.length) return { periodSummary: '本月暂无经期记录', periodCaption: '暂无经期记录' }
 
   const spanning = monthPeriods.some(period => {
     const range = normalizePeriodRange(period, today)
     return range && !isPeriodFullyInMonth(range, monthStart, monthEnd)
   })
-  if (!spanning) return `本月记录了 ${util.formatQuantity(monthPeriods.length, '次')}经期，共 ${util.formatQuantity(periodDays, '天')}`
-
-  // 跨月这件事由经期区间本身说明，小结不再另写「从上月延续 / 本月开始」。
-  return `本月 ${util.formatQuantity(periodDays, '天')}`
+  const days = util.formatQuantity(periodDays, '天')
+  // 跨月只报本月覆盖天数，避免把跨入的经期算作本月新增。
+  if (spanning) return { periodSummary: `本月 ${days}`, periodCaption: `本月经期 ${days}` }
+  const count = util.formatQuantity(monthPeriods.length, '次')
+  return { periodSummary: `本月记录了 ${count}经期，共 ${days}`, periodCaption: `经期 ${count}，共 ${days}` }
 }
 
 function formatPeriodHighlight(period, monthStart, monthEnd, today) {

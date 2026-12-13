@@ -263,8 +263,8 @@ module.exports = {
           hover-start-time="20" hover-stay-time="70" hover-class="review-entry-hover">
           <text wx:if="{{adjacentRecords[side].yearLabel}}" class="review-year">{{adjacentRecords[side].yearLabel}}</text>
           <text class="review-date">{{adjacentRecords[side].dayLabel}}</text>
-          <text wx:if="{{adjacentRecords[side].period}}" class="review-period">经期</text>
-          <text wx:if="{{adjacentRecords[side].memory}}" class="review-memory">欢乐时光</text>
+          <text wx:if="{{adjacentRecords[side].period}}" class="review-period {{adjacentRecords[side].yearLabel ? '' : 'review-caption'}}">经期</text>
+          <text wx:if="{{adjacentRecords[side].memory}}" class="review-memory {{adjacentRecords[side].yearLabel ? '' : 'review-caption'}}">欢乐时光</text>
           <view class="review-weave {{adjacentRecords[side].period ? 'review-period' : 'review-memory'}}" aria-hidden="true" style="--threads:{{adjacentRecords[side].gap < reviewThreadLimit ? adjacentRecords[side].gap : reviewThreadLimit}}">
             <view wx:for="{{dialMarks}}" wx:key="*this" wx:if="{{item <= adjacentRecords[side].gap && item <= reviewThreadLimit}}" class="review-thread" style="--strand:{{item}}"></view>
           </view>
