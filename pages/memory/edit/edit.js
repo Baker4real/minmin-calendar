@@ -93,6 +93,7 @@ Page(withPageVisibility({
   },
 
   onNoteFocus(e) {
+    if (this.data.pageHidden) return
     this.setData({ noteFocused: true, keyboardHeight: e.detail.height || 0 })
   },
 
@@ -113,11 +114,12 @@ Page(withPageVisibility({
   },
 
   save() {
-    if (this.data.datePickerMounted) return
+    if (this.data.pageHidden || this.data.datePickerMounted) return
     return this._editSession.save()
   },
 
   delete() {
+    if (this.data.pageHidden) return
     return this._editSession.delete()
   },
 
@@ -130,6 +132,7 @@ Page(withPageVisibility({
   },
 
   onConfirmationAction(e) {
+    if (this.data.pageHidden) return
     confirmationSheet(this).action(e.currentTarget.dataset.action)
   },
 
