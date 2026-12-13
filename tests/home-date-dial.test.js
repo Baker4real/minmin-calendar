@@ -25,6 +25,17 @@ test('Jade draws two bundles of 31 distinct silk paths once on entry with no pri
   assert.equal(surface.frames.size, 0, 'static dates must sleep')
 })
 
+test('Jade keeps coral, mint and pearl reflections in the public date-dial silk output', async t => {
+  const surface = await dateDialSurface()
+  t.after(() => surface.app.teardown())
+  const colors = new Set(surface.commands
+    .filter(([op, key]) => op === '=' && key === 'strokeStyle')
+    .flatMap(([, , value]) => value.stops ? value.stops.map(([, color]) => color) : [value]))
+  for (const color of ['#FFAB9F', '#9DE2CF', '#E3F3EB']) {
+    assert.ok(colors.has(color), `missing silk reflection ${color}`)
+  }
+})
+
 test('Jade retargets from the visible silk frame, finishes in 280ms and never streams page data', async t => {
   const surface = await dateDialSurface()
   t.after(() => surface.app.teardown())

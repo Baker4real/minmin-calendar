@@ -147,7 +147,7 @@
       aria-label="{{item.ariaLabel}}"
       hover-start-time="20" hover-stay-time="70" hover-class="day-detail-row-hover"
     >
-      <text class="detail-marker" aria-hidden="true">♥</text>
+      <view class="detail-marker memory-facet" aria-hidden="true"></view>
       <view class="detail-copy">
         <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
         <text class="text-pair-desc detail-main">{{item.note}}</text>
@@ -239,6 +239,8 @@
       data-day="{{monthlyRecap.cursor.day}}" catch:touchstart="{{vinylTouch.start}}" catch:touchmove="{{vinylTouch.move}}"
       catch:touchend="{{vinylTouch.end}}" catch:touchcancel="{{vinylTouch.cancel}}">
       <canvas class="vinyl-canvas" type="2d" aria-hidden="true"></canvas>
+      <text class="vinyl-month" aria-hidden="true">{{monthlyRecap.vinylMonth}}</text>
+      <text class="vinyl-year" aria-hidden="true">{{monthlyRecap.vinyl.year}}</text>
       <view class="vinyl-scale">
         <view wx:for="{{monthlyRecap.vinylTicks}}" wx:key="*this" class="vinyl-tick" style="transform:rotate({{360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">
           <text wx:if="{{item == 1 || item % 5 == 0}}" class="vinyl-number" style="transform:rotate({{-360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">{{item}}</text>

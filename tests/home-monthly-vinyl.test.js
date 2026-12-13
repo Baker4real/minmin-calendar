@@ -3,6 +3,24 @@ const test = require('node:test')
 const jadeCalendar = require('./fixtures/jade-calendar.cjs')
 const { vinylSurface, tag } = require('./tools/monthlyVinylSurface.cjs')
 
+test('Jade monthly vinyl exposes multi-colour interwoven center strokes beyond the ring grooves', async t => {
+  const { open, commands } = await openSurface(t)
+  await open()
+  const paths = []
+  let current
+  let style
+  for (const [op, ...args] of commands) {
+    if (op === '=' && args[0] === 'strokeStyle') style = args[1]
+    if (op === 'beginPath') current = { style, start: null, curves: 0 }
+    if (op === 'moveTo' && current) current.start = args
+    if (op === 'bezierCurveTo' && current) current.curves++
+    if (op === 'stroke' && current) { paths.push(current); current = null }
+  }
+  const central = paths.filter(path => path.start && Math.hypot(path.start[0], path.start[1]) < 270 && path.curves > 0)
+  assert.ok(central.length >= 6, `expected central weave strokes, got ${central.length}`)
+  assert.ok(new Set(central.map(path => path.style)).size >= 3, 'central weave has fewer than three silk colours')
+})
+
 test('canvas failures and partial sync leave native summaries, separate readable rows and working copy', async t => {
   for (const failure of ['query', 'node', 'missing', 'throw', 'lost', 'periods', 'memories']) {
     await t.test(failure, async t => {

@@ -178,6 +178,20 @@ async function checkPaint(page, width, density) {
   const last = Math.round(band.bottom) - 1
   const light = againstGround(lens.x, lens.y + lens.height / 2)
   const y = lens.y + lens.height / 2
+  const shell = []
+  for (let dx = -0.3; dx <= 0.3; dx += 0.1) {
+    for (let dy = -0.25; dy <= 0.25; dy += 0.05) {
+      const color = point(paint, lens.x + dx * lens.width, y + dy * lens.height)
+      const [r, g] = color.slice(1).match(/../g).map(channel => parseInt(channel, 16))
+      shell.push(r - g)
+    }
+  }
+  assert.ok(Math.max(...shell) > 5 && Math.min(...shell) < -24, 'selected pearl needs warm and cool reflections')
+  if (density === 'compact') {
+    const row = Math.floor(band.top + band.height / 2)
+    const samples = Array.from({ length: Math.floor(band.width) - 6 }, (_, dx) => point(paint, band.x + 3 + dx, row))
+    assert.ok(new Set(samples).size > 4, 'the compact ribbon needs crossing highlights along its length')
+  }
   const edges = []
   for (const direction of [-1, 1]) {
     const x = Math.floor(lens.x + direction * (lens.width / 2 - 0.5))

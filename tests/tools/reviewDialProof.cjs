@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlOpeningTags } = require('../wxmlTemplate')
-const { dateDialSurface, dialMarkup } = require('./dateDialSurface.cjs')
+const { dateDialSurface, dialMarkup, paintDials } = require('./dateDialSurface.cjs')
 const { workspaceRequire } = require('./playwrightBrowsers.cjs')
 const { Jimp } = workspaceRequire(path.resolve(__dirname, '../..'))('jimp-modern')
 
@@ -70,23 +70,14 @@ async function checkReview(page, width, css) {
     capture(native)
     await page.setContent('<style>body{margin:0}' + css + '</style><div class="page"><div class="content">' +
       samples.map(sample => sample.html).join('') + '</div></div>')
-    await page.evaluate(async shots => {
+    await page.evaluate(paintDials, samples)
+    await page.evaluate(async () => {
       await Promise.all(document.getAnimations().map(animation => animation.finished))
-      document.querySelectorAll('section').forEach((row, i) => {
-        const canvas = row.querySelector('canvas')
-        if (!canvas) return
-        canvas.width = canvas.height = shots[i].size
-        const ctx = canvas.getContext('2d')
-        for (const [key, ...args] of shots[i].commands) {
-          if (key === '=') ctx[args[0]] = args[1]
-          else ctx[key](...args)
-        }
-      })
       document.addEventListener('click', event => {
         const button = event.target.closest('button')
         document.body.dataset.hit = button ? button.dataset.date || 'dial' : ''
       })
-    }, samples)
+    })
     const rows = page.locator('section')
     const image = await Jimp.read(await page.locator('.content').screenshot({ path: path.resolve(__dirname, '../../.scratch/review-dial', width + '.png') }))
     assert.equal(await rows.nth(2).locator('.review-next').count(), 0)
@@ -118,6 +109,13 @@ async function checkReview(page, width, css) {
         assert.ok(lines >= 9 && lines <= (await weave.boundingBox()).height)
       }
       const target = await weave.boundingBox()
+      if (index === 0) {
+        const date = await entry.locator('.review-date').boundingBox()
+        const gap = await entry.locator('.review-gap').boundingBox()
+        const category = await entry.locator('.review-memory').first().boundingBox()
+        assert.ok(date.height > category.height && date.y + date.height <= target.y, 'date leads the review')
+        assert.ok(target.y + target.height <= gap.y && gap.y + gap.height <= category.y, 'distance and category follow the silk')
+      }
       // Count distinct strokes on the composited centre line, not just DOM nodes.
       const x = Math.floor(target.x + target.width / 2)
       let painted = 0
@@ -128,6 +126,14 @@ async function checkReview(page, width, css) {
         bright = green > 100
       }
       assert.equal(painted, lines, width + 'px: distinct strokes at ' + expected)
+      // Use the first fully covered pixel on both sides of a fractional CSS box.
+      for (const edge of [Math.ceil(target.x), Math.floor(target.x + target.width) - 1]) {
+        const ink = []
+        for (let y = Math.floor(target.y); y < target.y + target.height; y++) {
+          if (image.bitmap.data[(y * image.bitmap.width + Math.floor(edge)) * 4 + 1] > 100) ink.push(y)
+        }
+        assert.ok(ink.length && ink.at(-1) - ink[0] < target.height / 3, `${width}px ${expected} at x=${edge}: silk must converge at both ends, got ${ink}`)
+      }
       await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2)
       assert.equal(await page.locator('body').getAttribute('data-hit'), expected)
       hits.push({ date: expected, lines, painted })

@@ -63,14 +63,22 @@
   font-weight: var(--font-weight-control);
   color: var(--text-primary);
 }
+.review-date:first-child {
+  font-size: var(--font-size-title);
+}
 .review-period {
   color: var(--aurora-pink);
 }
 .review-memory {
   color: var(--color-memory);
 }
+.review-date:first-child ~ .review-period:not(.review-weave),
+.review-date:first-child ~ .review-memory:not(.review-weave) {
+  order: 1;
+}
 .review-weave {
-  width: 92%;
+  position: relative;
+  width: 100%;
   height: 44rpx;
   margin: 6rpx 0;
   display: flex;
@@ -81,18 +89,22 @@
 .review-thread {
   position: relative;
   height: 1px;
-  opacity: 0.78;
 }
 .review-thread::before {
   content: '';
   position: absolute;
   left: 0;
-  top: -3px;
+  top: 0;
   width: 100%;
-  height: 7px;
-  background-color: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 7' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5C40 -4 60 11 100 3.5' stroke='black' fill='none'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 7' preserveAspectRatio='none'%3E%3Cpath d='M0 3.5C40 -4 60 11 100 3.5' stroke='black' fill='none'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  --offset: calc(var(--threads) + 1 - 2 * var(--strand));
+  --spread: calc(44rpx * var(--offset) / var(--threads));
+  height: max(4px, var(--spread), calc(-1 * var(--spread)));
+  border: 1px solid currentColor;
+  border-radius: var(--radius-circle);
+  clip-path: inset(0 0 50% 0);
+  box-sizing: border-box;
+  transform-origin: center 0.5px;
+  transform: scaleY(clamp(-1, calc(2 * var(--offset) + 1), 1));
 }
 .review-next .review-weave {
   transform: scaleX(-1);
@@ -134,7 +146,7 @@
 .date-dial::before {
   content: '';
   position: absolute;
-  inset: 8%;
+  inset: 13%;
   border-radius: var(--radius-circle);
   border: 1px solid rgba(255,255,255,0.2);
 }
@@ -149,18 +161,33 @@
   content: '';
   position: absolute;
   left: 50%;
-  top: 4.5%;
+  top: 3%;
   transform: translateX(-50%);
-  height: 2.5%;
-  width: 1px;
+  width: 7%;
+  height: 9%;
   background: var(--text-secondary);
-  opacity: 0.65;
+  opacity: 0.76;
   border-radius: var(--radius-full);
 }
+.dial-tick::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 36' preserveAspectRatio='none'%3E%3Cpath d='M26 2C27 17 5 12 4 35C-1 10 17 12 26 2Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 36' preserveAspectRatio='none'%3E%3Cpath d='M26 2C27 17 5 12 4 35C-1 10 17 12 26 2Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+.dial-tick::after {
+  content: '';
+  position: absolute;
+  top: 2.8%;
+  left: 46.4%;
+  width: 7.2%;
+  height: 1.1%;
+  background: var(--text-secondary);
+  opacity: 0.35;
+}
 .dial-tick.lit::before {
-  width: 4rpx;
-  top: 2%;
-  height: 5%;
+  background: var(--text-primary);
+  opacity: 0.68;
+}
+.dial-tick.lit::after {
   background: var(--text-primary);
   opacity: 1;
 }
@@ -177,7 +204,7 @@
   height: 14rpx;
   transform: translate(-50%, -50%);
   background: var(--text-primary);
-  border: 4rpx solid rgba(255,255,255,0.2);
+  border: 4rpx solid var(--aurora-bg);
   background-clip: padding-box;
   opacity: 1;
 }
@@ -802,7 +829,7 @@ button.home-share-invite {
 }
 .day-cell.selected .day-num::before {
   background-color: var(--text-primary);
-  background-image: linear-gradient(155deg, rgba(255,255,255,0.48), transparent 43%, rgba(157,226,207,0.6));
+  background-image: linear-gradient(145deg, rgba(255,255,255,0.9) 12%, rgba(157,226,207,0.86) 35%, rgba(255,255,255,0.72) 50%, rgba(255,171,159,0.41) 62%, rgba(157,226,207,0.7) 85%);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.32), 0 2rpx 4rpx rgba(0,0,0,0.28);
 }
 .day-cell.today.selected .day-num::before {
@@ -938,14 +965,21 @@ button.home-share-invite {
   pointer-events: none;
   background: rgba(255,171,159,0.22);
 }
-/* 平行纬线沿整周等高；淡纹只描述丝带，不反映经量。 */
+/* 织纹两端等高、同色；完整密度在农历行下只留浅纹，不反映经量。 */
 .period-slot .period-band::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background-image: repeating-linear-gradient(0deg, transparent 0 2px, rgba(255,255,255,0.06) 2px 3px);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 12' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23FFF2DC' stroke-width='1.2'%3E%3Cpath d='M0 6H14C35 6 31 -4 55 4S72 6 86 6H100M0 5H14C31 5 42 16 66 8Q78 5 86 5H100M0 7H14C28 7 54 0 73 5Q79 7 86 7H100'/%3E%3C/g%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 78% 100%;
+  opacity: 0.06;
   pointer-events: none;
+}
+.calendar-density-compact .period-slot .period-band::before {
+  opacity: 0.72;
 }
 .calendar-density-full .period-band {
   box-sizing: border-box;
@@ -1520,7 +1554,7 @@ button.home-share-invite {
 .day-detail-list {
   display: flex;
   flex-direction: column;
-  gap: 14rpx;
+  border-top: 1px solid rgba(255,255,255,0.1);
 }
 .day-detail-empty {
   padding: 32rpx 24rpx;
@@ -1550,8 +1584,8 @@ button.home-share-invite {
 }
 .day-detail-row {
   display: flex;
-  gap: 16rpx;
-  padding: 22rpx 4rpx;
+  gap: 8rpx;
+  padding: 34rpx 4rpx;
   background: transparent;
   border-bottom: 1px solid rgba(255,255,255,0.1);
   transition: background-color var(--duration-press) ease, transform var(--duration-press) var(--ease-out);
@@ -1618,7 +1652,7 @@ button.home-share-invite {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 22rpx;
 }
 .detail-arrow {
   flex: 0 0 auto;
@@ -1663,6 +1697,9 @@ button.home-share-invite {
 .recap-highlight-memory .recap-highlight {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.memory-detail .detail-main {
+  margin-left: -44rpx;
 }
 .compact-actions {
   flex-direction: row;

@@ -377,7 +377,7 @@ test('day detail repeats the calendar symbols without duplicating their readout 
   const markers = elementsOf('pages/index/index.wxml').filter(el => el.classes.includes('detail-marker'))
   assert.deepEqual(markers.map(el => el.parent.attrs['data-kind']), ['period', 'memory'])
   assert.ok(markers[0].children.some(el => el.classes.includes('action-sample')))
-  assert.match(readPage('pages/index/index.wxml'), /<text class="detail-marker" aria-hidden="true">♥<\/text>/)
+  assert.ok(markers[1].classes.includes('memory-facet'), 'repeat the faceted calendar heart in day detail')
   for (const marker of markers) assert.equal(marker.attrs['aria-hidden'], 'true')
   assert.equal(declsOf('pages/index/index.wxss', '.detail-marker')['pointer-events'], 'none')
 })

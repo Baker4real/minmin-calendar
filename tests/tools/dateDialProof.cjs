@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const { readSource } = require('../sourceFiles')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
-const { dateDialSurface, dialMarkup } = require('./dateDialSurface.cjs')
+const { dateDialSurface, dialMarkup, paintDials } = require('./dateDialSurface.cjs')
 const root = path.resolve(__dirname, '../..')
 const requireLocal = workspaceRequire(root)
 const { Jimp } = requireLocal('jimp-modern')
@@ -52,6 +52,13 @@ function checkRing(image, { date, length, degrees, commands }, rect, digits = da
     assert.ok(peak(0.44) > 105, date + ': missing division ' + index)
     assert.equal(peak(0.465) > 175, index <= day, date + ': wrong lit division ' + index)
   }
+  // A bent silk tick has ink on opposite sides of the radial centre line.
+  // Stay clear of the selected day's pearl and its dark rim, even on day one.
+  const tick = (day === 1 ? 2.5 : 0.5) * 360 / length
+  for (const side of [-1, 1]) {
+    const wing = Array.from({ length: 35 }, (_, i) => green(tick + side * 2.3, 0.394 + i * 0.002))
+    assert.ok(Math.max(...wing) > 130, date + ': missing curved tick wing ' + side)
+  }
   const lights = []
   for (let i = 0; i < 3600; i++) {
     const angle = i / 10
@@ -61,11 +68,23 @@ function checkRing(image, { date, length, degrees, commands }, rect, digits = da
   const offset = lights.reduce((sum, angle) => sum + (angle - degrees + 540) % 360 - 180, 0) / lights.length
   assert.ok(Math.abs(offset) < 0.6, date + ': light offset ' + offset)
   for (const left of [0.21, 0.5]) {
-    let bright = 0
+    let bright = 0, coral = 0, mint = 0, pearl = 0
     for (let y = 0.2; y < 0.61; y += 1 / size) {
-      for (let x = left; x < left + 0.29; x += 1 / size) if (pixel(x, y) > 160) bright++
+      for (let x = left; x < left + 0.29; x += 1 / size) {
+        const p = (Math.floor(rect.y * 3 + size * y) * width + Math.floor(rect.x * 3 + size * x)) * 4
+        const [r, g, b] = data.subarray(p, p + 3)
+        if (g > 160) bright++
+        if (r > g + 10 && g > b && r > 115 && b > 80) coral++
+        if (g > r + 22 && b > r + 9 && g > 130) mint++
+        if (Math.min(r, g, b) > 185) pearl++
+      }
     }
     assert.ok(bright > 0.003 * size * size, date + ': unreadable digit at ' + left)
+    // Each silk figure in plate 01 has a warm reflection, a cool one and a bright ridge.
+    if (commands.length) {
+      assert.ok(Math.min(coral, mint, pearl) > 0.001 * size * size,
+        `${date}: missing silk reflections at ${left}: coral ${coral}, mint ${mint}, pearl ${pearl}`)
+    }
   }
   // The four shoulders and the waist distinguish the figures in the acceptance dates.
   // Probe the finished pixels, independent of path coordinates and the native label.
@@ -97,21 +116,13 @@ async function proof(browser, name, cases, columns, options = {}) {
   for (const sample of cases) shots.push(await collect(sample, options))
   const markup = shots.map(shot => shot.html).join('')
   await page.setContent('<style>body{margin:0}' + css + '.content{display:grid;grid-template-columns:repeat(' + columns + ',204px);grid-auto-rows:204px;padding:0}</style><div class="page"><div class="content">' + markup + '</div></div>')
-  await page.evaluate(async records => {
+  await page.evaluate(paintDials, shots)
+  await page.evaluate(async () => {
     await Promise.all(document.getAnimations().map(animation => animation.finished))
-    document.querySelectorAll('.date-dial').forEach((dial, i) => {
+    document.querySelectorAll('.date-dial').forEach(dial => {
       dial.addEventListener('click', e => { dial.dataset.target = e.target.tagName })
-      const { commands, size } = records[i]
-      if (!commands.length) return
-      const canvas = dial.querySelector('canvas')
-      canvas.width = canvas.height = size
-      const ctx = canvas.getContext('2d')
-      for (const [key, ...args] of commands) {
-        if (key === '=') ctx[args[0]] = args[1]
-        else ctx[key](...args)
-      }
     })
-  }, shots)
+  })
   const image = await Jimp.read(await page.screenshot({ path: path.join(output, name + '.png') }))
   for (const [i, shot] of shots.entries()) {
     const dial = page.locator('.date-dial').nth(i)

@@ -24,6 +24,28 @@
   height: 100%;
   pointer-events: none;
 }
+.vinyl-month,
+.vinyl-year {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+}
+.vinyl-month {
+  top: 40%;
+  font-size: var(--font-size-body-lg);
+  font-weight: var(--font-weight-control);
+}
+.vinyl-year {
+  top: 54%;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  letter-spacing: var(--letter-spacing-display);
+}
 .vinyl-pointer {
   z-index: 1;
   left: 46%;

@@ -94,6 +94,14 @@ async function show(page, name, options) {
     assert.ok(ink > 20, `lost number ${number}`)
   }
   const labels = await page.locator('.vinyl-number').allTextContents()
+  const month = options.records?.today || jadeCalendar().today
+  for (const [selector, expected] of [['.vinyl-month', month.slice(5, 7)], ['.vinyl-year', month.slice(0, 4)]]) {
+    const label = page.locator(selector)
+    assert.deepEqual(await label.allTextContents(), [expected])
+    const box = await label.boundingBox()
+    assert.ok(Math.abs(box.x + box.width / 2 - rect.x - rect.width / 2) < 1)
+    assert.ok(box.y > rect.y + rect.height * 0.37 && box.y + box.height < rect.y + rect.height * 0.63)
+  }
   return { sample, transition, ticks, labels }
 }
 

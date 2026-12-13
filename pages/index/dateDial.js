@@ -58,11 +58,11 @@ function glyph(digit) {
     const ds = Math.hypot(b.x - a.x, b.y - a.y)
     const nx = (b.y - a.y) / ds
     const ny = (a.x - b.x) / ds
-    const width = 5 + 8 * Math.abs(nx)
+    const width = 8 + 5 * Math.abs(nx)
     for (let strand = 0; strand < THREADS; strand++) {
       const f = strand / (THREADS - 1)
-      const wave = Math.sin(Math.PI * (4 * i / STEPS + 3 * f))
-      const offset = width * (2 * f - 1 + 0.23 * wave)
+      const wave = Math.sin(Math.PI * (4 * i / STEPS + 1.5 * f))
+      const offset = width * (2 * f - 1 + 0.31 * wave)
       const base = (strand * (STEPS + 1) + i) * 2
       lines[base] = x + nx * offset
       lines[base + 1] = y + ny * offset
@@ -76,13 +76,21 @@ function draw(ctx, pair) {
   ctx.clearRect(0, 0, EM, EM)
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
-  ctx.strokeStyle = '#E3F3EB'
   pair.forEach((lines, index) => {
     const left = 93 + index * 114
+    const silk = ctx.createLinearGradient(left + 20, 94, left + 76, 232)
+    silk.addColorStop(0, index ? '#E3F3EB' : '#9DE2CF')
+    silk.addColorStop(0.25, index ? '#FFAB9F' : '#9DE2CF')
+    silk.addColorStop(0.47, index ? '#FFAB9F' : '#E3F3EB')
+    silk.addColorStop(0.71, index ? '#E3F3EB' : '#FFAB9F')
+    silk.addColorStop(1, '#9DE2CF')
     let p = 0
     for (let strand = 0; strand < THREADS; strand++) {
-      ctx.globalAlpha = strand % 6 === 0 ? 0.89 : 0.34
-      ctx.lineWidth = strand % 6 === 0 ? 1.25 : 0.82
+      // A narrow specular ridge across each bundle leaves individual filaments visible.
+      const highlight = strand % 10 === 5
+      ctx.strokeStyle = highlight ? '#E3F3EB' : silk
+      ctx.globalAlpha = highlight ? 0.9 : 0.64 + 0.21 * Math.cos(strand * 0.45)
+      ctx.lineWidth = 1.36
       ctx.beginPath()
       ctx.moveTo(left + lines[p++], 93 + lines[p++])
       for (let i = 0; i < STEPS; i++) ctx.lineTo(left + lines[p++], 93 + lines[p++])

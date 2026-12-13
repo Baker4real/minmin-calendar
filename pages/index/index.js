@@ -682,6 +682,7 @@ const homePage = withPageVisibility({
 
   recapContent() {
     const recap = this.panelContent(this._monthlyRecap)
+    if (recap.vinyl) recap.vinylMonth = String(recap.vinyl.month + 1).padStart(2, '0')
     recap.cursor = vinylCursor(recap, recap.highlightItems.length ? 0 : -1)
     return recap
   },

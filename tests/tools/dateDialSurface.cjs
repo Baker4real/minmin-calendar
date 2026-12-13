@@ -25,9 +25,16 @@ async function dateDialSurface({ now = '2026-06-22', reducedMotion = false, fail
   const ctx = new Proxy({}, {
     get: (_, key) => (...args) => {
       if (failure === 'lost' && key === 'clearRect' && commands.some(([op]) => op === 'stroke')) throw new Error('lost canvas')
+      if (key === 'createLinearGradient') {
+        const stops = []
+        return { args, stops, addColorStop: (offset, color) => stops.push([offset, color]) }
+      }
       commands.push([key, ...args])
     },
-    set: (_, key, value) => { commands.push(['=', key, value]); return true }
+    set: (_, key, value) => {
+      commands.push(['=', key, value?.stops ? { args: value.args, stops: value.stops } : value])
+      return true
+    }
   })
   const canvas = {
     getContext(kind) {
@@ -93,4 +100,23 @@ function dialMarkup(data) {
     .replaceAll('<text', '<span').replaceAll('</text>', '</span>')
 }
 
-module.exports = { dateDialSurface, dialMarkup }
+// Rebuild the Page's gradient strokes inside Chromium, across the serialization boundary.
+function paintDials(shots) {
+  document.querySelectorAll('.date-dial').forEach((dial, index) => {
+    const canvas = dial.querySelector('canvas')
+    if (!canvas) return
+    const { commands, size } = shots[index]
+    canvas.width = canvas.height = size
+    const ctx = canvas.getContext('2d')
+    for (const [key, ...args] of commands) {
+      if (key !== '=') ctx[key](...args)
+      else if (args[1]?.stops) {
+        const gradient = ctx.createLinearGradient(...args[1].args)
+        for (const stop of args[1].stops) gradient.addColorStop(...stop)
+        ctx[args[0]] = gradient
+      } else ctx[args[0]] = args[1]
+    }
+  })
+}
+
+module.exports = { dateDialSurface, dialMarkup, paintDials }
