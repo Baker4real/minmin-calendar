@@ -1190,6 +1190,44 @@ test('a pending same-Room welcome survives legacy lists without status in either
   }
 })
 
+test('a waiting recheck after joining retires a pending welcome until a list confirms a new pairing', async t => {
+  for (const retry of ['relaunch', 'show']) {
+    await t.test(retry, async t => {
+      const app = bindPlatform(t, { joinRoom: { code: 0, roomCode: 'ROOM09' }, failHome: true })
+      const bind = app.launch('/pages/bind/bind?roomCode=ROOM09')
+      await app.settle()
+      await app.dispatch(bind, 'joinRoom')
+      await app.settle()
+      assert.equal(bind.data.homeJumpFailed, true)
+      assert.equal(app.storage.partnerWelcome, 'pending')
+      assert.equal(app.storage.roomStatusSeen.status, 'paired')
+      app.failNavigation('switchTab', false)
+      app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM09', status: 'waiting' } })
+      if (retry === 'relaunch') app.launch('/pages/bind/bind')
+      else {
+        app.hide()
+        app.show()
+      }
+      await app.settle()
+      const home = app.currentPage
+      assert.equal(home.route, 'pages/index/index')
+      assert.equal(app.rendered(home).partnerWelcome, false)
+      assert.equal(app.rendered(home).partnerInvite, false)
+      assert.equal(app.share(home).path, '/pages/bind/bind')
+      assert.equal(listCalls(app).length, 2)
+      assert.equal(app.storage.roomStatusSeen.status, 'waiting')
+      assert.notEqual(app.storage.partnerWelcome, 'seen')
+      app.cloud.when('dataOp').reply(listed([], 'paired'))
+      app.hide()
+      app.show()
+      await app.settle()
+      assert.equal(app.rendered(home).partnerWelcome, true)
+      assert.equal(app.storage.partnerWelcome, 'seen')
+      assert.equal(listCalls(app).length, 4)
+    })
+  }
+})
+
 test('a paired validation blocks sharing conflicting waiting lists on a direct cached launch', async t => {
   await checkPairedLaunch(t, { direct: true })
 })
@@ -1475,12 +1513,13 @@ test('Home refreshes a launch list superseded by Settings before showing the fir
       assert.equal(app.rendered(app.currentPage).roomStatus, status)
       if (status === 'paired') assert.equal(app.storage.partnerWelcome, 'pending')
       app.cloud.when('dataOp').reply(listed([], status))
-      if (first === 'validation') check.resolve(current)
+      if (first === 'validation') check.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
       else old.resolve(listed([], 'waiting'))
       if (first === 'overlapping replies') {
         for (let i = 0; i < 7; i++) await Promise.resolve()
       } else await app.settle()
       assert.equal(listCalls(app).length, 2, 'a fresh read cannot overtake the first one')
+      if (status === 'paired') assert.equal(app.storage.partnerWelcome, 'pending', 'an older check cannot revoke the Settings welcome')
       if (first === 'validation') old.resolve(listed([], 'waiting'))
       else check.resolve(current)
       await app.settle()

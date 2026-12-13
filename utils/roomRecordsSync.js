@@ -205,7 +205,9 @@ function createRoomRecordsSync() {
     if (request) request.forLaunch = true
     const confirm = beginRoomLookup()
     return ({ roomCode, status }) => {
-      if (status && confirm(roomCode, status) && request) request.validation = { order: confirmedPairing, status }
+      if (!status || !confirm(roomCode, status)) return false
+      if (request) request.validation = { order: confirmedPairing, status }
+      return true
     }
   }
 

@@ -128,10 +128,14 @@ Page(withPageVisibility({
       this._openingCalendarHintTimer = null
     }
     if (cachedRoom && firstCheck && !room.bound) roomRecordsSync.discard()
-    else if (confirmLaunch && room.bound) confirmLaunch(room)
     const inviteCode = this.pendingInviteCode || ''
     this.pendingInviteCode = ''
     if (room.bound) {
+      const accepted = confirmLaunch && confirmLaunch(room)
+      // 同房已重新等候，撤销上一次加入留下的欢迎。邀请仍要等列表确认。
+      if (accepted && room.status === 'waiting' && roomPresence.isPartnerWelcomePending()) {
+        roomPresence.rememberRoomStatus('waiting')
+      }
       // issue #102：已绑定冷启动直达首页，不再停在绑定页多点一次「进入应用」
       // 分享返回不自动跳走；原房间仍在等待时才保留邀请与恢复提示。
       const justCreated = returningFromShare && this.data.justCreated &&
