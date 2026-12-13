@@ -130,6 +130,15 @@ function createDateDial(canvas, pixelRatio, onFailure) {
   }
   return {
     stop,
+    clear() {
+      stop()
+      current = visible = null
+      try {
+        ctx.clearRect(0, 0, EM, EM)
+      } catch (error) {
+        onFailure()
+      }
+    },
     show(digits, sizePx) {
       // 五、六行月切换时画布会缩放，沿用上一帧的字形坐标，不重启或跳过形变。
       const pixels = Math.round(sizePx * pixelRatio)

@@ -350,8 +350,12 @@ const homePage = withPageVisibility({
     // 丝线数字从盘面约 20% 处开始。按最小盘径提前留出缓冲，避免轻微滑动时闪烁。
     const dialUnderHeader = scrollTop > 16
     if (this.data.dialUnderHeader === dialUnderHeader) return
-    if (dialUnderHeader) this.setData({ dialUnderHeader, ...this.releaseDateDial() })
-    else this.setData({ dialUnderHeader }, () => this.syncDateDial())
+    if (dialUnderHeader) {
+      // 保留空画布跟随滚动。回顶后才挂载的原生节点可能沿用上一次滚动偏移。
+      this._dialQuery = null
+      if (this._dial) this._dial.clear()
+      this.setData({ dialUnderHeader, dialPainted: false })
+    } else this.setData({ dialUnderHeader }, () => this.syncDateDial())
   },
 
   syncDateDial() {
@@ -365,6 +369,7 @@ const homePage = withPageVisibility({
     try {
       if (this._dial) {
         this._dial.show(this.data.dateDial.digits, dialSizePx)
+        if (!this.data.dialPainted) this.setData({ dialPainted: true })
         return
       }
       if (!wx.createSelectorQuery || this._dialQuery) return

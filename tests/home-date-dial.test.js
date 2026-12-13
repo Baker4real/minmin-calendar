@@ -117,7 +117,7 @@ test('Jade review reverses mid-morph without a stale month, frame stream or extr
   assert.doesNotMatch(JSON.stringify([commits, commands]), /合成私密标记|example-|ROOM01/)
 })
 
-test('scrolling under the month heading releases native canvas once and restores the latest selection', async t => {
+test('scrolling under the month heading clears canvas once, keeps it positioned and restores the latest selection', async t => {
   const surface = await dateDialSurface()
   const { app, home, data, frames, tag } = surface
   t.after(() => app.teardown())
@@ -132,13 +132,20 @@ test('scrolling under the month heading releases native canvas once and restores
   assert.equal(data().dialPainted, true, 'a slight scroll leaves the unobscured silk intact')
   await scroll(16)
   assert.equal(data().dialPainted, true)
+  const late = [...frames.values()][0]
   await scroll(17)
-  assert.equal(visible('dial-canvas'), false)
+  // Keep an empty surface in the scrolling view so native coordinates stay in sync.
+  assert.equal(visible('dial-canvas'), true)
+  assert.equal(data().dialPainted, false)
+  assert.equal(surface.commands.at(-1)[0], 'clearRect')
+  const cleared = surface.commands.length
+  late(Date.now())
   assert.equal(frames.size, 0)
   await scroll(50)
   assert.equal(visible('dial-number'), true)
   await scroll(86)
-  assert.equal(visible('dial-canvas'), false)
+  assert.equal(visible('dial-canvas'), true)
+  assert.equal(surface.commands.length, cleared)
   assert.equal(visible('dial-number'), true)
   assert.equal(frames.size, 0)
   const calls = home.setDataCalls.length
@@ -149,7 +156,24 @@ test('scrolling under the month heading releases native canvas once and restores
   await scroll(0)
   assert.equal(data().dialPainted, true)
   assert.equal(data().dateDial.digits, '20')
+  assert.equal(surface.commands.slice(cleared).filter(([op]) => op === 'stroke').length, 62)
+  assert.equal(frames.size, 0, 'resume directly at the latest date')
   assert.equal(app.cloud.calls.length, 2)
+})
+
+test('losing the drawing context while clearing a scrolled dial leaves a usable native date', async t => {
+  const surface = await dateDialSurface({ failure: 'lost' })
+  t.after(() => surface.app.teardown())
+  for (const scrollTop of [80, 0]) {
+    surface.home.onPageScroll({ scrollTop })
+    await surface.app.settle()
+    assert.equal(surface.data().dialPainted, false)
+    assert.equal(surface.frames.size, 0)
+  }
+  await surface.tap('day-cell', { date: '2026-06-03' })
+  assert.equal(surface.data().dateDial.digits, '03')
+  await surface.tap('date-dial')
+  assert.equal(surface.data().selectedDayDetail.memories[0].note, '合成私密标记')
 })
 
 test('Jade freezes on sheet cover and background, rejects late frames and resumes on the selected day', async t => {
