@@ -1101,7 +1101,7 @@ test('obscured or hidden pages pause every decorative continuous animation on th
 
   // 暂停规则挂在页面根的标记上：有弹层的页面被盖住时带 page-obscured，页面不可见时带 page-hidden
   for (const page of appPages()) {
-    const classes = renderWxmlClasses(rootClassAttribute(page), { pageObscured: true, pageHidden: true })
+    const classes = renderWxmlClasses(rootClassAttribute(page), { pageObscured: true, pageHidden: true, infoSheetMode: 'recap' })
     assert.ok(classes.includes('page'), `${page} root is the .page the pause rule hangs on`)
     if (!PAGE_HIDDEN_EXEMPT[page]) assert.ok(classes.includes('page-hidden'), `${page} root takes page-hidden while hidden`)
     if (SHEET_PAGES.includes(page)) assert.ok(classes.includes('page-obscured'), `${page} root takes page-obscured under a sheet`)

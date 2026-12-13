@@ -1820,9 +1820,17 @@ button.home-share-invite {
   color: rgba(255,255,255,0.72);
   overflow-wrap: normal;
 }
-.calendar-info-sheet .calendar-info-panel {
-  background-color: var(--aurora-mid);
-  background-image: none;
+/* 给逐日表盘与独立滚动的明细留出空间，图例和预测沿用共享面板。 */
+.recap-open .calendar-info-panel {
+  max-height: 86vh;
+  background: var(--aurora-mid);
+}
+.recap-open .calendar-info-panel .sheet-body {
+  max-height: calc(86vh - 156rpx - 2px - var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+.recap-open .sheet-head,
+.recap-open .sheet-handle {
+  margin-bottom: 10rpx;
 }
 .recap-overview {
   display: flex;

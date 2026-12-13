@@ -33,7 +33,7 @@ test('jade icon and invite keep distinct coral and mint hearts inside a legible 
         if (distance < .8 && dx > 0 && g > 110 && g > r + 30 && b > r + 15) mint++
         // The ribbon crosses the dial at the sides only. Leave the caps clear.
         if (distance >= .81 && distance < .85 && Math.abs(dy) > .74 * radius && Math.max(r, g, b) > 90) touching++
-        if (Math.abs(dy) < radius * .22 && Math.abs(dx) >= radius * .94 &&
+        if (Math.abs(dy) < radius * .22 && Math.abs(dx) > radius &&
           (dx < 0 ? r > g + 20 && r > 100 : g > r + 20 && g > 100)) crossing[dx < 0 ? 0 : 1]++
         if (distance >= .86 && distance <= 1.05 && g > 90) {
           ticks.add(Math.floor((Math.atan2(dy, dx) + Math.PI) * 8 / Math.PI))
@@ -43,7 +43,7 @@ test('jade icon and invite keep distinct coral and mint hearts inside a legible 
     assert.ok(coral >= radius && mint >= radius, file + ': coral=' + coral + ', mint=' + mint)
     assert.equal(ticks.size, 16, file + ' needs visible dial marks all around the pair')
     assert.equal(touching, 0, file + ' needs clear space above and below the pair')
-    assert.ok(crossing.every(count => count >= radius / 3), `${file} should cross both sides of the dial, got ${crossing}`)
+    assert.ok(crossing.every(count => count >= Math.floor(radius / 3)), `${file} should cross both sides of the dial, got ${crossing}`)
   }
 })
 

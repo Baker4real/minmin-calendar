@@ -26,9 +26,8 @@ function inlineSvg(selector) {
 }
 
 test('paired navbar hearts keep the silk outlines with heavier strokes and no miniature reflections', () => {
-  const generator = fs.readFileSync(path.join(root, 'tests/tools/generateBrandAssets.cjs'), 'utf8')
-  const sourceHeart = /const HEART = '([^']+)'/.exec(generator)
-  assert.ok(sourceHeart, 'the shared heart geometry comes from the brand generator')
+  const sourceHeart = /<path [^>]*d="([^"]+)"/.exec(inlineSvg('.brand-heart-rose'))
+  assert.ok(sourceHeart, 'the first contour of the unbound Home badge is the small mark outline')
 
   for (const [name, color] of [['rose', '#FFAB9F'], ['mint', '#9DE2CF']]) {
     const svg = inlineSvg(`.nav-pair-mark .nav-pair-heart-${name}`)
@@ -41,6 +40,7 @@ test('paired navbar hearts keep the silk outlines with heavier strokes and no mi
     assert.ok(!/\b(?:href|src)=/.test(svg), `${name} has no external resource reference`)
 
     const largeBadge = inlineSvg(`.brand-heart-${name}`)
+    assert.ok(largeBadge.includes(sourceHeart[1]))
     assert.ok(largeBadge.includes('stroke="' + color + '"'))
     const stroke = image => Number(image.match(/stroke-width="([\d.]+)"/)[1])
     assert.ok(stroke(svg) >= 3 * stroke(largeBadge), 'small strokes compensate for scaling')

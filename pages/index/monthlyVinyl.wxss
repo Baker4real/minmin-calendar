@@ -101,7 +101,7 @@
   text-align: center;
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-assist);
-  line-height: var(--line-height-assist);
+  line-height: var(--line-height-title);
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -152,7 +152,8 @@
 }
 .vinyl-details {
   flex: 0 0 auto;
-  max-height: clamp(104rpx, calc(84vh - 1130rpx - var(--safe-bottom, 0px)), 24vh);
+  /* 为标题、安全区、唱片、统计、逐条浏览与复制预留高度。短屏仍可滚动外层。 */
+  max-height: clamp(104rpx, calc(86vh - 1094rpx - var(--safe-bottom, 0px)), 24vh);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

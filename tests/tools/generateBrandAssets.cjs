@@ -23,8 +23,6 @@ const mint = theme['--color-memory']
 const pearl = theme['--text-primary']
 const { Jimp } = workspaceRequire(root)('jimp-modern')
 
-const HEART = 'M 0 82 C -11 69 -82 19 -82 -34 C -82 -76 -28 -92 0 -50 C 28 -92 82 -76 82 -34 C 82 19 11 69 0 82 Z'
-
 const { ribbonSvg } = require('./jadeRibbon.cjs')
 const colors = { coral, mint, pearl }
 

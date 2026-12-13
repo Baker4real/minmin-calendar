@@ -106,7 +106,7 @@ async function run(browser, width, fallback) {
     await surface.open()
     const lock = renderWxmlAttribute(wxmlOpeningTags(wxml).find(node => node.tag === 'page-meta').attrs['page-style'], data())
     const styles = css.replace(/^page\s*\{/gm, 'body{').replace(/(-?[\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
-    await page.setContent(`<style>${styles}body{margin:0;${lock}}</style><div class="page page-obscured"><div style="height:1700px"></div>${markup(data())}</div>`)
+    await page.setContent(`<style>${styles}body{margin:0;${lock}}</style><div class="page page-obscured recap-open"><div style="height:1700px"></div>${markup(data())}</div>`)
     await page.evaluate(listen, { commands, size: canvas.width })
     await page.evaluate(() => Promise.all([document.fonts.ready, ...document.getAnimations().map(anim => anim.finished)]))
     const title = await measure('.sheet-drag-zone')

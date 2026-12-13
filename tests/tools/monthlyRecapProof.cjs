@@ -76,7 +76,7 @@ async function main() {
       const page = await browser.newPage({ viewport: { width, height: 568 }, reducedMotion: 'reduce' })
       const style = css.replace(/^page\s*\{/gm, 'body{').replace(/(-?[\d.]+)rpx/g, (_, n) => Number(n) * width / 750 + 'px')
       await page.setContent(`<style>${style}body{margin:0;${lock}} #background{height:1500px}</style>` +
-        `<div class="page page-obscured" style="--safe-bottom:24px"><div id="background"></div>${content}</div>`)
+        `<div class="page page-obscured recap-open" style="--safe-bottom:24px"><div id="background"></div>${content}</div>`)
       await page.evaluate(() => document.fonts.ready)
       const body = page.locator('.sheet-body')
       const note = page.locator('.recap-highlight-memory .recap-highlight')

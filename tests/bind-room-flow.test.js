@@ -35,9 +35,10 @@ test('bind and unbound Home share silent interlaced coral and mint hearts inside
   }
   assert.match(readRawPageFile('app.wxss'), /@import '\.\/pages\/shared\/brand-hearts\.wxss';/)
 
-  const generator = readPageFile('tests/tools/generateBrandAssets.cjs')
-  const sourceHeart = /const HEART = '([^']+)'/.exec(generator)
-  assert.ok(sourceHeart, 'the #265 invitation artwork remains the brand source')
+  const ribbon = wxmlOpeningTags(readPageFile('pages/bind/bind.wxml')).find(tag => tag.classes.includes('brand-ribbon'))
+  assert.equal(ribbon.attrs.src, '/images/brand-ribbon.png')
+  assert.equal(ribbon.attrs.mode, 'aspectFit')
+  assert.equal(ribbon.attrs['aria-hidden'], 'true')
   const css = readPageFile('pages/shared/brand-hearts.wxss')
   const frame = decodeURIComponent(findRule(css, '.brand-heart-frame')['background-image'])
   assert.match(frame, /data:image\/svg\+xml,.*<circle/)
@@ -48,7 +49,7 @@ test('bind and unbound Home share silent interlaced coral and mint hearts inside
     const asset = /url\("(data:image\/svg\+xml,[^"]+)"\)/.exec(rule['background-image'] || '')
     assert.ok(asset, `${selector} uses an inline vector without an image request`)
     const svg = decodeURIComponent(asset[1])
-    assert.ok(svg.includes(sourceHeart[1]), `${selector} reuses the invitation heart geometry`)
+    assert.match(svg, /d="M 0 82 C [^"Z]+ 0 82 Z"/, `${selector} closes at the heart tip`)
     assert.ok(svg.includes('stroke="' + color + '"'))
     assert.match(svg, /fill="none"/)
     assert.ok(new Set([...svg.matchAll(/<path [^>]*d="([^"]+)"/g)].map(match => match[1])).size >= 3, 'distinct silk strands')

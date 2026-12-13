@@ -537,7 +537,17 @@ test('homepage sheets keep mounted phases, inert leave, layer order and system b
   assert.match(container[0], /overlay="\{\{false\}\}"/)
   assert.match(container[0], /\bduration="0"/)
   assert.match(container[0], /\bz-index="1"/)
-  assert.match(wxml, /<view class="page safe-top \{\{pageObscured \? 'page-obscured' : ''\}\} \{\{pageHidden \? 'page-hidden' : ''\}\}"/)
+  const { wxmlOpeningTags, renderWxmlClasses } = require('./wxmlTemplate')
+  const root = wxmlOpeningTags(wxml).find(tag => tag.classes.includes('page'))
+  for (const mode of ['', 'legend', 'prediction', 'recap']) {
+    for (const pageHidden of [false, true]) {
+      const classes = renderWxmlClasses(root.attrs.class, { pageHidden, pageObscured: !!mode, infoSheetMode: mode })
+      assert.deepEqual(classes.slice(0, 2), ['page', 'safe-top'])
+      assert.equal(classes.includes('page-hidden'), pageHidden)
+      assert.equal(classes.includes('page-obscured'), !!mode)
+      assert.equal(classes.includes('recap-open'), mode === 'recap')
+    }
+  }
   assert.doesNotMatch(wxml, /infoSheetHandoff|sheet-handoff/)
   const cancellations = wxml.match(/bindtouchcancel="\{\{sheetDrag\.touchCancel\}\}"/g) || []
   assert.equal(cancellations.length, 3)

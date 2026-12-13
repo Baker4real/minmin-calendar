@@ -243,7 +243,7 @@
       <text class="vinyl-year" aria-hidden="true">{{monthlyRecap.vinyl.year}}</text>
       <view class="vinyl-scale">
         <view wx:for="{{monthlyRecap.vinylTicks}}" wx:key="*this" class="vinyl-tick" style="transform:rotate({{360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">
-          <text wx:if="{{item == 1 || item % 5 == 0}}" class="vinyl-number" style="transform:rotate({{-360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">{{item}}</text>
+          <text class="vinyl-number" style="transform:rotate({{-360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">{{item}}</text>
         </view>
       </view>
       <cover-view class="vinyl-pointer" aria-hidden="true" style="transform:rotate({{360 * (monthlyRecap.cursor.day - 1) / monthlyRecap.vinyl.dayCount}}deg)">

@@ -28,7 +28,7 @@ async function show(page, name, options) {
   } finally { surface.app.teardown() }
   await page.emulateMedia({ reducedMotion: reducedMotion ? 'reduce' : 'no-preference' })
   const style = css.replace(/^page\s*\{/gm, 'body{').replace(/(-?[\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
-  await page.setContent(`<style>${style}body{margin:0}</style><div class="page page-obscured">${before}</div>`)
+  await page.setContent(`<style>${style}body{margin:0}</style><div class="page page-obscured recap-open">${before}</div>`)
   await page.evaluate(async () => {
     await document.fonts.ready
     await Promise.all(document.getAnimations().map(animation => animation.finished))
@@ -94,6 +94,17 @@ async function show(page, name, options) {
     assert.ok(ink > 20, `lost number ${number}`)
   }
   const labels = await page.locator('.vinyl-number').allTextContents()
+  assert.deepEqual(labels, Array.from({ length: ticks }, (_, i) => String(i + 1)))
+  const dates = await page.locator('.vinyl-number').evaluateAll(nodes => nodes.map(node => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    return range.getBoundingClientRect().toJSON()
+  }))
+  for (const [index, date] of dates.entries()) {
+    const next = dates[(index + 1) % ticks]
+    assert.ok(date.right <= next.left || next.right <= date.left || date.bottom <= next.top || next.bottom <= date.top,
+      `${width}px: day ${index + 1} overlaps the following day`)
+  }
   const month = options.records?.today || jadeCalendar().today
   for (const [selector, expected] of [['.vinyl-month', month.slice(5, 7)], ['.vinyl-year', month.slice(0, 4)]]) {
     const label = page.locator(selector)
@@ -167,7 +178,7 @@ async function main() {
         const body = await page.locator('.sheet-body').boundingBox()
         assert.ok(copy.y + copy.height <= body.y + body.height + 1, 'the short monthly recap keeps Copy inside the sheet')
       }
-      assert.deepEqual(june.labels, ['1', '5', '10', '15', '20', '25', '30'])
+      assert.equal(june.labels.length, 30)
       assert.deepEqual(june.transition.map(item => item.duration), [280])
       const [from, to] = june.transition[0].transforms
       assert.ok(parseFloat(from.slice(6)) > 1 && to === 'scale(1)', `${from} to ${to}`)
