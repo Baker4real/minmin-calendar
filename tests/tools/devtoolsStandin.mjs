@@ -70,6 +70,19 @@ class StandinReset extends Error {}
 // Safety stop: never retried, never followed by a capture.
 export class StandinAbort extends Error {}
 
+export function assertStandinRestored(report) {
+  const missing = ['storageMatches', 'realAccessor', 'stubGone', 'relaunched'].filter(field => report?.[field] !== true)
+  if (report?.cloud !== 'restored') missing.push('cloud')
+  if (!Array.isArray(report?.wxMethodsMissing) || report.wxMethodsMissing.length) missing.push('wxMethodsMissing')
+  if (report?.mocksRemaining !== 0) missing.push('mocksRemaining')
+  if (missing.length) {
+    const error = new StandinAbort(`stand-in restoration unverified: ${missing.join(', ')}`)
+    Object.defineProperty(error, 'restoreReport', { value: report })
+    throw error
+  }
+  return report
+}
+
 function bounded(promise, ms, label) {
   let timer
   Promise.resolve(promise).catch(() => {}) // a late rejection after the timeout must not crash the process
@@ -834,7 +847,7 @@ export class StandinSession {
 
   // Restores mocks, storage and wx.cloud, verifies storage against the snapshot hash, reLaunches the homepage.
   close() {
-    if (!this.closing) this.closing = this.doClose().finally(() => {
+    if (!this.closing) this.closing = this.doClose().then(assertStandinRestored).finally(() => {
       try { if (this.mp) this.mp.disconnect() } catch {}
     })
     return this.closing
@@ -849,13 +862,16 @@ export class StandinSession {
     for (const method of [...this.mocks.keys()]) {
       try { await this.restoreWx(method) } catch (error) { warn(`restoreWxMethod ${method} failed: ${error.message}`) }
     }
+    report.mocksRemaining = this.mocks.size
     const status = await this.evaluate(inspectStandin, this.token, false)
     const removeStub = status.installed || !status.foreign || status.foreignPid === process.pid || !pidAlive(status.foreignPid)
     let result = await this.evaluate(restoreRealState, this.snapshot, removeStub)
     let after = await this.evaluate(readStorageEntries)
     if (hashEntries(after, this.salt) !== this.snapshotHash) {
       warn('storage differs after restore; restoring once more')
-      result = await this.evaluate(restoreRealState, this.snapshot, removeStub)
+      // The first restore may already have removed the stub. Keep its accessor check in that case.
+      const retry = await this.evaluate(restoreRealState, this.snapshot, removeStub)
+      if (retry.cloud !== 'no-stub-present') result = retry
       after = await this.evaluate(readStorageEntries)
     }
     report.afterSha256 = hashEntries(after, this.salt)
@@ -1429,7 +1445,7 @@ async function demo(args) {
   console.log(`storage salted-sha256 before ${report.beforeSha256.slice(0, 16)}… after ${report.afterSha256.slice(0, 16)}… match=${report.storageMatches}`)
   const wxIntact = Array.isArray(report.wxMethodsMissing) && report.wxMethodsMissing.length === 0
   console.log(`wx.cloud ${report.cloud}, real accessor back=${report.realAccessor}, stub gone=${report.stubGone}, wx methods intact=${wxIntact}, reLaunched ${HOME}=${report.relaunched}, resets recovered=${report.resetsRecovered}`)
-  if (!report.storageMatches || !report.stubGone || !wxIntact || !tripOk || !same(result.okMarks, result.okExpected) || !same(result.failMarks, result.failExpected)) process.exitCode = 1
+  if (!tripOk || !same(result.okMarks, result.okExpected) || !same(result.failMarks, result.failExpected)) process.exitCode = 1
 }
 
 async function main() {

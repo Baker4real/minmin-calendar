@@ -147,6 +147,12 @@ JSON-RPC error、`isError`、结构化或文本 JSON 中的 `success:false`、�
 
 选择器 `tap()` 可能绕过命中遮挡。验证“按钮点不到”时，CSS 坐标回归之外还需在微信中实际坐标点击或人工点击；图例直接打开、关闭等状态流可用选择器自动化验证。截图若出现空白或未完成状态，先确认目标页面已就绪再重截，不能将文件写入成功当作界面验收。
 
+| 现象 | 复核方法 | 证据边界 |
+| --- | --- | --- |
+| 坐标接口返回 `App.CDPEnable unimplemented` | 停用该接口。获准操作模拟器窗口后，先确认当前编译和替身已生效，在目标页面通过 `guardCapture()` 后，核对窗口和控件位置再操作。完成后回读页面状态及替身请求。 | 无窗口授权、替身已退出或窗口身份不符时停止。选择器结果只计状态流。 |
+| `page-container` 打开时 `wx.navigateBack` 报失败 | 在有上级页面的编辑页观察本轮原生 `beforeleave`。核对仅顶层关闭、路由和草稿保留、无额外写入。 | 根页没有上级页面。手动触发 `beforeleave` 单列为事件回放，物理返回键另验。 |
+| 编辑长文时外接键盘高度为零，或切窗后失焦 | 在同一次聚焦内回放键盘高度、滚至末行、实点插字，再回读焦点、末尾字符、正文和保存栏边界。 | 失焦的样本作废。分开记录实际输入、手动滚动与模拟高度，设备软键盘自动顶起仍待实测。 |
+
 automator 驱动时，由页面内 `wx.navigateTo` 打开的页面常常退不回：小程序内 `wx.navigateBack` 报 ok，页面栈却不变，点导航栏返回也一样。2026-11-14 记录 tab 的 `editPeriod` 打开的编辑页 6/6 退不回，automator `navigateTo` 打开的 5/5 都退回；同一个删除流程在后一种页面上 4/4 退回记录 tab，前一种 1/1 卡住，导航代码当时没有改动，所以这不是删除流程的故障（真机未验证）。替身 Room 的 `openFrom` 按这条打开编辑页：入口照常运行，`wx.navigateTo` 只记下入口拼出的 URL、不跳转，再由 automator 按这个 URL 打开，页面拿到的参数与点入口相同。`restoreWxMethod` 只对本次 mock 过的方法调用：对没 mock 过的方法，它会把方法置成 `undefined`（2026-11-14 `showModal`、`navigateTo` 因此消失，用 `devtools:cli` 关闭并重开项目后恢复）；替身 Room 的 `restoreWx` 只还原自己 mock 过的方法，结束时回读这些 `wx` 方法仍在。automator 的 `page.callMethod` 在记录 tab 上报 `this.<方法名> is not a function`，方法其实就在页面实例上（2026-11-15，基础库 3.18.0）：要调页面方法时，在小程序内取 `getCurrentPages()` 的末页调用，替身 Room 的 `openFrom` 和 `callMethod` 步骤都这样做。
 
 ### 大量记录性能门槛
@@ -163,7 +169,8 @@ automator 驱动时，由页面内 `wx.navigateTo` 打开的页面常常退不�
 
 - 编辑页：先 `goto` 到 tab 页，再 `openFrom('<入口方法>', 参数)` 打开；保存、删除和返回都回到这个 tab 页。
 - `goto()` 重建页面时，开发者工具可能把旧页滚动量带进新页的原生画布，布局查询却显示已回顶。替身会在后续 `goto()` 之前让即将销毁的旧页回顶，回读为 0 后才重启。不改首次进入前或还原后的页面，不动截图目标页。验证滚动和返回时直接用 `scrollTo()`、应用入口或 `switchTab`，保留原滚动量，并目检实际画布像素。单独复现工具偏移时保留直接调用 `reLaunch` 的反例。
-- 进程被强杀、存储没还原时：`npm run devtools:standin -- --restore` 放回快照；下一次启动也会先做这一步。
+- `withStandin` 自动关闭会话。直接用 `openStandin` 时，在 `finally` 中等待 `close()`。关闭时核对存储、原云接口、替身卸载、首页重启、平台方法和剩余模拟方法数。收到 `stand-in restoration unverified` 时停止验收，按报错字段检查。可在本地查看 `error.restoreReport`，详单不外发。
+- 进程被强杀、存储没还原时，用 `npm run devtools:standin -- --restore` 放回快照。存储已恢复但平台方法缺失时，快照无法修复方法，需重新打开项目并复查。
 - 截图、`captures.jsonl` 和恢复文件都在 `.scratch/standin/`。
 
 ### UI 收尾清单

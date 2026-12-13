@@ -32,6 +32,54 @@ function pngBase64() {
   return PNG.sync.write(png).toString('base64')
 }
 
+test('stand-in close rejects incomplete restoration even after storage matches and always disconnects', async () => {
+  const { StandinSession } = await loadModule('tests/tools/devtoolsStandin.mjs')
+  const complete = { storageMatches: true, cloud: 'restored', realAccessor: true, stubGone: true, relaunched: true, wxMethodsMissing: [], mocksRemaining: 0 }
+  for (const patch of [{}, { storageMatches: false }, { cloud: 'no-stub-present' }, { realAccessor: null },
+    { mocksRemaining: undefined }, { mocksRemaining: null }, { mocksRemaining: 1 },
+    { stubGone: false }, { relaunched: false }, { wxMethodsMissing: null }, { wxMethodsMissing: ['navigateBack'] }]) {
+    const report = { ...complete, ...patch }
+    const session = new StandinSession()
+    let disconnects = 0
+    session.mp = { disconnect() { disconnects++ } }
+    session.doClose = async () => report
+    const close = session.close()
+    assert.equal(close, session.close())
+    const [field] = Object.keys(patch)
+    if (!field) assert.equal(await close, report)
+    else await assert.rejects(close, error => error.restoreReport === report && error.message.includes(field), field)
+    assert.equal(disconnects, 1)
+  }
+})
+
+test('a storage retry retains the verified cloud restore and refuses lingering mocks', async t => {
+  const { StandinSession } = await loadModule('tests/tools/devtoolsStandin.mjs')
+  const root = project(t)
+  for (const stuck of [false, true]) {
+    const session = new StandinSession({ recoveryFile: path.join(root, 'recovery.json') })
+    session.snapshot = []
+    session.salt = 'local-test'
+    session.snapshotHash = createHash('sha256').update(session.salt).update('[]').digest('hex')
+    session.isConnected = () => true
+    session.waitAppReady = async () => {}
+    session.performGoto = async () => {}
+    if (stuck) {
+      session.mocks.set('showModal', {})
+      session.restoreWx = async () => { throw new Error('fixture failed to unmock') }
+    }
+    const answers = [{ installed: true }, { cloud: 'restored', realAccessor: true }, [{ k: 'extra' }],
+      { cloud: 'no-stub-present', realAccessor: null }, [], { installed: false, foreign: false }, []]
+    session.evaluate = async () => answers.shift()
+    if (stuck) await assert.rejects(session.close(), /mock/i)
+    else {
+      const report = await session.close()
+      assert.equal(report.realAccessor, true)
+      assert.equal(report.cloud, 'restored')
+    }
+    assert.equal(answers.length, 0)
+  }
+})
+
 // One session/mp factory keeps each privacy or runtime negative control independent.
 function mockSession(StandinSession, {
   root,

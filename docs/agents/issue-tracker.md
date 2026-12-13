@@ -67,6 +67,17 @@ gh api --paginate --slurp 'repos/Baker4real/minmin-calendar/issues/298/sub_issue
 
 ## 完成态父票关闭
 
+关闭父票前，在上面的分页命令中传入事先核准的**完整子票编号清单**，追加 `--expect-total <总数>`。总数单独从父票的 `subIssues.totalCount` 读取。以 `$parent` 和逗号分隔的 `$children` 为例，以下只读检查要求清单、分页结果和总数三者一致。若出现漏页、新增或替换的子票，先核对变动归属，保留父票开放。
+
+```powershell
+$total = gh issue view $parent --repo Baker4real/minmin-calendar --json 'subIssues' --jq '.subIssues.totalCount'
+if ($LASTEXITCODE -ne 0 -or $total -notmatch '^[1-9]\d*$') { throw '未取得父票子票总数' }
+$pages = gh api --paginate --slurp "repos/Baker4real/minmin-calendar/issues/$parent/sub_issues?per_page=100"
+if ($LASTEXITCODE -ne 0) { throw '子票分页读取失败' }
+$pages | node tests/tools/checkClosureBatch.cjs $parent $children --expect-total $total
+if ($LASTEXITCODE -ne 0) { throw '子票全量核验失败' }
+```
+
 开放父票本身不是未完成工作的证据。当前任务明确要求继续处理或关闭时，依次核验：tracker 回读全部子票和最终整合票均为 `CLOSED`；最终验收评论中的完整门禁与必需运行产物齐全，逐项披露仍未验证的平台边界；最终验收与整合提交均是当前 `main` 的祖先。证据齐全后生成关票评论，按下方 `evidence:check` 合同校验，使用 `completed` 原因关闭父票并回读状态和评论。缺少或失效哪项证据就只补该项，保持父票开放，不重新实现已关闭子票。历史验收仍有效时，不为关票机械重跑完整门禁或通读领域／设计文档。
 
 ## Close and evidence fallbacks

@@ -4,7 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { confirmRuntimeProbe } from './captureEvidence.mjs'
-import { defaultRecords, withStandin } from './devtoolsStandin.mjs'
+import { assertStandinRestored, defaultRecords, withStandin } from './devtoolsStandin.mjs'
 import { runtimeProbeCommand } from './runtimeProbe.mjs'
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..')
@@ -176,10 +176,7 @@ function checkSheetRuntimeProof(result) {
   assert.equal(upwardReset.mounted, true)
   assert.ok(identityTransform(upwardReset.afterTransform), 'reset must clear the inline transform to identity')
 
-  assert.equal(result.restore?.storageMatches, true, 'stand-in storage restore must be verified')
-  assert.equal(result.restore?.cloud, 'restored')
-  assert.equal(result.restore?.realAccessor, true, 'the real wx.cloud accessor must be restored')
-  assert.equal(result.restore?.stubGone, true, 'the stand-in stub must be removed')
+  assertStandinRestored(result.restore)
   return result
 }
 
@@ -401,6 +398,7 @@ export async function runSheetRuntimeProof(options = {}, dependencies = {}) {
         cloud: report.cloud,
         realAccessor: report.realAccessor,
         stubGone: report.stubGone,
+        mocksRemaining: report.mocksRemaining,
         wxMethodsMissing: report.wxMethodsMissing,
         relaunched: report.relaunched
       }

@@ -78,7 +78,7 @@ function validResult() {
         mounted: true
       }
     },
-    restore: { storageMatches: true, cloud: 'restored', realAccessor: true, stubGone: true }
+    restore: { storageMatches: true, cloud: 'restored', realAccessor: true, stubGone: true, relaunched: true, wxMethodsMissing: [], mocksRemaining: 0 }
   }
 }
 
@@ -237,6 +237,10 @@ test('proof assertions accept the worked example and reject every broken critica
     ['identity transform', result => { result.gestures.upwardReset.afterTransform = 'translateY(20px)' }],
     ['storage restore', result => { result.restore.storageMatches = false }],
     ['stub removal', result => { result.restore.stubGone = false }],
+    ['unconfirmed relaunch', result => { delete result.restore.relaunched }],
+    ['method check failed', result => { result.restore.wxMethodsMissing = null }],
+    ['method missing', result => { result.restore.wxMethodsMissing = ['navigateBack'] }],
+    ['mock count absent', result => { delete result.restore.mocksRemaining }],
     ['runtime confirmation', result => { result.runtime.status = 'unconfirmed' }]
   ]
   for (const [label, mutate] of broken) {
