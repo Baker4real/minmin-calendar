@@ -126,7 +126,6 @@
   gap: var(--space-xs);
   position: relative;
   z-index: 1;
-  width: 174rpx;
   align-self: start;
   transition: opacity var(--duration-press) ease;
   font-size: var(--font-size-body-lg);
@@ -142,7 +141,10 @@
   transition: opacity var(--duration-press-in) ease;
 }
 
-/* 年份和首月各有自己的热区。折叠年份后第一列仍保留在原位。 */
+/* 收起时年份占满整行，只有展开后才把右侧热区让给首月。 */
+.period-year-title-expanded {
+  width: 174rpx;
+}
 .period-year {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -557,15 +559,8 @@
   align-self: center;
   margin-top: 0;
 }
-.segment-control .segment-thumb-index-1 {
-  background: rgba(157,226,207,0.14);
-  border-color: rgba(157,226,207,0.45);
-}
-.segment-control .segment-option:last-child.active,
 .memory-segment > .btn-premium {
   color: var(--color-memory);
-}
-.memory-segment > .btn-premium {
   background: var(--aurora-bg);
   border: 1px solid rgba(157,226,207,0.55);
   box-shadow: none;

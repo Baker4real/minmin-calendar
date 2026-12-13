@@ -11,7 +11,7 @@
   bottom: var(--keyboard-inset);
 }
 
-/* 眉题由 88 到 182rpx，页尾由 36 到 174rpx，额外 232rpx 从空信笺余量中扣除。 */
+/* 空信笺的抬头、页尾和保存区由 memoryEditorLayout 一起预留。 */
 .premium-card {
   margin: 0 calc(0rpx - var(--space-page-gutter));
   padding: var(--space-sm) 36rpx 12rpx;

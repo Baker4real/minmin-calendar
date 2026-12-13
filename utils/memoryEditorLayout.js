@@ -1,7 +1,9 @@
 // Empty-state writing-well geometry. All fixed slots are in rpx; the public result is px.
 // 138rpx fixed save bar plus a 20rpx gap above it, also reserved for native caret scrolling.
 const SAVE_CLEARANCE_RPX = 138 + 20
-const FIXED_CHROME_RPX = 24 + 72 + 88 + 36 + SAVE_CLEARANCE_RPX // top, letter insets and threads, date, form gap
+const LETTER_HEADER_RPX = 16 + 182 + 36 // top inset, date row, form gap
+const LETTER_FOOTER_RPX = 8 + 174 + 12 // thread gap, threads, bottom inset
+const FIXED_CHROME_RPX = 24 + LETTER_HEADER_RPX + LETTER_FOOTER_RPX + SAVE_CLEARANCE_RPX
 const MIN_NOTE_RPX = 280
 
 function memoryNoteCursorSpacingPx(windowWidth) {

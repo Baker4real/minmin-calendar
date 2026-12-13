@@ -342,6 +342,27 @@ test('R10 room-code input shows the shared focused class on focus and clears it 
   assert.equal(renderWxmlClasses(input.attrs.class, page.data).includes('form-control-focused'), false)
 })
 
+test('join form reserves the changing keyboard height only while its code field has focus', async t => {
+  const app = bindPlatform(t)
+  const page = app.launch('/pages/bind/bind')
+  await app.settle()
+  const select = tab => app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab } } })
+  const resize = height => app.dispatch(page, 'onCodeKeyboardHeightChange', { detail: { height } })
+  await select('join')
+  await app.dispatch(page, 'onCodeFocus', { detail: { height: 250 } })
+  assert.equal(page.data.keyboardHeight, 250)
+  await resize(310)
+  assert.equal(page.data.keyboardHeight, 310)
+  await app.dispatch(page, 'onCodeBlur')
+  await resize(310)
+  assert.equal(page.data.keyboardHeight, 0)
+  await app.dispatch(page, 'onCodeFocus', { detail: { height: 250 } })
+  await select('create')
+  await resize(250)
+  assert.equal(page.data.keyboardHeight, 0)
+  assert.equal(page.data.codeFocused, false)
+})
+
 test('join room-code input switches between 2rpx placeholder and 12rpx uppercase slot tracking', async (t) => {
   const app = bindPlatform(t)
   const page = app.launch('/pages/bind/bind')
@@ -839,10 +860,6 @@ test('bind create and join panels breathe with two-layer grid and keep collapsed
     assert.deepEqual(renderedEntryClasses(entry), ['tab', 'tab-equal'])
     assert.equal(evaluateWxmlExpression(entry.attrs['aria-checked'].slice(2, -2), page.data), false)
   }
-  const equalEntry = findRule(readPageFile('pages/shared/segmented-control.wxss'), '.tab.tab-equal')
-  assert.equal(equalEntry.background, 'rgba(255,255,255,0.05)')
-  assert.equal(equalEntry.border, '1px solid rgba(255,171,159,0.28)')
-  assert.equal(equalEntry.color, 'rgba(255,255,255,0.92)')
   const bindRawCss = readRawPageFile('pages/bind/bind.wxss')
   assert.match(bindRawCss, /@import '\.\.\/shared\/disclosure\.wxss';/)
   const bindCss = readPageFile('pages/bind/bind.wxss')

@@ -7,7 +7,7 @@
   <include src="/pages/shared/aurora.wxml" />
   <!-- sheetDrag is declared by the shared bottom-sheet template -->
   <template is="sharedNavbar" data="{{variant: 'immersive', title: '', pageObscured: pageObscured}}" />
-  <view class="content" aria-hidden="{{pageObscured}}" style="--hero-height: {{bound || tab === 'join' || errorMsg || checkFailed || leaveRecoveryNotice ? '280rpx' : '586rpx'}};">
+  <view class="content" aria-hidden="{{pageObscured}}" style="--hero-height: {{bound || errorMsg || checkFailed || leaveRecoveryNotice ? '280rpx' : '586rpx'}}; --keyboard-inset: {{keyboardHeight}}px;">
     <!-- issue #167：刚建好房间时 hero-bloom 让品牌心向外漾开一次 -->
     <view class="hero {{justCreated ? 'hero-bloom' : ''}}">
       <!-- 双心与刻度仅作品牌标记，房间状态另用文字说明。 -->
@@ -70,7 +70,7 @@
             <text class="info-text">{{joinCode.length === 6 ? '房间码' : '输入对方给你的房间码'}}</text>
             <text class="code-count {{joinCode.length > 6 ? 'code-count-over' : ''}}" aria-role="status" aria-label="已输入 {{joinCode.length}} 位，共需 6 位">{{joinCode.length}} / 6</text>
           </view>
-          <input class="code-input form-control {{joinCode ? 'code-input-filled' : 'code-input-empty'}}{{codeFocused ? ' form-control-focused' : ''}}" placeholder-class="input-placeholder" placeholder="{{roomCodePlaceholder}}" value="{{joinCode}}" bindinput="onCodeInput" bindfocus="onCodeFocus" bindblur="onCodeBlur" confirm-type="done" bindconfirm="joinRoom" aria-label="{{roomCodeInputAriaLabel}}" disabled="{{tab !== 'join' || loading}}" adjust-position="{{true}}" cursor-spacing="{{joinActionSpace}}"/>
+          <input class="code-input form-control {{joinCode ? 'code-input-filled' : 'code-input-empty'}}{{codeFocused ? ' form-control-focused' : ''}}" placeholder-class="input-placeholder" placeholder="{{roomCodePlaceholder}}" value="{{joinCode}}" bindinput="onCodeInput" bindfocus="onCodeFocus" bindblur="onCodeBlur" bindkeyboardheightchange="onCodeKeyboardHeightChange" confirm-type="done" bindconfirm="joinRoom" aria-label="{{roomCodeInputAriaLabel}}" disabled="{{tab !== 'join' || loading}}" adjust-position="{{true}}" cursor-spacing="{{joinActionSpace}}"/>
           <view wx:if="{{joinCode.length !== 6 && !loading}}" class="btn-premium disabled join-code-inert button-primary" aria-role="button" aria-disabled="true">{{roomCodeRequiredText}}</view>
           <view wx:elif="{{loading}}" class="btn-premium loading button-primary" aria-role="button" aria-disabled="true">加入中…</view>
           <view wx:elif="{{joinCode.length === 6}}" class="btn-premium button-primary" bindtap="joinRoom" aria-role="button" aria-label="加入房间" aria-disabled="{{tab !== 'join' || checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">加入房间</view>

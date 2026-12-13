@@ -364,13 +364,6 @@ button.settings-share-invite {
 .density-control {
   margin: 0 var(--space-page-row-inset);
 }
-.settings-preferences .density-control .segment-thumb {
-  background: rgba(157,226,207,0.12);
-  border-color: rgba(157,226,207,0.45);
-}
-.settings-preferences .density-option.active {
-  color: var(--color-memory);
-}
 .density-check {
   position: absolute;
   right: var(--space-sm);

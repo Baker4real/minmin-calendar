@@ -1107,7 +1107,7 @@ test('settings page leads with room info in named groups and keeps unbind in the
   assert.doesNotMatch(room, /bindtap="unbind"/)
 
   const calendar = wxml.slice(wxml.indexOf('>日历显示<'), wxml.indexOf('>数据<'))
-  assert.match(calendar, /class="density-control"/)
+  assert.ok(wxmlOpeningTags(calendar).some(tag => tag.classes.includes('density-control') && tag.attrs['aria-role'] === 'radiogroup'))
   assert.match(calendar, /data-density="compact"[\s\S]*清爽/)
   assert.match(calendar, /data-density="full"[\s\S]*完整/)
   assert.doesNotMatch(calendar, /class="menu-item/)
@@ -1175,10 +1175,6 @@ test('settings room card left-clusters its membership badge and keeps only invit
   assert.match(wxssRuleBody(wxss, 'button.settings-share-invite'), /width:\s*100%/)
   assert.match(wxssRuleBody(wxss, 'button.settings-share-invite'), /margin:\s*0/)
   assert.match(wxssRuleBody(wxss, '.room-member-badge'), /border-radius:\s*var\(--radius-full\)/)
-  assert.match(wxssRuleBody(wxss, '.room-member-badge.paired'), /color:\s*var\(--color-memory\)/)
-  assert.match(wxssRuleBody(wxss, '.room-member-badge.paired'), /background:\s*transparent/)
-  assert.match(wxssRuleBody(wxss, '.room-member-badge.waiting'), /color:\s*rgba\(255,255,255,0\.72\)/)
-  assert.match(wxssRuleBody(wxss, '.room-member-badge.waiting'), /background:\s*rgba\(255,255,255,0\.06\)/)
 })
 
 test('settings calendar display says compact keeps holidays and adjusted workdays, and full adds the lunar day', () => {

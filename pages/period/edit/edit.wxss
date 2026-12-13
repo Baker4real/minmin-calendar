@@ -37,7 +37,8 @@
 .premium-card .form-label-row {
   margin-bottom: var(--space-sm);
 }
-.optional-card .form-input {
+/* 静止材质保留单类优先级，按压描边和聚焦光环交给共享表单。 */
+.period-note-input {
   min-height: 120rpx;
   background: var(--aurora-bg2);
   border-color: var(--glass-border);
@@ -47,7 +48,7 @@
   flex-shrink: 0;
   margin: 0 auto 0 0;
 }
-.period-date-row .form-picker {
+.period-date-field {
   gap: var(--space-sm);
   padding: var(--space-sm) 0;
   background: transparent;

@@ -13,7 +13,7 @@
 
   <view class="content">
     <!-- 记录分类：经期 / 欢乐时光 同级可达，单选 radio 语义（issue #103） -->
-    <view class="segment-control" aria-role="radiogroup" aria-label="记录分类">
+    <view class="segment-control {{segment === 'memory' ? 'segment-mint' : ''}}" aria-role="radiogroup" aria-label="记录分类">
       <view class="segment-thumb segment-thumb-index-{{segment === 'memory' ? 1 : 0}}" aria-hidden="true"></view>
       <view
         class="segment-option {{segment === 'period' ? 'active' : ''}}"
@@ -90,7 +90,7 @@
       </view>
       <view wx:if="{{periodCount > 0 && !loading}}" class="period-year-list">
         <view class="period-year" wx:for="{{periodGroups}}" wx:key="key" wx:for-item="yearGroup">
-          <view class="period-year-title" bindtap="togglePeriodYear" data-key="{{yearGroup.key}}" aria-role="button" aria-label="{{yearGroup.ariaLabel}}" aria-expanded="{{yearGroup.expanded}}" hover-start-time="20" hover-stay-time="70" hover-class="period-year-title-hover">
+          <view class="period-year-title{{yearGroup.expanded ? ' period-year-title-expanded' : ''}}" bindtap="togglePeriodYear" data-key="{{yearGroup.key}}" aria-role="button" aria-label="{{yearGroup.ariaLabel}}" aria-expanded="{{yearGroup.expanded}}" hover-start-time="20" hover-stay-time="70" hover-class="period-year-title-hover">
             <text>{{yearGroup.title}}</text>
             <view class="ui-icon ui-icon-down ui-icon-24 fold-caret {{yearGroup.expanded ? 'fold-caret-expanded' : ''}}" aria-hidden="true"></view>
           </view>

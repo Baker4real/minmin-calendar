@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 const { readSource } = require('./sourceFiles')
+const { wxmlOpeningTags } = require('./wxmlTemplate')
 
 const repoRoot = path.join(__dirname, '..')
 const { createMiniProgram } = require('./helpers/miniProgram')
@@ -28,7 +29,7 @@ test('record tab segments period and memory lists behind one radio group', () =>
   const wxml = readSource(path.join(repoRoot, 'pages/period/period.wxml'), 'utf8')
 
   // 分段控件：经期 / 欢乐时光 同级可达（radio 朗读语义由 interaction-semantics 钉住）
-  assert.match(wxml, /class="segment-control"/)
+  assert.ok(wxmlOpeningTags(wxml).some(tag => tag.classes.includes('segment-control') && tag.attrs['aria-role'] === 'radiogroup'))
   assert.match(wxml, /class="segment-option \{\{segment === 'period' \? 'active' : ''\}\}"/)
   assert.match(wxml, /data-segment="period"/)
   assert.match(wxml, /class="segment-option \{\{segment === 'memory' \? 'active' : ''\}\}"/)
