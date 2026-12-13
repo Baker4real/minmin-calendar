@@ -47,6 +47,23 @@ test('jade icon and invite keep distinct coral and mint hearts inside a legible 
   }
 })
 
+test('the full-size app icon has narrow dial highlights without bright blocks', async () => {
+  const { data, width, height } = (await Jimp.read(path.join(root, 'images/app-icon.png'))).bitmap
+  // The upper and lower fifths contain the exposed, nearly vertical ticks.
+  // Bound their horizontal footprint separately from the 48px preview test.
+  for (const start of [0, Math.ceil(height * .8)]) {
+    let widest = 0
+    for (let y = start; y < start + Math.floor(height / 5); y++) {
+      let run = 0
+      for (let x = 0; x < width; x++) {
+        run = data[(y * width + x) * 4 + 1] > 110 ? run + 1 : 0
+        widest = Math.max(widest, run)
+      }
+    }
+    assert.ok(widest > 0 && widest <= 16, `dial highlight spans ${widest}px`)
+  }
+})
+
 test('both ribbon marks share a light arch, an open centre and a luminous joined tip', async () => {
   for (const [file, cx, cy, radius] of [['app-icon.png', 512, 512, 410], ['invite-card.png', 500, 280, 236]]) {
     const { data, width } = (await Jimp.read(path.join(root, 'images', file))).bitmap
