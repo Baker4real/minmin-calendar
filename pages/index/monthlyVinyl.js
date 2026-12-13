@@ -5,24 +5,43 @@ const MINT = '#9DE2CF'
 
 const PEARL = '#E3F3EB'
 
-// Alternate the lay of the filaments so each fan folds over its neighbour.
-function weave(ctx, phase) {
-  const palette = [CORAL, MINT, PEARL, MINT, CORAL, PEARL, MINT, PEARL]
+// The two edges of each fan gather into a bright fold. Stagger the peaks
+// and the inner ends to let the adjoining colour show through.
+function weave(ctx) {
+  const palette = [MINT, CORAL, MINT, PEARL, MINT, PEARL]
+  const heights = [-268, -276, -245, -241]
+  const line = new Float32Array(14)
+  function trace(p) {
+    ctx.beginPath()
+    ctx.moveTo(p[0], p[1])
+    ctx.bezierCurveTo(p[2], p[3], p[4], p[5], p[6], p[7])
+    ctx.bezierCurveTo(p[8], p[9], p[10], p[11], p[12], p[13])
+  }
   ctx.save()
-  ctx.rotate(phase)
-  ctx.lineWidth = 1.4
-  for (const color of palette) {
+  ctx.lineWidth = 2.3
+  for (let fan = 0; fan < 12; fan++) {
+    const peak = heights[fan % heights.length]
+    const color = palette[fan % palette.length]
+    const depth = fan % 4 < 2 ? 16 : -4
+    const outer = [-142, -145, -136, -223, -112, peak - 22, -54, peak, 17, peak + 27, 54, -206, 55, -195]
+    const inner = [-38, -120 - depth, -4, -130 - depth, 23, peak + 44, 40, peak + 66, 80, peak + 93, 98, -93, 95 - depth, -95 + depth]
+    // Trace the inner edge backwards to close the translucent backing.
+    ctx.fillStyle = color === PEARL ? CORAL : color
+    ctx.globalAlpha = color === PEARL ? 0.22 : 0.14
+    trace(outer)
+    ctx.lineTo(inner[12], inner[13])
+    ctx.bezierCurveTo(inner[10], inner[11], inner[8], inner[9], inner[6], inner[7])
+    ctx.bezierCurveTo(inner[4], inner[5], inner[2], inner[3], inner[0], inner[1])
+    ctx.fill()
     ctx.strokeStyle = color
     for (let strand = 0; strand < 31; strand++) {
       const t = strand / 30
-      ctx.globalAlpha = 0.68 + 0.27 * Math.cos(t * Math.PI * 2)
-      ctx.beginPath()
-      ctx.moveTo(-129 + 100 * t, -67 - 67 * t)
-      ctx.bezierCurveTo(-190 + 56 * t, -118 - 86 * t, -36 + 132 * t, -313 - 30 * t, 41 + 107 * t, -253 + 114 * t)
-      ctx.bezierCurveTo(169 + 37 * t, -147 + 56 * t, 134 + 59 * t, -54 + 80 * t, 76 + 67 * t, -90 + 68 * t)
+      for (let i = 0; i < line.length; i++) line[i] = outer[i] + (inner[i] - outer[i]) * t
+      ctx.globalAlpha = 0.51 + 0.1 * Math.cos(t * TURN)
+      trace(line)
       ctx.stroke()
     }
-    ctx.rotate(TURN / palette.length)
+    ctx.rotate(TURN / 12)
   }
   ctx.restore()
 }
@@ -35,20 +54,32 @@ function engrave(ctx, { year, month, dayCount, arcs, hearts }) {
   ctx.beginPath()
   ctx.arc(0, 0, 378, 0, TURN)
   ctx.fill()
-  weave(ctx, phase)
+  weave(ctx)
+  // Taper the three reflected lights across dates, underneath the local grooves.
+  ctx.lineWidth = 70
+  ctx.globalAlpha = 0.026
+  for (const [angle, color] of [[-1.24, PEARL], [0.96, MINT], [3.1, CORAL]]) {
+    ctx.strokeStyle = color
+    const middle = angle + Math.sin(phase) * 0.16
+    for (let band = 1; band <= 10; band++) {
+      ctx.beginPath()
+      ctx.arc(0, 0, 338, middle - band * 0.074, middle + band * 0.074)
+      ctx.stroke()
+    }
+  }
   for (let day = 1; day <= dayCount; day++) {
     const middle = TOP + (day - 1) * step
     const span = arcs.find(arc => arc.startDay <= day && day <= arc.endDay)
     const count = hearts.find(heart => heart.day === day)?.count || 0
-    const sheen = Math.cos(2 * middle + phase) ** 8
+    const sheen = Math.cos(1.5 * middle + Math.PI / 2 + 0.2 * Math.sin(phase)) ** 6
     for (let track = 0; track < 24; track++) {
       const rim = track >= 8
       const outer = track >= 4
       const offset = outer ? (span ? span.endDay - span.startDay + 1 : 0) : count
       const wave = Math.cos(track * 2.3 + phase + middle * 3 + offset * 1.7)
       ctx.strokeStyle = outer && span ? CORAL : !outer && count ? MINT : PEARL
-      ctx.globalAlpha = rim ? 0.15 + sheen * 0.47 + wave * 0.08 : (offset ? 0.2 + wave * 0.14 : 0.035)
-      ctx.lineWidth = 1.7
+      ctx.globalAlpha = rim ? 0.11 + sheen * 0.27 + wave * 0.055 : (offset ? 0.15 + wave * 0.09 : 0.025)
+      ctx.lineWidth = rim ? 3 : 1.5
       ctx.beginPath()
       ctx.arc(0, 0, rim ? 304 + (track - 8) * 4.5 : 160 + track * 16, middle - step / 2, middle + step / 2)
       ctx.stroke()

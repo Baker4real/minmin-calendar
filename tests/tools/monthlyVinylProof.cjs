@@ -156,6 +156,21 @@ async function compareGrooves(page, width, reference) {
 }
 
 function junePixels(sample) {
+  // The outer folds in plate 03 reach into the last clear band before the hearts.
+  // Offset the sweep from both day centres and joins to avoid radial seams.
+  let folds = 0, glints = 0, samples = 0
+  for (let angle = 0.5; angle < 360; angle++) {
+    for (let i = 0; i < 10; i++) {
+      const [, green] = sample(angle, 0.258 + i * 0.002)
+      if (green >= 70 && green < 165) folds++
+      const [, rim] = sample(angle, 0.309 + i * 0.003)
+      const [, next] = sample(angle, 0.311 + i * 0.003)
+      if (Math.abs(rim - next) > 70) glints++
+      samples++
+    }
+  }
+  assert.ok(folds > samples * 0.13, `missing translucent folds at the rim: ${folds}/${samples}`)
+  assert.ok(glints < samples * 0.08, `grooves overpower the weave: ${glints}/${samples}`)
   for (let angle = 0; angle < 360; angle += 12) {
     assert.equal(coral(sample(angle, 0.355)), angle <= 48, `period at ${angle}deg`)
     assert.equal(mint(sample(angle, 0.295)), [24, 132, 228].includes(angle), `heart at ${angle}deg`)

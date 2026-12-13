@@ -86,6 +86,26 @@ function checkRing(image, { date, length, degrees, commands }, rect, digits = da
         `${date}: missing silk reflections at ${left}: coral ${coral}, mint ${mint}, pearl ${pearl}`)
     }
   }
+  // Plate 01: the trunk and diagonal are broad translucent ribbons. Ignore the
+  // silhouette and count abrupt jumps inside the material, across both digits.
+  if (commands.length && digits === '12') {
+    for (const left of [0.21, 0.5]) {
+      let interior = 0, jumps = 0, middle = 0
+      for (let y = 0.4; y < 0.52; y += 1 / size) {
+        const row = []
+        for (let x = left; x < left + 0.29; x += 1 / size) row.push(pixel(x, y))
+        const first = row.findIndex(g => g > 98)
+        const last = row.findLastIndex(g => g > 98)
+        for (let i = first + 2; i < last; i++) {
+          interior++
+          if (Math.abs(row[i] - row[i - 1]) > 32) jumps++
+          if (row[i] >= 98 && row[i] < 175) middle++
+        }
+      }
+      assert.ok(interior > 0.004 * size * size && middle > interior * 0.35 && jumps < interior * 0.05,
+        `${date}: broken silk at ${left}: ${interior} interior samples, ${middle} midtones, ${jumps} jumps`)
+    }
+  }
   // The four shoulders and the waist distinguish the figures in the acceptance dates.
   // Probe the finished pixels, independent of path coordinates and the native label.
   const shapes = {
