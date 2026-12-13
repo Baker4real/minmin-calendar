@@ -14,7 +14,7 @@ const requireLocal = workspaceRequire(root)
 const { Jimp } = requireLocal('jimp-modern')
 const read = file => readSource(path.join(root, file), 'utf8')
 const css = (read('app.wxss') + read('pages/bind/bind.wxss')).replace(/^page\s*\{/gm, 'body {')
-const bind = read('pages/bind/bind.wxml')
+const bind = read('pages/bind/bind.wxml').replace('/images/brand-ribbon.png', 'data:image/png;base64,' + fs.readFileSync(path.join(process.env.JADE_ASSET_ROOT || root, 'images/brand-ribbon.png')).toString('base64'))
 const mark = bind.match(/<view [^>]*class="nav-pair-mark"[\s\S]*?<\/view>\s*<\/view>/)[0]
 const badge = bind.slice(bind.indexOf('<view class="hero-icon"'), bind.indexOf('<text wx:if="{{openingCalendarHint}}"'))
 
@@ -65,6 +65,7 @@ async function checkLaunch(page, style, width) {
   let initialTabs
   for (const [name, state] of Object.entries(states)) {
     const html = renderWxmlAttribute(content, { ...initial, ...state }).replaceAll('\\n', '\n')
+      .replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
     await page.setContent('<style>' + style + 'body{margin:0;--nav-bar-height:72px;--safe-bottom:24px} view{display:block} text{white-space:pre-line}</style>' +
       '<div class="page safe-top">' + html + '</div>')
     const result = await page.evaluate(name => {
@@ -130,6 +131,8 @@ async function main() {
       await page.setContent('<style>' + style + 'body{margin:0;background:#143A32} view{display:block}</style>' +
         mark + '<view class="hero hero-bloom">' + badge + '</view>')
       assert.equal(await page.evaluate(() => document.getAnimations().length), 0)
+      const hero = await page.locator('.hero-icon').boundingBox()
+      assert.ok(hero.width >= width * 0.96 && hero.height > width * 0.7, 'launch emblem should fill the page width')
       await pixels(page, '.hero-icon', width)
       await pixels(page, '.nav-pair-mark', width)
       await page.emulateMedia({ reducedMotion: 'no-preference' })

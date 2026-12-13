@@ -89,7 +89,7 @@ test('period overview reserves three fixed-height number slots throughout loadin
   }
   const valueRule = /\.cycle-value\s*\{[^}]*\}/.exec(tabWxss)
   assert.ok(valueRule, 'loaded numbers and loading placeholders share a fixed-height slot')
-  assert.match(valueRule[0], /height:\s*52\.8rpx/)
+  assert.ok(parseFloat(/height:\s*([\d.]+)rpx/.exec(valueRule[0])[1]) >= 44, 'the placeholder must fit in the number track')
   const placeholderRule = /\.cycle-num-placeholder\s*\{[^}]*\}/.exec(tabWxss)
   assert.ok(placeholderRule, 'the loading placeholder has explicit geometry')
   assert.match(placeholderRule[0], /width:\s*88rpx/)

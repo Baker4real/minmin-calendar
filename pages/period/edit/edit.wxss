@@ -12,7 +12,7 @@
 
 /* Form Card */
 .premium-card {
-  padding: var(--space-md) var(--space-page-row-inset);
+  padding: 0 14rpx var(--space-sm);
   box-sizing: border-box;
 }
 .optional-card {
@@ -22,18 +22,25 @@
 .form-section-title {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
-  font-size: var(--font-size-caption);
+  font-size: var(--font-size-body);
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
-  color: var(--text-secondary);
+  color: var(--aurora-pink);
+  border-top: 1px solid var(--glass-border);
+  padding-top: var(--space-md);
+  margin-bottom: var(--space-md);
 }
-.form-section-title::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--glass-border);
+.premium-card .form-label {
+  font-size: var(--font-size-body);
+  color: var(--text-primary);
+}
+.premium-card .form-label-row {
+  margin-bottom: var(--space-sm);
+}
+.optional-card .form-input {
+  min-height: 120rpx;
+  background: var(--aurora-bg2);
+  border-color: var(--glass-border);
 }
 
 .period-date-row .form-label {
@@ -42,7 +49,12 @@
 }
 .period-date-row .form-picker {
   gap: var(--space-sm);
-  background: var(--glass-fallback);
+  padding: var(--space-sm) 0;
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--glass-border);
+  border-radius: 0;
+  box-shadow: none;
   color: var(--text-primary);
 }
 .date-field-value {
@@ -130,10 +142,9 @@
   gap: 12rpx;
 }
 .symptom-options {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 12rpx;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
 }
 .flow-chip,
 .symptom-chip {
@@ -152,15 +163,20 @@
   transition: background-color var(--duration-press) ease, border-color var(--duration-state) ease, color var(--duration-state) ease, transform var(--duration-press) var(--ease-out);
 }
 .flow-chip {
-  flex-direction: column;
-  gap: 8rpx;
+  gap: 12rpx;
   min-width: 0;
   padding: 12rpx 8rpx;
   border-radius: var(--radius-md);
 }
 .symptom-chip {
-  padding: var(--space-xs) 32rpx;
+  padding: var(--space-xs) 30rpx;
   border-radius: var(--radius-full);
+  background: transparent;
+}
+@media (max-width: 374px) {
+  .symptom-options .symptom-chip {
+    min-height: 44px;
+  }
 }
 /* 选中不只靠颜色。勾号在预留的侧边显隐，不挤动居中的文字或程度点。 */
 .flow-chip::before,

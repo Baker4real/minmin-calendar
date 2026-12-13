@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createMiniProgram } = require('../helpers/miniProgram')
+const { tapExport } = require('../helpers/settingsExport')
 const { readSource } = require('../sourceFiles')
 const { renderWxmlAttribute } = require('../wxmlTemplate')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
@@ -10,7 +11,7 @@ const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 const root = path.resolve(__dirname, '../..')
 const out = path.join(root, '.scratch', 'settings')
 const css = (readSource('app.wxss') + readSource('pages/settings/settings.wxss')).replace(/^page\s*\{/gm, 'body {')
-const source = readSource('pages/settings/settings.wxml')
+const source = readSource('pages/settings/settings.wxml').replace('/images/brand-ribbon.png', 'data:image/png;base64,' + fs.readFileSync(path.join(process.env.JADE_ASSET_ROOT || root, 'images/brand-ribbon.png')).toString('base64'))
 const start = source.indexOf('<view class="page safe-top')
 const end = source.indexOf('<view wx:if="{{helpMounted}}"')
 assert.ok(start >= 0 && end > start, 'expected real settings content before the shared sheets')
@@ -37,6 +38,15 @@ function inspect(state) {
   check(checked.dataset.density === (state === 'paired' ? 'full' : 'compact'), 'wrong density')
   const tick = checked.querySelector('.density-check')
   check(tick && tick.getBoundingClientRect().width > 0 && document.querySelectorAll('.density-check').length === 1, 'missing standalone checkmark')
+  if (state === 'paired') {
+    check(el('.brand-ribbon') && box('.brand-ribbon').width > innerWidth / 3, 'room pair mark missing')
+    check(box('.brand-ribbon').left > box('.copy-btn').right, 'copy button overlaps the pair mark')
+    check(getComputedStyle(checked).color === 'rgb(157, 226, 207)', 'density selection needs mint ink')
+    for (const action of ['clearData', 'exportData', 'openHelp', 'unbind']) {
+      const item = el('[bindtap=' + action + ']')
+      check(item.querySelector('.menu-text').getBoundingClientRect().left - item.getBoundingClientRect().left > innerWidth / 12, 'missing action icon: ' + action)
+    }
+  }
   const hits = []
   for (const control of document.querySelectorAll('.content [bindtap], .content [open-type]')) {
     control.scrollIntoView({ block: 'center' })
@@ -104,6 +114,32 @@ async function replay(browser, width, height, results) {
       await page.evaluate(() => scrollTo(0, 0))
       await page.screenshot({ path: path.join(out, file + '.png') })
       results.push({ width, height, windowHeight, state, file, ...metrics })
+      if (state === 'paired') {
+        const pending = tapExport(app, settings)
+        await app.settle()
+        const data = app.rendered(settings)
+        assert.equal(data.confirmationTitle, '导出数据')
+        const panel = source.match(/<view wx:if="\{\{confirmationMounted\}\}"[\s\S]*?<\/scroll-view>\s*<\/view>\s*<\/view>\s*<\/view>/)[0]
+        const sheet = panel.replace(/<block wx:for="\{\{confirmationActions\}\}"[^>]*>([\s\S]*?)<\/block>/, (_, options) => {
+          const buttons = options.match(/<view .*?<\/view>/g)
+          return data.confirmationActions.map(item => renderWxmlAttribute(buttons[item.kind === 'primary' ? 1 : 2], { item })).join('')
+        }).replace(/<text wx:if="[^"]*"[^>]*>[^<]*<\/text>/g, '')
+        await page.locator('.page').evaluate((root, fragment) => root.insertAdjacentHTML('beforeend', fragment),
+          renderWxmlAttribute(sheet, { ...data, sheetDrag: {}, sheetPhase: data.confirmationPhase, sheetCovered: false }))
+        const buttons = page.locator('.confirmation-action')
+        assert.deepEqual(await buttons.allTextContents(), ['开始导出', '取消'])
+        assert.equal(await buttons.last().evaluate(node => getComputedStyle(node).color), 'rgb(157, 226, 207)')
+        for (const button of await buttons.all()) {
+          assert.ok(await button.evaluate(node => {
+            const r = node.getBoundingClientRect()
+            return r.height >= 88 * innerWidth / 750 && node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+          }), 'export sheet action clipped')
+        }
+        await page.screenshot({ path: path.join(out, width + '-export.png') })
+        await app.dispatch(settings, 'onConfirmationClose')
+        await app.advance(200)
+        await pending
+      }
       if (lookup) {
         lookup.resolve({ code: 0, room: null })
         await resync
@@ -124,7 +160,7 @@ async function main() {
     const results = []
     for (const [width, height] of [[320, 568], [375, 667], [390, 844], [430, 932]]) await replay(browser, width, height, results)
     fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 2))
-    console.log('PASS', results.length, 'settings layouts,', results.flatMap(row => row.hits).length, 'hit points, minimum bottom clearance', Math.min(...results.map(row => row.clearance)), out)
+    console.log('PASS 4 export sheets,', results.length, 'settings layouts,', results.flatMap(row => row.hits).length, 'hit points, minimum bottom clearance', Math.min(...results.map(row => row.clearance)), out)
   } finally {
     await browser.close()
   }

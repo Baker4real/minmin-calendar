@@ -2,9 +2,44 @@
 @import '../shared/room-code.wxss';
 @import '../shared/segmented-control.wxss';
 
+/* 导出面板复用共享的关闭、滚动和返回手势，只调整本页的视觉层次。 */
+.export-sheet .confirmation-panel {
+  padding-right: 34rpx;
+  padding-left: 34rpx;
+  border-radius: var(--radius-xl);
+  background: var(--aurora-mid);
+  border-color: rgba(157,226,207,0.28);
+}
+.export-sheet .confirmation-actions {
+  margin-top: 40rpx;
+  gap: 20rpx;
+}
+.export-sheet .confirmation-action {
+  min-height: 94rpx;
+  border-radius: var(--radius-card);
+}
+.export-sheet .confirmation-secondary {
+  background: var(--aurora-bg);
+  border-color: rgba(157,226,207,0.55);
+  color: var(--color-memory);
+}
+.export-sheet .confirmation-secondary:active,
+.export-sheet .confirmation-secondary.confirmation-secondary-hover {
+  background-color: rgba(157,226,207,0.12);
+  transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
+}
+.export-sheet .btn-premium::after {
+  content: '';
+  width: 32rpx;
+  height: 32rpx;
+  order: -1;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230A1B1B' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v13m-5-5 5 5 5-5M2 15v5q0 1 2 1h16q2 0 2-1v-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 /* 第一组离顶栏 24rpx，与记录页、编辑页的首块顶距同一角色（issue #164） */
 .content {
   padding: var(--space-page-first-block) var(--space-page-gutter) var(--space-md);
+  --space-page-row-inset: 12rpx;
   position: relative;
   z-index: 1;
 }
@@ -49,6 +84,27 @@ button.settings-share-invite {
   margin: 0;
 }
 
+/* 行首图标沿用同一笔宽。危险操作的背景层仍由共享 button-danger 承担。 */
+.menu-icon {
+  flex: none;
+  width: 34rpx;
+  height: 34rpx;
+  margin-right: 20rpx;
+  background: center / contain no-repeat;
+  pointer-events: none;
+}
+.menu-sync {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B1C9C1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 0 1 15-7l3 3m0-5v5h-5m5 4a9 9 0 0 1-15 7l-3-3m0 5v-5h5'/%3E%3C/svg%3E");
+}
+.menu-export {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B1C9C1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM13 2v7h7m-8 2v7m-3-3 3 3 3-3'/%3E%3C/svg%3E");
+}
+.menu-help {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B1C9C1' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M12 6Q10 3 2 4v15q8-1 10 2 2-3 10-2V4q-8-1-10 2v15'/%3E%3C/svg%3E");
+}
+.menu-leave {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B1C9C1' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M12 6l2-2a4.3 4.3 0 0 1 6 6l-2 2m-6 6-2 2a4.3 4.3 0 0 1-6-6l2-2M3 8h3M8 3v3m8 12v3m2-5h3'/%3E%3C/svg%3E");
+}
 /* Menu Items */
 .menu-item {
   display: flex;
@@ -150,7 +206,7 @@ button.settings-share-invite {
   transition: background-color var(--duration-press) ease;
 }
 .menu-item.danger .menu-text {
-  text-align: center;
+  text-align: left;
   font-weight: var(--font-weight-control);
   color: var(--color-danger);
 }
@@ -173,6 +229,53 @@ button.settings-share-invite {
 }
 .room-code-item .room-credential-ticket {
   margin-bottom: 0;
+}
+.paired-room {
+  position: relative;
+  min-height: 240rpx;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  padding-right: 302rpx;
+  border-bottom: 1px solid var(--glass-border);
+}
+.paired-room .brand-ribbon {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 290rpx;
+  height: 226rpx;
+  pointer-events: none;
+}
+.paired-room .room-code-label {
+  font-size: var(--font-size-body);
+  color: var(--text-primary);
+}
+.paired-room .room-credential-ticket {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+}
+.paired-room .room-code-value {
+  flex: none;
+  letter-spacing: var(--letter-spacing-display);
+  font-size: var(--font-size-body-lg);
+  white-space: nowrap;
+}
+.paired-room .copy-btn-surface {
+  background: transparent;
+  color: var(--color-memory);
+  border: none;
+  padding: 0;
+  gap: var(--space-xs);
+}
+.paired-room .copy-btn-surface::before {
+  content: '';
+  width: 24rpx;
+  height: 28rpx;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239DE2CF' stroke-width='1.7'%3E%3Crect x='8' y='8' width='13' height='14' rx='2'/%3E%3Cpath d='M5 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .room-code-item .settings-share-invite {
   margin-top: var(--space-sm);
@@ -206,8 +309,8 @@ button.settings-share-invite {
   line-height: 1;
 }
 .room-member-badge.paired {
-  color: var(--aurora-pink);
-  background: rgba(255,171,159,0.12);
+  color: var(--color-memory);
+  background: transparent;
 }
 .room-member-badge.waiting {
   color: rgba(255,255,255,0.72);
@@ -261,6 +364,13 @@ button.settings-share-invite {
 .density-control {
   margin: 0 var(--space-page-row-inset);
 }
+.settings-preferences .density-control .segment-thumb {
+  background: rgba(157,226,207,0.12);
+  border-color: rgba(157,226,207,0.45);
+}
+.settings-preferences .density-option.active {
+  color: var(--color-memory);
+}
 .density-check {
   position: absolute;
   right: var(--space-sm);
@@ -286,6 +396,8 @@ button.settings-share-invite {
   .menu-item.danger.danger-hover,
   .menu-item.danger:active::before,
   .menu-item.danger.danger-hover::before,
+  .export-sheet .confirmation-secondary:active,
+  .export-sheet .confirmation-secondary.confirmation-secondary-hover,
   .room-action-btn:active,
   .room-action-btn.room-action-btn-hover {
     transition: none;

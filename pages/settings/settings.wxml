@@ -9,9 +9,10 @@
 
   <view class="content" aria-hidden="{{pageObscured}}">
     <view class="settings-group">
-      <text class="settings-group-title">房间</text>
+      <text wx:if="{{roomStatus !== 'paired'}}" class="settings-group-title">房间</text>
       <view class="premium-card glass-surface">
-        <view class="room-code-item">
+        <view class="room-code-item {{roomStatus === 'paired' ? 'paired-room' : ''}}">
+          <image wx:if="{{roomStatus === 'paired'}}" src="/images/brand-ribbon.png" mode="aspectFit" class="brand-ribbon" aria-hidden="true" />
           <view class="room-code-heading">
             <text class="room-code-label">我的房间码</text>
             <text wx:if="{{roomMemberLabel}}" class="room-member-badge {{roomStatus === 'paired' ? 'paired' : 'waiting'}}">{{roomMemberLabel}}</text>
@@ -59,11 +60,13 @@
       <view class="settings-group">
         <text class="settings-group-title">数据</text>
         <view class="menu-item resync-room-btn {{roomLoading ? 'disabled' : ''}}" bindtap="clearData" aria-role="button" aria-label="重新同步房间" aria-disabled="{{roomLoading}}" hover-start-time="20" hover-stay-time="70" hover-class="menu-item-hover">
+          <view class="menu-icon menu-sync" aria-hidden="true"></view>
           <text class="menu-text">重新同步房间</text>
           <text wx:if="{{roomLoading}}" class="room-progress" aria-role="status" aria-label="{{roomCode ? '正在核对…' : roomCodeDisplay}}">{{roomCode ? '正在核对…' : roomCodeDisplay}}</text>
           <view wx:if="{{!roomLoading}}" class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
         </view>
         <view class="menu-item {{roomLoading ? 'disabled' : ''}}" bindtap="exportData" data-revision="{{roomRevision}}" aria-role="button" aria-label="导出数据" aria-disabled="{{roomLoading}}" hover-start-time="20" hover-stay-time="70" hover-class="menu-item-hover">
+          <view class="menu-icon menu-export" aria-hidden="true"></view>
           <text class="menu-text">导出数据</text>
           <view wx:if="{{!roomLoading}}" class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
         </view>
@@ -72,6 +75,7 @@
       <view class="settings-group">
         <text class="settings-group-title">关于</text>
         <view class="menu-item" bindtap="openHelp" aria-role="button" aria-label="使用说明" hover-start-time="20" hover-stay-time="70" hover-class="menu-item-hover">
+          <view class="menu-icon menu-help" aria-hidden="true"></view>
           <text class="menu-text">使用说明</text>
           <view class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
         </view>
@@ -85,11 +89,13 @@
     <view class="settings-danger-zone" wx:if="{{roomCode && !roomLoading}}">
       <text class="settings-group-title danger-title">危险操作</text>
       <view wx:if="{{roomCode}}" class="menu-item danger button-danger" hover-start-time="20" hover-stay-time="70" hover-class="danger-hover" bindtap="unbind" aria-role="button" aria-label="解除绑定">
+        <view class="menu-icon menu-leave" aria-hidden="true"></view>
         <text class="menu-text">解除绑定</text>
+        <view class="ui-icon ui-icon-right ui-icon-24 menu-arrow" aria-hidden="true"></view>
       </view>
     </view>
   </view>
 
   <template is="sharedBottomSheet" data="{{sheetId: 'help', sheetMounted: helpMounted, sheetPhase: helpPhase, sheetCovered: confirmationMounted, sheetHostClass: '', sheetPanelClass: 'help-sheet', sheetName: '使用说明', sheetTitle: '使用说明', sheetSubtitle: '', maskHandler: 'closeHelp', closeHandler: 'closeHelp', bodyTemplate: 'settingsHelpSheetBody', sheetDragClear: helpDragClear, helpTopics: helpTopics}}" />
-  <template is="sharedBottomSheet" data="{{sheetId: 'confirmation', sheetMounted: confirmationMounted, sheetPhase: confirmationPhase, sheetHostClass: '', sheetPanelClass: 'confirmation-panel', sheetName: confirmationName, sheetTitle: confirmationTitle, sheetSubtitle: '', maskHandler: 'onConfirmationMask', closeHandler: 'onConfirmationClose', bodyTemplate: 'confirmationSheetBody', sheetDragClear: confirmationDragClear, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions}}" />
+  <template is="sharedBottomSheet" data="{{sheetId: 'confirmation', sheetMounted: confirmationMounted, sheetPhase: confirmationPhase, sheetHostClass: confirmationName === '导出数据' ? 'export-sheet' : '', sheetPanelClass: 'confirmation-panel', sheetName: confirmationName, sheetTitle: confirmationTitle, sheetSubtitle: '', maskHandler: 'onConfirmationMask', closeHandler: 'onConfirmationClose', bodyTemplate: 'confirmationSheetBody', sheetDragClear: confirmationDragClear, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions}}" />
 </view>

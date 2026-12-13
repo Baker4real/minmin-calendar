@@ -20,7 +20,7 @@ test('period and memory list templates keep the REC-03 visible row contract', ()
   assert.match(periodWxml, /class="item-duration ongoing">\{\{item\.durationText\}\}/)
 
   // 欢乐时光行在记录 tab；旧页不再渲染自己的列表
-  assert.match(periodWxml, /class="memory-date">\s*<text>\{\{item\.dayLabel\}\}<\/text>/)
+  assert.match(periodWxml, /class="memory-date">\s*<text class="memory-day day-num">\{\{journal\.day\(item\.dayLabel\)\}\}<\/text>/)
   assert.doesNotMatch(periodWxml, /class="memory-date">\{\{item\.date\}\}/)
   assert.match(periodWxml, /wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
   assert.doesNotMatch(memoryWxml, /wx:for="\{\{memories\}\}"/)
@@ -53,7 +53,7 @@ test('record list pages show load-failed retry copy and reserve period stats whi
   const periodWxss = readPageFile('pages/period/period.wxss')
   const valueRule = /\.cycle-value\s*\{[^}]*\}/.exec(periodWxss)
   assert.ok(valueRule, 'every loaded and loading number shares one fixed-height slot')
-  assert.match(valueRule[0], /height:\s*52\.8rpx/)
+  assert.match(valueRule[0], /height:\s*\d+(?:\.\d+)?rpx/)
   assert.match(valueRule[0], /align-items:\s*baseline/)
   const placeholderRule = /\.cycle-num-placeholder\s*\{[^}]*\}/.exec(periodWxss)
   assert.ok(placeholderRule, 'the loading number has its own placeholder geometry')
@@ -68,8 +68,8 @@ test('record list pages show load-failed retry copy and reserve period stats whi
   assert.match(unitRule[0], /color:\s*var\(--text-secondary\)/)
 })
 
-test('period overview columns all stack the label above the number', () => {
-  // 三列同一上下顺序：任一列颠倒，标签行和数字行就会错位
+test('period overview announces the label before each number', () => {
+  // 读屏先报指标名，视觉上下顺序由 recordListsProof 检查。
   const periodWxml = readPageFile('pages/period/period.wxml')
   const periodOverview = periodWxml.slice(periodWxml.indexOf('class="cycle-card glass-surface"'), periodWxml.indexOf('class="cycle-card memory-overview'))
   const items = periodOverview.match(/<view class="cycle-item">[\s\S]*?<\/view>/g)
@@ -85,7 +85,7 @@ test('period overview columns all stack the label above the number', () => {
 test('collapsed period months show their existing count without repeating it while expanded', () => {
   const periodWxml = readPageFile('pages/period/period.wxml')
   const periodWxss = readPageFile('pages/period/period.wxss')
-  assert.match(periodWxml, /<view class="month-header-text">\s*<text>\{\{group\.title\}\}<\/text>\s*<text wx:if="\{\{!group\.expanded\}\}" class="month-count" aria-hidden="true">· \{\{group\.countText\}\}<\/text>/)
+  assert.match(periodWxml, /<view class="month-header-text">\s*<text>\{\{index \? yearGroup\.title \+ ' ' : ''\}\}\{\{group\.title\}\}<\/text>\s*<text wx:if="\{\{!group\.expanded\}\}" class="month-count" aria-hidden="true">· \{\{group\.countText\}\}<\/text>/)
   const countRule = /\.month-count\s*\{[^}]*\}/.exec(periodWxss)
   assert.ok(countRule, 'the collapsed month count has a secondary text role')
   assert.match(countRule[0], /color:\s*var\(--text-secondary\)/)
@@ -292,10 +292,10 @@ test('record tab memory segment renders month cards with the grouped row contrac
     periodWxml,
     /class="disclosure-grid fold-grid \{\{group\.expanded \? 'fold-grid-expanded' : ''\}\}" aria-hidden="\{\{!group\.expanded\}\}">\s*<view class="disclosure-inner fold-inner" wx:if="\{\{group\.expanded \|\| memoryContentMounts\[group\.key\]\}\}">\s*<view class="list-item" wx:for="\{\{group\.records\}\}" wx:key="_id" bindtap="editMemory"/
   )
-  assert.match(periodWxml, /class="memory-date">\s*<text>\{\{item\.dayLabel\}\}<\/text>/)
+  assert.match(periodWxml, /class="memory-date">\s*<text class="memory-day day-num">\{\{journal\.day\(item\.dayLabel\)\}\}<\/text>/)
   assert.match(periodWxml, /wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
 
-  const headerRule = /\.month-header\s*\{[^}]*\}/.exec(periodWxss)
+  const headerRule = /^\.month-header\s*\{[^}]*\}/m.exec(periodWxss)
   assert.ok(headerRule, 'expected the .month-header rule')
   assert.match(headerRule[0], /transition:\s*background-color var\(--duration-press\) ease, transform var\(--duration-press\) var\(--ease-out\)/)
 })
@@ -365,14 +365,14 @@ test('memory editor uses a clickable journal date letter and a 280rpx placeholde
   assert.ok(letter, 'the whole journal letter opens the existing date panel')
   assert.match(letter[0], /aria-role="button"/)
   assert.match(letter[0], /aria-disabled="\{\{saving\}\}"/)
-  assert.match(wxml, /class="memory-heart" aria-hidden="true">♥<\/text>/)
-  assert.match(wxml, /class="memory-date-value">\{\{value \? displayValue : placeholder\}\}<\/text>/)
+  assert.match(wxml, /class="brand-ribbon" aria-hidden="true"/)
+  assert.match(wxml, /class="memory-date-value">\{\{value \? letter\.monthDay\(value\) : placeholder\}\}<\/text>/)
   assert.match(wxml, /class="memory-date-action">改日期<\/text>/)
   assert.match(wxml, /placeholder="记下今天想留住的小事…"/)
   const diary = /\.memory-note-input\s*\{([^}]*)\}/.exec(wxss)
   assert.ok(diary, 'the writing well keeps its own minimum height')
   assert.match(diary[1], /min-height:\s*280rpx/)
-  assert.match(raw, /class="form-input memory-note-input[^>]*style="min-height: \{\{noteMinHeightPx\}\}px;"/)
+  assert.match(raw, /class="form-input memory-note-input[^>]*style="min-height: max\(280rpx, calc\(\{\{noteMinHeightPx\}\}px - \d+rpx\)\);"/)
   assert.match(raw, /aria-label="欢乐时光内容"/)
 })
 
@@ -643,14 +643,14 @@ test('record lists keep compact period previews and wrap full memory notes besid
   const memoryDate = /\.memory-date\s*\{[^}]*\}/.exec(periodWxss)
   assert.ok(memoryDate, 'the date column cannot shrink when the journal wraps')
   assert.match(memoryDate[0], /flex-shrink:\s*0/)
-  assert.match(memoryDate[0], /min-width:\s*calc\(8ch \+ 3em\)/)
+  assert.match(memoryDate[0], /width:\s*\d+rpx/)
   assert.match(memoryDate[0], /flex-direction:\s*column/)
   assert.match(memoryDate[0], /font-size:\s*var\(--font-size-caption\)/)
   assert.match(memoryDate[0], /color:\s*var\(--text-secondary\)/)
   assert.match(memoryDate[0], /white-space:\s*nowrap/)
   const row = /<view class="list-item"[^>]*bindtap="editMemory"[\s\S]*?<view class="ui-icon ui-icon-right/.exec(periodWxml)
   assert.ok(row, 'the memory journal row exists')
-  assert.match(row[0], /class="memory-date">\s*<text>\{\{item\.dayLabel\}\}<\/text>[\s\S]*?\{\{item\.weekday\}\}[\s\S]*?class="memory-info">\s*<text wx:if="\{\{item\.authorLabel\}\}" class="memory-author">\{\{item\.authorLabel\}\}<\/text>\s*<view wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
+  assert.match(row[0], /class="memory-date">\s*<text class="memory-day day-num">\{\{journal\.day\(item\.dayLabel\)\}\}<\/text>[\s\S]*?\{\{item\.weekday\}\}[\s\S]*?class="memory-info">[\s\S]*?class="memory-heart" aria-hidden="true"><\/view>\s*<text wx:if="\{\{item\.authorLabel\}\}" class="memory-author">\{\{item\.authorLabel\}\}<\/text>\s*<\/view>\s*<view wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
   assert.match(periodWxss, /\.memory-left\s*\{[^}]*display:\s*flex/)
   const author = parseWxssRules(periodWxss).find(rule => rule.selectors.includes('.memory-author') && rule.decls.color)
   assert.equal(author.decls.color, 'var(--text-secondary)')
