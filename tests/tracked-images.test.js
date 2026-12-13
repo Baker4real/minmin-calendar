@@ -195,6 +195,8 @@ const ALLOWED_IMAGES = {
   'docs/evidence/issue-297/settings-density-compact-390x844.png': '设置页清爽密度轨道裁剪：4rpx 同心几何，没有记录数据',
   'docs/evidence/issue-297/settings-density-full-390x844.png': '设置页完整密度轨道裁剪：4rpx 同心几何，没有记录数据',
   'docs/evidence/issue-297/settings-help-close-390x844.png': '设置使用说明裁剪：固定主题与共享圆形关闭钮，没有记录数据',
+  'docs/evidence/issue-329/silk-comparison.png': '流光丝缎选稿前后对照，日期与心形来自离线虚构六月样例',
+  'docs/evidence/issue-329/home-and-recap.png': '首页与月度唱片设计稿，日期、经期与欢乐时光正文均为虚构，不含真实房间数据',
 }
 
 // 读 index 而不是工作区：提交钩子里跑时，读到的正是这次要提交的文件。
