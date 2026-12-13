@@ -4,6 +4,8 @@ const path = require('node:path')
 const test = require('node:test')
 const { readSource } = require('./sourceFiles')
 const { parseWxssRules } = require('./designTokens')
+const { wxmlOpeningTags, renderWxmlAttribute } = require('./wxmlTemplate')
+const { createMiniProgram } = require('./helpers/miniProgram')
 
 test('period and memory list templates keep the REC-03 visible row contract', () => {
   const periodWxml = readPageFile('pages/period/period.wxml')
@@ -373,6 +375,28 @@ test('memory editor uses a clickable journal date letter and a 280rpx placeholde
   assert.ok(diary, 'the writing well keeps its own minimum height')
   assert.match(diary[1], /min-height:\s*280rpx/)
   assert.match(raw, /aria-label="欢乐时光内容"/)
+})
+
+test('the auto-height memory textarea uses the viewport-dependent minimum from the editor', async () => {
+  const raw = readRawPageFile('pages/memory/edit/edit.wxml')
+  const field = wxmlOpeningTags(raw).find(tag => tag.tag === 'textarea' && tag.classes.includes('memory-note-input'))
+  assert.ok(field?.attrs.style, 'the writing well must receive its calculated minimum')
+  assert.match(raw, /<textarea\b[^>]*\sauto-height(?=\s|\/?>)/)
+  const heights = []
+  for (const windowHeight of [667, 844]) {
+    const app = createMiniProgram({ windowInfo: { windowWidth: 375, windowHeight } })
+    try {
+      const editor = app.launch('/pages/memory/edit/edit')
+      await app.settle()
+      const data = app.rendered(editor)
+      const style = renderWxmlAttribute(field.attrs.style, data)
+      const minimum = /(?:^|;)\s*min-height:\s*([\d.]+)px\s*(?:;|$)/.exec(style)
+      assert.ok(minimum, `expected a pixel minimum on the textarea, got ${style}`)
+      heights.push(Number(minimum[1]))
+      assert.equal(heights.at(-1), data.noteMinHeightPx)
+    } finally { app.teardown() }
+  }
+  assert.ok(heights[1] > heights[0] && heights[0] >= 140, `writing well did not grow: ${heights}`)
 })
 
 test('memory journal letter and writing well rest directly on the premium card', () => {

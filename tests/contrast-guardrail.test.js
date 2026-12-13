@@ -705,6 +705,23 @@ test('text on jade and on translucent rows clears 4.5:1 across all canvas stops'
   assert.deepEqual(failures, [])
 })
 
+test('mint selection clears 4.5:1 through both the thumb and the native pressed layer', () => {
+  for (const [file, track, option] of [
+    ['pages/period/period.wxss', '.segment-control', '.segment-option'],
+    ['pages/settings/settings.wxss', '.density-control', '.density-option']
+  ]) {
+    const text = layerPaint(exactDeclaration(file, `.segment-mint ${option}.active`, 'color'))
+    for (const state of ['', ':active', `${option}-hover`]) {
+      const layers = [[file, track], [file, '.segment-mint .segment-thumb']]
+      if (state) layers.push([file, `.segment-mint ${option}${state}.active`])
+      for (const surface of stackSurfaces(layers)) {
+        const ratio = contrastOn(text, surface)
+        assert.ok(ratio >= 4.5, `${option}${state} on ${toHex(surface)} gives ${ratio.toFixed(2)}:1`)
+      }
+    }
+  }
+})
+
 test('settings membership badges and help topic titles clear 4.5:1 on their real surfaces', () => {
   const cases = [
     { selector: '.room-member-badge.paired', stacks: [[['app.wxss', '.premium-card'], ['pages/settings/settings.wxss', '.room-member-badge.paired']]], note: '已加入徽标' },
