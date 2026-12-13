@@ -17,8 +17,8 @@ function recordWrites(app) {
 
 // A queued cancellation can arrive after hide. Later choices must not replace it on return.
 async function cancelHiddenConfirmation(app, page, command, lateActions) {
-  const choose = action => app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action } } })
-  const pending = app.dispatch(page, command)
+  const choose = (action, timeStamp) => app.dispatch(page, 'onConfirmationAction', { timeStamp, currentTarget: { dataset: { action } } })
+  const pending = app.dispatch(page, command, { timeStamp: 10 })
   await app.settle()
   assert.equal(app.rendered(page).confirmationPhase, 'open')
   app.hide()
@@ -32,6 +32,18 @@ async function cancelHiddenConfirmation(app, page, command, lateActions) {
   assert.equal(app.rendered(page).confirmationMounted, false)
   for (const action of lateActions) await choose(action)
   await app.settle()
+  const reopened = app.dispatch(page, command, { timeStamp: 300 })
+  await app.settle()
+  assert.equal(app.rendered(page).confirmationPhase, 'open')
+  for (const action of lateActions) {
+    await choose(action, 32)
+    await app.settle()
+    assert.equal(app.rendered(page).confirmationPhase, 'open', `an old ${action} must not answer the next question`)
+  }
+  await choose('cancel', 320)
+  await app.advance(200)
+  await reopened
+  assert.equal(app.rendered(page).confirmationMounted, false)
   assert.equal(app.currentPage, page)
   assert.deepEqual(recordWrites(app), [])
 }

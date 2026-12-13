@@ -118,8 +118,9 @@ Page(withPageVisibility({
     return this._editSession.save()
   },
 
-  delete() {
-    if (this.data.pageHidden) return
+  delete(event) {
+    if (this.data.pageHidden || this.data.confirmationMounted) return
+    this._confirmationStartedAt = event?.timeStamp
     return this._editSession.delete()
   },
 
@@ -134,6 +135,8 @@ Page(withPageVisibility({
   onConfirmationAction(e) {
     const { action } = e.currentTarget.dataset
     if (this.data.pageHidden && action !== 'cancel') return
+    const startedAt = this._confirmationStartedAt
+    if (Number.isFinite(startedAt) && Number.isFinite(e.timeStamp) && e.timeStamp < startedAt) return
     confirmationSheet(this).action(action)
   },
 

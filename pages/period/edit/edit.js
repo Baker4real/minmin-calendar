@@ -137,13 +137,16 @@ Page(withPageVisibility({
     wx.navigateBack()
   },
 
-  save() {
-    if (this.data.pageHidden || this.data.noteFocused || this.data.datePickerMounted) return
+  save(event) {
+    if (this.data.pageHidden || this.data.confirmationMounted || this.data.saving) return
+    if (this.data.noteFocused || this.data.datePickerMounted) return
+    this._confirmationStartedAt = event?.timeStamp
     return this._editSession.save()
   },
 
-  delete() {
-    if (this.data.pageHidden) return
+  delete(event) {
+    if (this.data.pageHidden || this.data.confirmationMounted || this.data.saving) return
+    this._confirmationStartedAt = event?.timeStamp
     return this._editSession.delete()
   },
 
@@ -158,6 +161,8 @@ Page(withPageVisibility({
   onConfirmationAction(e) {
     const { action } = e.currentTarget.dataset
     if (this.data.pageHidden && action !== 'cancel') return
+    const startedAt = this._confirmationStartedAt
+    if (Number.isFinite(startedAt) && Number.isFinite(e.timeStamp) && e.timeStamp < startedAt) return
     confirmationSheet(this).action(action)
   },
 
