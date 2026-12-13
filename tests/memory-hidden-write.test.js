@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const { createMiniProgram } = require('./helpers/miniProgram')
+const { cancelHiddenConfirmation, recordWrites: writes } = require('./helpers/recordPages')
 
 const date = '2026-09-20'
-const writes = app => app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action !== 'list').map(call => call.data)
 
 function openEditor(t, query = '') {
   const app = createMiniProgram({ now: '2026-09-20T12:00:00+08:00', storage: { roomCode: 'ROOM01' } })
@@ -50,6 +50,27 @@ test('memory letter ignores a late delete while hidden and allows cancellation a
   await pending
   assert.equal(app.rendered(page).confirmationMounted, false)
   assert.deepEqual(writes(app), [])
+})
+
+test('memory: a hidden cancel keeps a late confirmation from deleting the letter on return', async t => {
+  const { app, page } = openEditor(t, '&id=kept&note=original')
+  await cancelHiddenConfirmation(app, page, 'delete', ['confirm'])
+  assert.equal(app.rendered(page).note, 'original')
+})
+
+test('memory: a foreground delete choice survives a hidden cancel during exit', async t => {
+  const { app, page } = openEditor(t, '&id=chosen&note=original')
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } }).reply({ code: 0 })
+  const pending = app.dispatch(page, 'delete')
+  await app.settle()
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
+  await app.settle()
+  assert.equal(app.rendered(page).confirmationPhase, 'leaving')
+  app.hide()
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'cancel' } } })
+  await app.advance(200)
+  await pending
+  assert.deepEqual(writes(app).map(({ action, id }) => [action, id]), [['remove', 'chosen']])
 })
 
 test('memory letter ignores a hidden delete confirmation until the user confirms on return', async t => {

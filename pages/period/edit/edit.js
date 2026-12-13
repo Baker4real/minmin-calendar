@@ -156,8 +156,9 @@ Page(withPageVisibility({
   },
 
   onConfirmationAction(e) {
-    if (this.data.pageHidden) return
-    confirmationSheet(this).action(e.currentTarget.dataset.action)
+    const { action } = e.currentTarget.dataset
+    if (this.data.pageHidden && action !== 'cancel') return
+    confirmationSheet(this).action(action)
   },
 
   onConfirmationMask() {

@@ -11,6 +11,31 @@ function listCalls(app) {
   return app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action === 'list')
 }
 
+function recordWrites(app) {
+  return app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action !== 'list').map(call => call.data)
+}
+
+// A queued cancellation can arrive after hide. Later choices must not replace it on return.
+async function cancelHiddenConfirmation(app, page, command, lateActions) {
+  const choose = action => app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action } } })
+  const pending = app.dispatch(page, command)
+  await app.settle()
+  assert.equal(app.rendered(page).confirmationPhase, 'open')
+  app.hide()
+  await choose('cancel')
+  await app.settle()
+  assert.equal(app.rendered(page).confirmationPhase, 'leaving')
+  app.show()
+  for (const action of lateActions) await choose(action)
+  await app.advance(200)
+  await pending
+  assert.equal(app.rendered(page).confirmationMounted, false)
+  for (const action of lateActions) await choose(action)
+  await app.settle()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(recordWrites(app), [])
+}
+
 function roomLookups(app) {
   return app.cloud.calls.filter(call => call.name === 'getMyRoom').length
 }
@@ -97,4 +122,4 @@ async function changeEditorDate(app, page, changeHandler, date) {
   await app.advance(200)
 }
 
-module.exports = { changeEditorDate, confirmDelete, confirmInEditor, listCalls, listed, markedDates, roomLookups }
+module.exports = { cancelHiddenConfirmation, changeEditorDate, confirmDelete, confirmInEditor, listCalls, listed, markedDates, recordWrites, roomLookups }

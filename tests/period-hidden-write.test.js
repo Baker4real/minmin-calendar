@@ -1,13 +1,13 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const { createMiniProgram } = require('./helpers/miniProgram')
+const { cancelHiddenConfirmation, recordWrites: writes } = require('./helpers/recordPages')
 
 const ongoing = { _id: 'current', startDate: '2026-02-22', endDate: '', status: 'ongoing' }
 const today = '2026-03-01'
 const note = '今天早点休息一下。\n'.repeat(50)
 const choice = action => ({ currentTarget: { dataset: { action } } })
 const periods = (app, action) => app.cloud.when({ name: 'dataOp', data: { collection: 'periods', action } })
-const writes = app => app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action !== 'list').map(call => call.data)
 
 async function openEditor(t, records) {
   const app = createMiniProgram({ now: '2026-03-01T12:00:00+08:00', storage: { roomCode: 'ROOM01' } })
@@ -90,6 +90,22 @@ test('period: a late delete tap cannot open a confirmation behind the hidden pag
   await app.advance(200)
   await pending
   assert.deepEqual(writes(app), [])
+})
+
+test('period: a hidden cancel keeps a late confirmation from deleting the period on return', async t => {
+  const { app, page } = await openEditor(t, [ongoing])
+  await cancelHiddenConfirmation(app, page, 'delete', ['confirm'])
+  assert.equal(app.rendered(page).id, ongoing._id)
+})
+
+test('period: a hidden cancel rejects late create and edit choices for an overlap on return', async t => {
+  const existing = { _id: 'existing', startDate: today, endDate: today, status: 'known-end' }
+  const { app, page } = await openEditor(t, [existing])
+  await app.dispatch(page, 'onNoteInput', { detail: { value: note } })
+  await cancelHiddenConfirmation(app, page, 'save', ['create', 'edit'])
+  assert.equal(app.rendered(page).note, note)
+  assert.equal(app.rendered(page).isEdit, false)
+  assert.equal(app.rendered(page).saving, false)
 })
 
 test('period: only a foreground confirmation can delete the period after hiding an open sheet', async t => {
