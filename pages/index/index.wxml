@@ -391,7 +391,9 @@ module.exports = {
       aria-role="button"
       aria-label="查看本月小结，{{monthSummaryLine}}"
     >
-      <text class="month-summary-text">{{monthSummaryLine}}</text>
+      <view class="month-summary-disc" aria-hidden="true"></view>
+      <text class="month-summary-title">本月小结</text>
+      <text class="month-summary-text">{{monthSummaryCaption}}</text>
       <view class="ui-icon ui-icon-right ui-icon-24 month-summary-arrow" aria-hidden="true"></view>
     </view>
 

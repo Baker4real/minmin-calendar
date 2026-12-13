@@ -119,6 +119,7 @@ test('a first partial sync keeps known rows and says unknown instead of zero thr
   const session = await openHome(t, { ...records, periods: null })
   const { app, data } = session
   assert.equal(data().monthSummaryLine, '本月 经期未同步 · 欢乐时光 4 条')
+  assert.equal(data().monthSummaryCaption, '经期未同步 · 欢乐时光 4 条')
   assert.doesNotMatch(JSON.stringify(data()), /先读到的长文/)
   await tap(session, 'openMonthlyRecap')
   const { monthlyRecap } = data()

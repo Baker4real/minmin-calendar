@@ -191,6 +191,13 @@ async function checkPaint(page, width, density) {
     const row = Math.floor(band.top + band.height / 2)
     const samples = Array.from({ length: Math.floor(band.width) - 6 }, (_, dx) => point(paint, band.x + 3 + dx, row))
     assert.ok(new Set(samples).size > 4, 'the compact ribbon needs crossing highlights along its length')
+    // The two halves of a woven strip tilt in opposite directions.
+    const ridge = fraction => {
+      const x = Math.floor(band.x + fraction * band.width)
+      const green = Array.from({ length: last - first + 1 }, (_, dy) => paint.bitmap.data[((first + dy) * paint.bitmap.width + x) * 4 + 1])
+      return green.indexOf(Math.max(...green))
+    }
+    assert.ok(Math.abs(ridge(.28) - ridge(.72)) >= 2, `${width}: flat ribbon at ${ridge(.28)} and ${ridge(.72)}`)
   }
   const edges = []
   for (const direction of [-1, 1]) {

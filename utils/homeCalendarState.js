@@ -159,6 +159,7 @@ function buildHomeCalendarState({
     predictionExplanation,
     homeStatus,
     monthSummaryLine: monthlyRecap.summaryLine,
+    monthSummaryCaption: monthlyRecap.summaryCaption,
     monthlyRecap,
     days,
     recordFeedback: buildRecordFeedback(days, feedbackChanges, { periods, memories, today }),

@@ -105,7 +105,7 @@ test('homepage stacks navbar legend, sticky month and status, calendar, record a
   assert.equal(wxml.includes('record-entries'), false)
   assert.doesNotMatch(wxml, /periodCount|stat-num|stat-label">经期记录/)
   assert.doesNotMatch(wxml, /goPeriodList|goMemoryList/)
-  assert.match(wxml, /class="month-summary-text">\{\{monthSummaryLine\}\}<\/text>\s*<view class="ui-icon ui-icon-right ui-icon-24 month-summary-arrow" aria-hidden="true"><\/view>/)
+  assert.match(wxml, /class="month-summary-title">本月小结<\/text>\s*<text class="month-summary-text">\{\{monthSummaryCaption\}\}<\/text>\s*<view class="ui-icon ui-icon-right ui-icon-24 month-summary-arrow" aria-hidden="true"><\/view>/)
   assert.doesNotMatch(wxml, /periodCount|status-card|stat-label">经期记录/)
   assert.doesNotMatch(wxml, /periods\.length|memories\.length|dayDetailsByDate/)
   assert.match(wxml, /wx:if="\{\{hasRecords\}\}"[\s\S]*class="month-summary"/)
@@ -295,7 +295,7 @@ test('status and monthly recap entries use rounded surfaces and a left-copy righ
   assert.match(arrow, /flex:\s*none/)
   assert.match(arrow, /color:\s*var\(--text-secondary\)/)
   const wxml = readIndexWxml()
-  assert.match(wxml, /class="month-summary-text">\{\{monthSummaryLine\}\}<\/text>\s*<view class="ui-icon ui-icon-right ui-icon-24 month-summary-arrow" aria-hidden="true"><\/view>/)
+  assert.match(wxml, /class="month-summary-title">本月小结<\/text>\s*<text class="month-summary-text">\{\{monthSummaryCaption\}\}<\/text>\s*<view class="ui-icon ui-icon-right ui-icon-24 month-summary-arrow" aria-hidden="true"><\/view>/)
 })
 
 test('navbar legend entry opens directly and keeps its 88rpx hit area around an unclipped 64rpx capsule', () => {
@@ -640,9 +640,10 @@ test('quick icons, pressed cells and the skeleton-to-content reveal keep soft ph
 test('week header and days share one quiet calendar card with breathable banners and quick-action spacing', () => {
   const wxss = readIndexWxss()
   const card = ruleBody(wxss, '.calendar-swipe')
-  assert.match(card, /background:\s*linear-gradient\(rgba\(255,255,255,0\.05\), rgba\(255,255,255,0\.05\)\), var\(--glass-fallback\)/)
-  assert.match(card, /border:\s*1px solid rgba\(255,255,255,0\.1\)/)
-  assert.match(card, /border-radius:\s*var\(--radius-card\)/)
+  assert.match(card, /background:\s*var\(--glass-fallback\)/)
+  assert.match(card, /border:\s*1px solid transparent/)
+  assert.match(card, /box-shadow:\s*none/)
+  assert.match(ruleBody(wxss, '.calendar-days'), /background-size:\s*100% var\(--calendar-row-height\)/)
   assert.match(card, /overflow-x:\s*hidden/)
   const week = ruleBody(wxss, '.week-header')
   assert.match(week, /background:\s*transparent/)

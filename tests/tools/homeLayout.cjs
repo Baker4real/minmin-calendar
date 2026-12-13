@@ -123,6 +123,15 @@ function measureHome({ state, rows, density, merged, monthEnd, nav, rowHeight })
   center('.quick-btn.btn-ghost', 'quickMemory')
   center(footer, state === 'empty' ? null : 'openMonthlyRecap')
   check(rect(footer).bottom <= innerHeight, 'footer underneath native tab bar')
+  if (state !== 'empty') {
+    const title = find('.month-summary-title')
+    const line = find('.month-summary-text')
+    check(title?.textContent === '本月小结' && getComputedStyle(title).color !== getComputedStyle(line).color,
+      'a visible mint title identifies the recap independently of the totals')
+    check(find('.month-summary-disc')?.getBoundingClientRect().width >= 22, 'missing disc')
+    check(line.scrollWidth <= line.clientWidth && line.textContent.startsWith('经期 ') &&
+      line.textContent.includes(state === 'retry' ? '欢乐时光未同步' : '欢乐时光 0'), 'recap clips counts or hides partial sync')
+  }
   for (let i = 1; i < boxes.length; i++) check(boxes[i].top >= boxes[i - 1].bottom - 0.25, sequence[i] + ' overlaps or precedes ' + sequence[i - 1])
   return { rows, density, state, merged, rowHeight, hits, scrollY, failures }
 }

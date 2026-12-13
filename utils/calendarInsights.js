@@ -133,7 +133,7 @@ function buildMonthlyRecap({
   const shareLines = [shareTitle, periodSummary, memorySummary, predictionSummary, ...highlights]
   const periodLabel = periodsSynced ? `经期 ${util.formatQuantity(periodDays, '天')}` : '经期未同步'
   const memoryLabel = memoriesSynced ? `欢乐时光 ${util.formatQuantity(memoryCount, '条')}` : '欢乐时光未同步'
-  const summaryLine = `本月 ${periodLabel} · ${memoryLabel}`
+  const summaryCaption = `${periodLabel} · ${memoryLabel}`
 
   return {
     title: '本月小结',
@@ -144,7 +144,8 @@ function buildMonthlyRecap({
     memorySummary,
     memoryCaption: memoryLabel,
     predictionSummary,
-    summaryLine,
+    summaryCaption,
+    summaryLine: `本月 ${summaryCaption}`,
     periodDays,
     memoryCount,
     highlights,

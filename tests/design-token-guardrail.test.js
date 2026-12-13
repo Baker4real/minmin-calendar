@@ -685,7 +685,8 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     ['app.wxss', '.sync-pill'],
     ['pages/shared/nav-bar.wxss', '.sync-pill'],
     ['pages/index/index.wxss', '.nav-btn:active'],
-    ['pages/index/index.wxss', '.calendar-swipe'],
+    // #328：每周末尾的 1px 细分隔只随日期区平移。
+    ['pages/index/index.wxss', '.calendar-days'],
     // #306：只有选中日期在浅色珠母贝上绘制反光。
     ['pages/index/index.wxss', '.day-cell.selected .day-num::before'],
     ['pages/index/index.wxss', '.period-slot .period-band::before'],
@@ -694,8 +695,6 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     ['pages/index/index.wxss', '.partner-welcome'],
     ['pages/index/index.wxss', '.partner-invite'],
     ['pages/index/index.wxss', '.month-summary'],
-    // issue #162：图例样本格铺日历网格同一层玻璃
-    ['pages/index/index.wxss', '.legend-sample.day-cell'],
     ['pages/bind/bind.wxss', '.code-input'],
     // #293：仅 Bind 未满六位加入按钮的 5% 白平涂叠玻璃回退；不改变其他 disabled 主按钮。
     ['pages/bind/bind.wxss', '.btn-premium.join-code-inert'],

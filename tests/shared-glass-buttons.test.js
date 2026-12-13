@@ -39,7 +39,7 @@ test('matte reading rows and calendar share one structural base while retaining 
 
   const modifiers = [
     ['app.wxss', '.premium-card', 'transparent', undefined],
-    ['pages/index/index.wxss', '.calendar-swipe', 'linear-gradient(rgba(255,255,255,0.05), rgba(255,255,255,0.05)), var(--glass-fallback)', '1px solid rgba(255,255,255,0.1)'],
+    ['pages/index/index.wxss', '.calendar-swipe', 'var(--glass-fallback)', '1px solid transparent'],
     ['pages/period/period.wxss', '.cycle-card', 'transparent', undefined],
     ['pages/period/period.wxss', '.skeleton-card', 'transparent', undefined]
   ]
