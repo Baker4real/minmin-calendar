@@ -7,7 +7,7 @@
   <include src="/pages/shared/aurora.wxml" />
   <!-- sheetDrag is declared by the shared bottom-sheet template -->
   <template is="sharedNavbar" data="{{variant: 'immersive', title: '', pageObscured: pageObscured}}" />
-  <view class="content" aria-hidden="{{pageObscured}}" style="--hero-height: {{bound || errorMsg || checkFailed || leaveRecoveryNotice ? '280rpx' : '586rpx'}}; --keyboard-inset: {{keyboardHeight}}px;">
+  <view class="content" aria-hidden="{{pageObscured}}" style="--hero-height: {{bound || (errorMsg && tab !== 'join') || checkFailed || leaveRecoveryNotice ? '280rpx' : '586rpx'}}; --keyboard-inset: {{keyboardHeight}}px;">
     <!-- issue #167：刚建好房间时 hero-bloom 让品牌心向外漾开一次 -->
     <view class="hero {{justCreated ? 'hero-bloom' : ''}}">
       <!-- 双心与刻度仅作品牌标记，房间状态另用文字说明。 -->
@@ -43,8 +43,8 @@
       <text wx:if="{{restoredNotice}}" class="info-text restored-notice" aria-role="status">{{restoredNotice}}</text>
     </view>
 
-    <view wx:else class="{{tab ? 'premium-card glass-surface' : 'bind-choices'}}">
-      <view wx:if="{{errorMsg || checkFailed}}" class="check-feedback">
+    <view wx:else class="{{tab ? 'premium-card glass-surface' : 'bind-choices'}} {{tab === 'join' ? 'bind-join' : ''}}">
+      <view wx:if="{{checkFailed || (errorMsg && tab !== 'join')}}" class="check-feedback">
         <text wx:if="{{errorMsg}}" class="error-msg" aria-role="alert">{{errorMsg}}</text>
         <view wx:if="{{checkFailed}}" class="error-retry" bindtap="retryCheck" aria-role="button" aria-label="重试" aria-disabled="{{checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="error-retry-hover">{{checkingRoom ? '正在校验…' : '重试'}}</view>
       </view>
@@ -67,7 +67,8 @@
       <view class="disclosure-grid bind-form-panel {{tab === 'join' ? 'bind-form-panel-open' : ''}}" data-flow="join" aria-hidden="{{tab !== 'join'}}">
         <view class="disclosure-inner bind-form-panel-inner">
           <view class="join-code-heading">
-            <text class="info-text">{{joinCode.length === 6 ? '房间码' : '输入对方给你的房间码'}}</text>
+            <text wx:if="{{tab === 'join' && errorMsg && !checkFailed}}" class="error-msg" aria-role="alert">{{errorMsg}}</text>
+            <text wx:else class="info-text">{{joinCode.length === 6 ? '房间码' : '输入对方给你的房间码'}}</text>
             <text class="code-count {{joinCode.length > 6 ? 'code-count-over' : ''}}" aria-role="status" aria-label="已输入 {{joinCode.length}} 位，共需 6 位">{{joinCode.length}} / 6</text>
           </view>
           <input class="code-input form-control {{joinCode ? 'code-input-filled' : 'code-input-empty'}}{{codeFocused ? ' form-control-focused' : ''}}" placeholder-class="input-placeholder" placeholder="{{roomCodePlaceholder}}" value="{{joinCode}}" bindinput="onCodeInput" bindfocus="onCodeFocus" bindblur="onCodeBlur" bindkeyboardheightchange="onCodeKeyboardHeightChange" confirm-type="done" bindconfirm="joinRoom" aria-label="{{roomCodeInputAriaLabel}}" disabled="{{tab !== 'join' || loading}}" adjust-position="{{true}}" cursor-spacing="{{joinActionSpace}}"/>

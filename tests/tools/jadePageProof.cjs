@@ -41,18 +41,29 @@ async function checkSegment(track, tone) {
   for (const key of ['x', 'y', 'width', 'height']) {
     assert.ok(Math.abs(box[key] - thumb[key]) < 1, `${tone} thumb misses selected option: ${key}`)
   }
-  await checkTextContrast(choice)
-  const colors = await choice.evaluate(node => {
-    const thumb = node.parentElement.querySelector('.segment-thumb')
-    const idle = getComputedStyle(thumb)
-    const result = [getComputedStyle(node).color, idle.backgroundColor, idle.borderColor]
-    const hover = node.getAttribute('hover-class')
-    node.classList.add(hover)
-    const pressed = getComputedStyle(node)
-    result.push(pressed.backgroundColor, pressed.borderColor)
-    node.classList.remove(hover)
-    return result
+  const appearance = () => choice.evaluate(node => {
+    const thumb = getComputedStyle(node.parentElement.querySelector('.segment-thumb'))
+    const option = getComputedStyle(node)
+    return { ink: option.color, fill: option.backgroundColor, border: option.borderColor, transform: option.transform,
+      thumbFill: thumb.backgroundColor, thumbBorder: thumb.borderColor }
   })
+  const idle = await appearance()
+  const restingRatio = await checkTextContrast(choice)
+  const hover = await choice.getAttribute('hover-class')
+  assert.ok(hover, 'selected option needs native pressed feedback')
+  let pressed
+  try {
+    await choice.evaluate((node, name) => node.classList.add(name), hover)
+    pressed = await appearance()
+    assert.notEqual(pressed.fill, idle.fill)
+    const pressedRatio = await checkTextContrast(choice)
+    console.log(`${tone} ${track}: contrast ${restingRatio.toFixed(2)}:1, pressed ${pressedRatio.toFixed(2)}:1`)
+  } finally {
+    await choice.evaluate((node, name) => node.classList.remove(name), hover)
+  }
+  assert.deepEqual(await appearance(), idle, 'releasing the selected option must restore its resting appearance')
+  assert.equal(await checkTextContrast(choice), restingRatio)
+  const colors = [idle.ink, idle.thumbFill, idle.thumbBorder, pressed.ink, pressed.fill, pressed.border]
   for (const color of colors) {
     const [red, green] = color.match(/\d+/g).map(Number)
     assert.ok(tone === 'mint' ? green > red : red > green, `${tone} selection changes tone when pressed: ${colors}`)

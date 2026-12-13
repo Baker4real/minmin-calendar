@@ -46,7 +46,7 @@ async function pixels(page, selector, width) {
 async function checkLaunch(page, style, width) {
   const content = bind.match(/<view class="content"[\s\S]*?bindtap="unbind"[\s\S]*?<\/view>\s*<\/view>\s*<\/view>\s*<\/view>/)[0]
   const app = createMiniProgram({ windowInfo: { windowWidth: width }, reducedMotion: true })
-  let initial, create, join, keyboard, filled
+  let initial, create, join, keyboard, filled, retry, corrected, backToCreate
   try {
     app.cloud.when('getMyRoom').reply({ code: 0, room: null })
     const launch = app.launch('/pages/bind/bind')
@@ -66,24 +66,42 @@ async function checkLaunch(page, style, width) {
     await app.dispatch(launch, 'onCodeBlur')
     await app.settle()
     filled = app.rendered(launch)
+    app.cloud.when('joinRoom').reply({ code: -1, msg: '房间不存在，请检查房间码' })
+    await app.dispatch(launch, 'joinRoom')
+    await app.dispatch(launch, 'onCodeFocus', { detail: { height: 250 } })
+    await app.settle()
+    retry = app.rendered(launch)
+    assert.equal(retry.errorMsg, '房间不存在，请检查房间码')
+    assert.equal(retry.joinCode, 'ABC123')
+    await app.dispatch(launch, 'onCodeInput', { detail: { value: 'ABC12' } })
+    await app.settle()
+    corrected = app.rendered(launch)
+    assert.equal(corrected.errorMsg, '')
+    assert.equal(corrected.joinCode, 'ABC12')
+    for (const state of [retry, corrected]) {
+      assert.equal(state.keyboardHeight, 250)
+      assert.equal(state.codeFocused, true)
+    }
+    backToCreate = await select('create')
   } finally {
     app.teardown()
   }
   const created = { bound: true, justCreated: true, roomCode: 'ABC123', roomStatus: 'waiting' }
   const states = {
-    unbound: {}, create, join, keyboard, filled, created,
+    unbound: {}, create, join, keyboard, filled, retry, backToCreate, created,
     paired: { bound: true, homeJumpFailed: true, roomCode: 'ABC123', roomStatus: 'paired' },
     restored: { ...created, restoredNotice: '已恢复原来的房间和 3 条记录' },
     failed: { checkFailed: true, errorMsg: '网络不太稳定，请重试' },
     joinError: { ...keyboard, errorMsg: '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续' }
   }
+  const render = state => renderWxmlAttribute(content, { ...initial, ...state }).replaceAll('\\n', '\n')
+    .replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
   let initialTabs
   for (const [name, state] of Object.entries(states)) {
-    const html = renderWxmlAttribute(content, { ...initial, ...state }).replaceAll('\\n', '\n')
-      .replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
+    const html = render(state)
     await page.setContent('<style>' + style + 'body{margin:0;--nav-bar-height:72px;--safe-bottom:24px} view{display:block} text{white-space:pre-line}</style>' +
       '<div class="page safe-top">' + html + '</div>')
-    const result = await page.evaluate(name => {
+    const result = await page.evaluate(({ name, correction }) => {
       function prune(parent) {
         let taken = false
         for (const node of Array.from(parent.children)) {
@@ -122,7 +140,7 @@ async function checkLaunch(page, style, width) {
         checkHit(document.querySelector('[bindtap=joinRoom]'), innerHeight - 24)
         checkHit(document.querySelector('input'), innerHeight - 24)
       }
-      if (name !== 'keyboard' && name !== 'joinError') return targets.length
+      if (name !== 'keyboard' && name !== 'joinError' && !correction) return targets.length
       const input = document.querySelector('input')
       const space = Number(input.getAttribute('cursor-spacing'))
       const edge = innerHeight - 250
@@ -132,11 +150,34 @@ async function checkLaunch(page, style, width) {
       if (name === 'joinError' && bounds('.error-msg').top < 72) throw Error('keyboard hides error')
       const required = Math.ceil(bounds('[bindtap=joinRoom]').bottom - bounds('.code-input').bottom)
       if (required > space) throw Error('insufficient cursor spacing')
+      if (correction) {
+        // Patch the form in place. Remounting the input or repeating scrollTo would mask a jump.
+        input.focus({ preventScroll: true })
+        const geometry = () => [scrollY, bounds('.hero-icon').height, bounds('.tab-bar').top,
+          bounds('input').top, bounds('[data-flow=join] .btn-premium').top]
+        const before = geometry()
+        const next = new DOMParser().parseFromString(correction, 'text/html')
+        prune(next.querySelector('.content'))
+        if (!document.querySelector('.error-msg') || next.querySelector('.error-msg')) throw Error('wrong correction feedback')
+        const content = document.querySelector('.content')
+        content.style.cssText = next.querySelector('.content').style.cssText
+        content.querySelector('.check-feedback')?.remove()
+        for (const selector of ['.join-code-heading', '[data-flow=join] .btn-premium']) {
+          content.querySelector(selector).replaceWith(next.querySelector(selector))
+        }
+        input.value = next.querySelector('input').value
+        if (document.activeElement !== input || input.value !== 'ABC12') throw Error('lost correction focus or value')
+        return { before, after: geometry(), buttonGap: edge - bounds('.join-code-inert').bottom }
+      }
       return { reserved: space, required, scroll: scrollY, gap: edge - bounds('[bindtap=joinRoom]').bottom }
-    }, name)
-    if (name === 'keyboard' || name === 'joinError') console.log(width, name, result)
+    }, { name, correction: name === 'retry' ? render(corrected) : null })
+    if (name === 'retry') {
+      console.log(width, name, result)
+      assert.deepEqual(result.after, result.before, `${width}px: clearing a join error moved the focused code field`)
+      assert.ok(result.buttonGap >= 0, 'editing a failed code moved the action behind the keyboard')
+    } else if (name === 'keyboard' || name === 'joinError') console.log(width, name, result)
     else assert.ok(result > 0, name + ' has no controls')
-    if (['unbound', 'create', 'join'].includes(name)) {
+    if (['unbound', 'create', 'join', 'backToCreate'].includes(name)) {
       const tabs = await page.locator('.tab-bar').boundingBox()
       assert.ok(tabs)
       if (name === 'unbound') {

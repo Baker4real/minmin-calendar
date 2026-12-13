@@ -129,6 +129,9 @@
 .tab-bar.tab-bar-unselected {
   margin-bottom: 0;
 }
+.bind-join .tab-bar {
+  margin-bottom: var(--space-xs);
+}
 /* #271：共享双层网格只在本页保留全宽与 opacity 的 ease 修饰。 */
 .bind-form-panel {
   width: 100%;
@@ -166,7 +169,14 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
+  /* 输入提示与两行错误共用同一槽位，改码时不推移原生输入框。 */
+  min-height: calc(2 * var(--font-size-caption) * var(--line-height-assist) + 2px);
+  margin-bottom: var(--space-xs);
+}
+.join-code-heading .error-msg {
+  align-self: center;
+  padding: 0 var(--space-xs);
+  text-align: left;
 }
 .join-code-heading .info-text {
   margin-bottom: 0;
