@@ -444,8 +444,8 @@ test('silent refresh dims calendar, quick actions, summary and guide on one opac
 
 test('home sticky keeps the static D1 default gradient, paired light blur and 1px separator', () => {
   const sticky = ruleBody(readIndexWxss(), '.home-sticky')
-  assert.match(sticky, /background:\s*linear-gradient\(180deg, rgba\(21,20,26,0\.86\) 0%, rgba\(21,20,26,0\.94\) 100%\)/)
-  assert.doesNotMatch(sticky, /rgba\(21,20,26,0\.92\)/, 'runtime D1 has not selected the 92% fallback')
+  assert.match(sticky, /background:\s*linear-gradient\(180deg, rgba\(10,27,27,0\.86\) 0%, rgba\(10,27,27,0\.94\) 100%\)/)
+  assert.doesNotMatch(sticky, /rgba\(10,27,27,0\.92\)/, 'runtime D1 has not selected the 92% fallback')
   assert.match(sticky, /backdrop-filter:\s*blur\(6px\)/)
   assert.match(sticky, /-webkit-backdrop-filter:\s*blur\(6px\)/)
   assert.match(sticky, /border-bottom:\s*1px solid rgba\(255,\s*255,\s*255,\s*0\.08\)/)

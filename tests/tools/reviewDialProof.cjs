@@ -126,6 +126,19 @@ async function checkReview(page, width, css) {
         bright = green > 100
       }
       assert.equal(painted, lines, width + 'px: distinct strokes at ' + expected)
+      if (index === 0) {
+        // At the inner crossing the bundle must narrow, then fan out again at the dial.
+        const thickness = fraction => {
+          const x = Math.floor(target.x + target.width * (side === 'previous' ? fraction : 1 - fraction))
+          const rows = []
+          for (let y = Math.floor(target.y); y < target.y + target.height; y++) {
+            if (image.bitmap.data[(y * image.bitmap.width + x) * 4 + 1] > 90) rows.push(y)
+          }
+          return rows.length ? rows.at(-1) - rows[0] + 1 : 0
+        }
+        assert.ok(thickness(.84) > target.height / 2 && thickness(.68) < target.height / 3,
+          `${width}px ${side} needs a second lobe, got ${thickness(.68)} then ${thickness(.84)}`)
+      }
       // Use the first fully covered pixel on both sides of a fractional CSS box.
       for (const edge of [Math.ceil(target.x), Math.floor(target.x + target.width) - 1]) {
         const ink = []

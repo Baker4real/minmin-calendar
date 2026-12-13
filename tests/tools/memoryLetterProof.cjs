@@ -129,6 +129,15 @@ async function replay(browser, width, height) {
           ratios.push(await checkTextContrast(page.locator(selector)))
         }
         results.empty.minContrast = Math.min(...ratios)
+        const { Jimp } = workspaceRequire(root)('jimp-modern')
+        const { bitmap } = await Jimp.read(await page.locator('.memory-letter-threads').screenshot())
+        // An empty middle leaves two disconnected strips instead of a woven footer.
+        const lit = []
+        for (let y = 0; y < bitmap.height; y++) {
+          const i = (y * bitmap.width + Math.floor(bitmap.width / 2)) * 4
+          if (bitmap.data[i + 1] > 40) lit.push(y)
+        }
+        assert.ok(lit.length > bitmap.height * .32, `${width}px: middle of the weave only covers ${lit.length}/${bitmap.height}`)
       }
       await page.screenshot({ path: path.join(out, name + '-' + width + '.png'), clip: { x: 0, y: 0, width, height: height - keyboard } })
     }

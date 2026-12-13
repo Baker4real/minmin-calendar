@@ -176,7 +176,7 @@ test('R5 sticky hairline composites white 8% beyond the observed 8-channel trigg
   assert.deepEqual([stroke.r, stroke.g, stroke.b].map(channel => Math.round(channel * 255)), [255, 255, 255])
   assert.equal(stroke.a, 0.08)
   const stops = gradientStops(exactDeclaration(file, '.home-sticky', 'background'))
-  assert.deepEqual(stops.map(stop => stop.a), [0.86, 0.94], 'static D1 keeps the 86% to 94% navy stops')
+  assert.deepEqual(stops.map(stop => stop.a), [0.86, 0.94], 'static D1 keeps the 86% to 94% jade stops')
   for (const [name, groundValue] of contrastGrounds(readSource('app.wxss'))) {
     const ground = hex(groundValue)
     for (const stop of stops) {

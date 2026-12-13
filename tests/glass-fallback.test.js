@@ -274,7 +274,7 @@ test('canvas navy hex in the same rule is a solid fallback', () => {
   assert.equal(ruleHasSolidFallback(decls, {}), true)
 })
 
-test('home sticky keeps high-alpha navy at both gradient stops when blur is ignored', () => {
+test('home sticky keeps high-alpha jade at both gradient stops when blur is ignored', () => {
   const rule = parseRules(readSource(path.join(repoRoot, 'pages/index/index.wxss'), 'utf8'))
     .find(candidate => candidate.selector === '.home-sticky')
   assert.ok(rule, 'expected the home sticky surface')
@@ -283,7 +283,7 @@ test('home sticky keeps high-alpha navy at both gradient stops when blur is igno
   const stops = extractColors(rule.decls.background)
   assert.equal(stops.length, 2)
   assert.deepEqual(stops.map(stop => stop.a), [0.86, 0.94])
-  for (const stop of stops) assert.ok(channelsMatch(stop, NAVY_FILLS[0]) && isSolidFallbackColor(stop))
+  for (const stop of stops) assert.ok(channelsMatch(stop, [10, 27, 27]) && isSolidFallbackColor(stop))
   assert.equal(ruleHasSolidFallback(rule.decls, appTokens()), true)
 })
 

@@ -286,10 +286,7 @@ module.exports = {
       </button>
     </view>
     <view class="day-summary" bindtap="openSelectedDay" aria-role="button" aria-label="{{selectedDateLabel}}，{{selectedDaySummary}}，查看详情" hover-start-time="20" hover-stay-time="70" hover-class="day-summary-hover">
-      <view class="day-summary-copy">
-        <text class="day-summary-date">{{selectedDateLabel}}</text>
-        <text class="day-summary-count">{{selectedDaySummary}}</text>
-      </view>
+      <text class="day-summary-count">{{selectedDaySummary}}</text>
       <text class="day-summary-link">查看详情</text>
       <view class="ui-icon ui-icon-right ui-icon-24" aria-hidden="true"></view>
     </view>

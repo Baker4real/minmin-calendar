@@ -84,26 +84,39 @@
   flex-direction: column;
   justify-content: space-around;
   pointer-events: none;
+  clip-path: polygon(0 0, 62% 0, 67% 40%, 69% 40%, 74% 0, 100% 0, 100% 100%, 74% 100%, 69% 60%, 67% 60%, 62% 100%, 0 100%);
 }
 .review-thread {
   position: relative;
   height: 1px;
-}
-.review-thread::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
   --offset: calc(var(--threads) + 1 - 2 * var(--strand));
   --spread: calc(44rpx * var(--offset) / var(--threads));
+  --direction: clamp(-1, calc(2 * var(--offset) + 1), 1);
+}
+/* 每根线的两段在同一点交叉。长弧在控件中线展开，靠近圆盘的短弧反向展开。 */
+.review-thread::before,
+.review-thread::after {
+  content: '';
+  position: absolute;
   height: max(4px, var(--spread), calc(-1 * var(--spread)));
   border: 1px solid currentColor;
-  border-radius: var(--radius-circle);
   clip-path: inset(0 0 50% 0);
   box-sizing: border-box;
   transform-origin: center 0.5px;
-  transform: scaleY(clamp(-1, calc(2 * var(--offset) + 1), 1));
+}
+.review-thread::before {
+  left: 0;
+  top: 0;
+  width: 68%;
+  border-radius: var(--radius-review-arc);
+  transform: scaleY(var(--direction));
+}
+.review-thread::after {
+  left: 68%;
+  width: 32%;
+  top: var(--spread);
+  border-radius: var(--radius-circle);
+  transform: scaleY(calc(-1 * var(--direction)));
 }
 .review-next .review-weave {
   transform: scaleX(-1);
@@ -239,6 +252,7 @@
 
 .day-summary {
   display: flex;
+  justify-content: center;
   align-items: center;
   gap: var(--space-xs);
   min-height: 88rpx;
@@ -254,21 +268,13 @@
   transform: scale(0.98);
   transition: transform var(--duration-press-in) var(--ease-out);
 }
-.day-summary-copy {
-  flex: 1;
-  min-width: 0;
-}
-.day-summary-date {
-  display: block;
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-control);
-  line-height: var(--line-height-snug);
-}
 .day-summary-count {
-  display: block;
+  min-width: 0;
+  font-size: var(--font-size-body);
 }
 .day-summary-link {
   flex: none;
+  color: var(--color-memory);
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-control);
 }
@@ -520,7 +526,7 @@ button.home-share-invite {
   flex-direction: column;
   box-sizing: border-box;
   padding: 0 var(--space-page-gutter);
-  background: linear-gradient(180deg, rgba(21,20,26,0.86) 0%, rgba(21,20,26,0.94) 100%);
+  background: linear-gradient(180deg, rgba(10,27,27,0.86) 0%, rgba(10,27,27,0.94) 100%);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   border-bottom: 1px solid rgba(255,255,255,0.08);
