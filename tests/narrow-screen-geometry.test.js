@@ -1098,9 +1098,9 @@ test('both edit pages reserve one-save fixed-bar geometry with an opaque jade su
     assert.equal(fixed.right, '0')
     assert.equal(fixed.bottom, '0')
     assert.ok(Number(fixed['z-index']) < 60, 'fixed actions stay below the shared bottom sheets')
-    assert.equal(fixed.background, 'var(--aurora-bg)')
-    assert.equal(appTokens['--aurora-bg'], '#0A1B1B')
-    assert.equal(fixed['box-shadow'], 'inset 0 1px 0 rgba(255,255,255,0.12)')
+    // The fixed bar must mask scrolling text, independently of the canvas hue.
+    const surface = fixed.background.replace(/var\((--[\w-]+)\)/g, (_, token) => appTokens[token])
+    assert.match(surface, /^#[\da-f]{6}$/i, 'opaque save surface')
     assert.match(fixed.padding, /var\(--safe-bottom,\s*env\(safe-area-inset-bottom/)
     assert.equal(findDecls(rules, '.record-actions-fixed .btns')['margin-top'], '0')
     const hidden = findDecls(rules, '.record-actions-fixed.record-actions-hidden')

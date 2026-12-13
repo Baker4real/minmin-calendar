@@ -19,6 +19,33 @@ async function chooseConfirmation(app, page, action = 'confirm') {
   await app.settle()
 }
 
+test('only the initial export confirmation has export styling, independent of its wording', async t => {
+  const app = settingsApp(t)
+  app.cloud.when('dataOp').reply({ code: 0, data: [] })
+  app.respondNext('shareFileMessage', new Error('shareFileMessage:fail unavailable'))
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  const host = wxmlOpeningTags(readSource('pages/settings/settings.wxml'))
+    .find(tag => tag.attrs['wx:if'] === '{{confirmationMounted}}')
+  function exportStyle(name) {
+    const data = app.rendered(page)
+    assert.equal(data.confirmationMounted, true)
+    return renderWxmlAttribute(host.attrs.class, { ...data, confirmationName: name, confirmationTitle: name }).includes('export-sheet')
+  }
+  const exporting = tapExport(app, page)
+  await app.settle()
+  assert.equal(exportStyle('保存备份'), true)
+  await chooseConfirmation(app, page)
+  assert.equal(exportStyle('导出数据'), false, 'retry and copy share the standard sheet')
+  await chooseConfirmation(app, page, 'cancel')
+  await exporting
+  const resyncing = app.dispatch(page, 'clearData')
+  await app.settle()
+  assert.equal(exportStyle('导出数据'), false, 'resync must not inherit the previous sheet style')
+  await chooseConfirmation(app, page, 'cancel')
+  await resyncing
+})
+
 test('settings exports both cloud collections only after the shared-sheet explanation is confirmed', async (t) => {
   const app = settingsApp(t, { storage: { roomCode: 'ROOM01' } })
   const periods = [{ _id: 'p1', startDate: '2026-06-20', endDate: '2026-06-24', periodStatus: 'ended' }]

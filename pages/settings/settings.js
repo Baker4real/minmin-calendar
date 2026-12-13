@@ -81,8 +81,16 @@ function settingsInitialData() {
     helpDragClear: { token: 0, action: '', sheet: 'help' },
     pageObscured: false,
     sheetExitGuard: false,
+    exportConfirmation: false,
     ...confirmationSheetData()
   }
+}
+
+function openSettingsConfirmation(page, panel, source) {
+  // 导出流程还会询问重试分享或复制，只有开始导出的确认使用下载图标。
+  const exportConfirmation = source === 'export' && panel.actions.some(action => action.id === 'confirm')
+  if (page.data.exportConfirmation !== exportConfirmation) page.setData({ exportConfirmation })
+  return confirmationSheet(page).open(panel)
 }
 
 Page(withPageVisibility({
@@ -156,7 +164,7 @@ Page(withPageVisibility({
       roomCode,
       notifyOnBind: true,
       confirm: async panel => {
-        const action = await confirmationSheet(this).open(panel)
+        const action = await openSettingsConfirmation(this, panel, 'unbind')
         if (action === 'confirm') {
           if (this.data.roomLoading || roomCode !== this.data.roomCode || !matchesCachedRoom(this)) return null
           this._activeExport = null
@@ -194,7 +202,7 @@ Page(withPageVisibility({
       confirm: panel => {
         // 导出自身修复换房后，点「重试」才会再开确认；此时先让房间卡与新确认一致。
         if (this.data.roomCode !== roomSession.getRoomCode()) showCachedRoom(this)
-        return confirmationSheet(this).open(panel)
+        return openSettingsConfirmation(this, panel, 'export')
       }
     })
     if (this._activeExport !== request) return
@@ -209,7 +217,7 @@ Page(withPageVisibility({
   async clearData() {
     if (this.data.roomLoading || this.data.confirmationMounted) return
     const confirmation = await settingsFlow.confirmResync({
-      confirm: panel => confirmationSheet(this).open(panel)
+      confirm: panel => openSettingsConfirmation(this, panel, 'resync')
     })
     if (confirmation.kind !== 'confirmed') return confirmation
     suspendInvitation(this, { roomLoading: true, roomCodeLoaded: false, roomCode: '', roomCodeDisplay: '正在重新同步…' })

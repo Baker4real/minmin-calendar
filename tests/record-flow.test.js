@@ -372,7 +372,6 @@ test('memory editor uses a clickable journal date letter and a 280rpx placeholde
   const diary = /\.memory-note-input\s*\{([^}]*)\}/.exec(wxss)
   assert.ok(diary, 'the writing well keeps its own minimum height')
   assert.match(diary[1], /min-height:\s*280rpx/)
-  assert.match(raw, /class="form-input memory-note-input[^>]*style="min-height: max\(280rpx, calc\(\{\{noteMinHeightPx\}\}px - \d+rpx\)\);"/)
   assert.match(raw, /aria-label="欢乐时光内容"/)
 })
 

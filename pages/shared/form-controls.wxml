@@ -9,7 +9,7 @@
   module.exports = { yearLine: yearLine, monthDay: monthDay }
 </wxs>
 <template name="sharedDateField">
-  <view class="form-picker form-control{{focused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}{{journal ? ' memory-date-letter' : ''}}" hover-start-time="20" hover-stay-time="70" hover-class="{{journal ? 'memory-date-letter-hover' : 'form-picker-hover'}}" bindtap="{{tapHandler}}" aria-role="button" aria-disabled="{{saving}}" aria-label="{{ariaLabel}}{{error ? '，' + error : ''}}">
+  <view class="form-picker form-control{{focused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}{{journal ? ' memory-date-letter' : ' period-date-field'}}" hover-start-time="20" hover-stay-time="70" hover-class="{{journal ? 'memory-date-letter-hover' : 'form-picker-hover'}}" bindtap="{{tapHandler}}" aria-role="button" aria-disabled="{{saving}}" aria-label="{{ariaLabel}}{{error ? '，' + error : ''}}">
     <block wx:if="{{journal}}">
       <image src="/images/brand-ribbon.png" mode="aspectFit" class="brand-ribbon" aria-hidden="true" />
       <view class="memory-date-copy">

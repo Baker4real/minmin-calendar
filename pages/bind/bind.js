@@ -68,6 +68,7 @@ Page(withPageVisibility({
     roomCodeInputAriaLabel: ROOM_CODE_INPUT_ARIA_LABEL,
     roomCodeRequiredText: ROOM_CODE_REQUIRED_TEXT,
     codeFocused: false,
+    keyboardHeight: 0,
     loading: false,
     errorMsg: '',
     needUnbind: false,
@@ -90,6 +91,10 @@ Page(withPageVisibility({
 
   onReady() {
     probeReducedMotion(this)
+  },
+
+  onHide() {
+    if (this.data.codeFocused) this.onCodeBlur()
   },
 
   onUnload() {
@@ -170,7 +175,9 @@ Page(withPageVisibility({
 
   switchTab(e) {
     if (this.data.loading) return
-    this.setData({ tab: e.currentTarget.dataset.tab, errorMsg: '', needUnbind: false })
+    const tab = e.currentTarget.dataset.tab
+    if (tab !== 'join' && this.data.codeFocused) this.onCodeBlur()
+    this.setData({ tab, errorMsg: '', needUnbind: false })
   },
 
   onCodeInput(e) {
@@ -178,12 +185,17 @@ Page(withPageVisibility({
     this.setData({ joinCode: normalizeRoomCode(e.detail.value), errorMsg: '', needUnbind: false })
   },
 
-  onCodeFocus() {
-    this.setData({ codeFocused: true })
+  onCodeFocus(e) {
+    if (this.data.tab !== 'join') return
+    this.setData({ codeFocused: true, keyboardHeight: e.detail?.height || 0 })
+  },
+
+  onCodeKeyboardHeightChange(e) {
+    if (this.data.codeFocused) this.setData({ keyboardHeight: e.detail.height })
   },
 
   onCodeBlur() {
-    this.setData({ codeFocused: false })
+    this.setData({ codeFocused: false, keyboardHeight: 0 })
   },
 
   async createRoom() {

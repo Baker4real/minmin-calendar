@@ -8,7 +8,7 @@
 /* 月刻 · 墨玉：启动首屏 */
 
 .content {
-  padding: max(0px, calc(18.5vh - var(--nav-bar-height))) 10rpx calc(var(--space-lg) + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: max(0px, calc(18.5vh - var(--nav-bar-height))) 10rpx calc(var(--space-lg) + max(var(--keyboard-inset, 0px), var(--safe-bottom, env(safe-area-inset-bottom, 0px))));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -128,16 +128,6 @@
 }
 .tab-bar.tab-bar-unselected {
   margin-bottom: 0;
-  gap: 24rpx;
-  border-color: transparent;
-  background: transparent;
-}
-.tab-bar-unselected .tab.tab-equal {
-  color: var(--text-primary);
-  border-color: rgba(157,226,207,0.4);
-  background: rgba(157,226,207,0.05);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-body);
 }
 /* #271：共享双层网格只在本页保留全宽与 opacity 的 ease 修饰。 */
 .bind-form-panel {

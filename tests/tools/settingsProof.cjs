@@ -5,13 +5,14 @@ const path = require('node:path')
 const { createMiniProgram } = require('../helpers/miniProgram')
 const { tapExport } = require('../helpers/settingsExport')
 const { readSource } = require('../sourceFiles')
+const { readBrandWxml, checkSegment, checkTextContrast } = require('./jadePageProof.cjs')
 const { renderWxmlAttribute } = require('../wxmlTemplate')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const out = path.join(root, '.scratch', 'settings')
 const css = (readSource('app.wxss') + readSource('pages/settings/settings.wxss')).replace(/^page\s*\{/gm, 'body {')
-const source = readSource('pages/settings/settings.wxml').replace('/images/brand-ribbon.png', 'data:image/png;base64,' + fs.readFileSync(path.join(process.env.JADE_ASSET_ROOT || root, 'images/brand-ribbon.png')).toString('base64'))
+const source = readBrandWxml('pages/settings/settings.wxml')
 const start = source.indexOf('<view class="page safe-top')
 const end = source.indexOf('<view wx:if="{{helpMounted}}"')
 assert.ok(start >= 0 && end > start, 'expected real settings content before the shared sheets')
@@ -41,7 +42,6 @@ function inspect(state) {
   if (state === 'paired') {
     check(el('.brand-ribbon') && box('.brand-ribbon').width > innerWidth / 3, 'room pair mark missing')
     check(box('.brand-ribbon').left > box('.copy-btn').right, 'copy button overlaps the pair mark')
-    check(getComputedStyle(checked).color === 'rgb(157, 226, 207)', 'density selection needs mint ink')
     for (const action of ['clearData', 'exportData', 'openHelp', 'unbind']) {
       const item = el('[bindtap=' + action + ']')
       check(item.querySelector('.menu-text').getBoundingClientRect().left - item.getBoundingClientRect().left > innerWidth / 12, 'missing action icon: ' + action)
@@ -113,12 +113,16 @@ async function replay(browser, width, height, results) {
       await page.screenshot({ path: path.join(out, file + '-bottom.png') })
       await page.evaluate(() => scrollTo(0, 0))
       await page.screenshot({ path: path.join(out, file + '.png') })
-      results.push({ width, height, windowHeight, state, file, ...metrics })
+      if (state === 'waiting' || state === 'paired') {
+        await checkSegment(page.locator('.density-control'), 'mint')
+        metrics.badgeContrast = await checkTextContrast(page.locator('.room-member-badge'))
+      }
       if (state === 'paired') {
         const pending = tapExport(app, settings)
         await app.settle()
         const data = app.rendered(settings)
-        assert.equal(data.confirmationTitle, '导出数据')
+        assert.equal(app.tabBar.visible, false, 'the confirmation covers the native tab bar')
+        await page.setViewportSize({ width, height })
         const panel = source.match(/<view wx:if="\{\{confirmationMounted\}\}"[\s\S]*?<\/scroll-view>\s*<\/view>\s*<\/view>\s*<\/view>/)[0]
         const sheet = panel.replace(/<block wx:for="\{\{confirmationActions\}\}"[^>]*>([\s\S]*?)<\/block>/, (_, options) => {
           const buttons = options.match(/<view .*?<\/view>/g)
@@ -128,18 +132,29 @@ async function replay(browser, width, height, results) {
           renderWxmlAttribute(sheet, { ...data, sheetDrag: {}, sheetPhase: data.confirmationPhase, sheetCovered: false }))
         const buttons = page.locator('.confirmation-action')
         assert.deepEqual(await buttons.allTextContents(), ['开始导出', '取消'])
-        assert.equal(await buttons.last().evaluate(node => getComputedStyle(node).color), 'rgb(157, 226, 207)')
+        metrics.cancelContrast = await checkTextContrast(buttons.last())
+        metrics.exportContrast = await checkTextContrast(buttons.first())
         for (const button of await buttons.all()) {
           assert.ok(await button.evaluate(node => {
             const r = node.getBoundingClientRect()
             return r.height >= 88 * innerWidth / 750 && node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
           }), 'export sheet action clipped')
         }
+        const sheetBox = await page.locator('.confirmation-panel').boundingBox()
+        const primary = await buttons.first().boundingBox()
+        const cancel = await buttons.last().boundingBox()
+        assert.ok(primary.y + primary.height < cancel.y && Math.abs(primary.width - cancel.width) < 1)
+        const bottomClearance = height - cancel.y - cancel.height
+        assert.ok(bottomClearance >= safeBottom && sheetBox.y + sheetBox.height < height, 'export must clear the system inset')
+        metrics.exportSheet = { ...sheetBox, safeBottom, bottomClearance }
         await page.screenshot({ path: path.join(out, width + '-export.png') })
         await app.dispatch(settings, 'onConfirmationClose')
         await app.advance(200)
         await pending
+        assert.equal(app.tabBar.visible, true)
+        await page.setViewportSize({ width, height: windowHeight })
       }
+      results.push({ width, height, windowHeight, state, file, ...metrics })
       if (lookup) {
         lookup.resolve({ code: 0, room: null })
         await resync

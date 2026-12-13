@@ -77,7 +77,7 @@
           <text class="form-label">备注</text>
           <text wx:if="{{noteCountText}}" class="note-count">{{noteCountText}}</text>
         </view>
-        <textarea class="form-input form-control{{noteFocused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}}" placeholder-class="input-placeholder" placeholder="补充一点实际情况" value="{{note}}" bindinput="onNoteInput" bindfocus="onNoteFocus" bindblur="onNoteBlur" bindkeyboardheightchange="onNoteKeyboardHeightChange" maxlength="500" auto-height show-confirm-bar="{{true}}" adjust-position="{{true}}" cursor-spacing="24" disabled="{{saving}}" aria-disabled="{{saving}}" aria-label="备注"/>
+        <textarea class="form-input form-control{{noteFocused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}} period-note-input" placeholder-class="input-placeholder" placeholder="补充一点实际情况" value="{{note}}" bindinput="onNoteInput" bindfocus="onNoteFocus" bindblur="onNoteBlur" bindkeyboardheightchange="onNoteKeyboardHeightChange" maxlength="500" auto-height show-confirm-bar="{{true}}" adjust-position="{{true}}" cursor-spacing="24" disabled="{{saving}}" aria-disabled="{{saving}}" aria-label="备注"/>
       </view>
     </view>
 

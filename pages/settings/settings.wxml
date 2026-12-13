@@ -33,7 +33,7 @@
     <view class="settings-preferences">
       <view class="settings-group">
         <text class="settings-group-title">日历显示</text>
-        <view class="density-control" aria-role="radiogroup" aria-label="日历信息密度">
+        <view class="density-control segment-mint" aria-role="radiogroup" aria-label="日历信息密度">
           <view class="segment-thumb segment-thumb-index-{{calendarDensity == 'full' ? 1 : 0}}" aria-hidden="true"></view>
           <view
             class="density-option {{calendarDensity == 'compact' ? 'active' : ''}}"
@@ -97,5 +97,5 @@
   </view>
 
   <template is="sharedBottomSheet" data="{{sheetId: 'help', sheetMounted: helpMounted, sheetPhase: helpPhase, sheetCovered: confirmationMounted, sheetHostClass: '', sheetPanelClass: 'help-sheet', sheetName: '使用说明', sheetTitle: '使用说明', sheetSubtitle: '', maskHandler: 'closeHelp', closeHandler: 'closeHelp', bodyTemplate: 'settingsHelpSheetBody', sheetDragClear: helpDragClear, helpTopics: helpTopics}}" />
-  <template is="sharedBottomSheet" data="{{sheetId: 'confirmation', sheetMounted: confirmationMounted, sheetPhase: confirmationPhase, sheetHostClass: confirmationName === '导出数据' ? 'export-sheet' : '', sheetPanelClass: 'confirmation-panel', sheetName: confirmationName, sheetTitle: confirmationTitle, sheetSubtitle: '', maskHandler: 'onConfirmationMask', closeHandler: 'onConfirmationClose', bodyTemplate: 'confirmationSheetBody', sheetDragClear: confirmationDragClear, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions}}" />
+  <template is="sharedBottomSheet" data="{{sheetId: 'confirmation', sheetMounted: confirmationMounted, sheetPhase: confirmationPhase, sheetHostClass: exportConfirmation ? 'export-sheet' : '', sheetPanelClass: 'confirmation-panel', sheetName: confirmationName, sheetTitle: confirmationTitle, sheetSubtitle: '', maskHandler: 'onConfirmationMask', closeHandler: 'onConfirmationClose', bodyTemplate: 'confirmationSheetBody', sheetDragClear: confirmationDragClear, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions}}" />
 </view>

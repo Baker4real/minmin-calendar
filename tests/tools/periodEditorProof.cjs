@@ -5,6 +5,7 @@ const path = require('node:path')
 const { createHash } = require('node:crypto')
 const { createMiniProgram } = require('../helpers/miniProgram')
 const { readRaw, readSource } = require('../sourceFiles')
+const { checkSegment, checkTextContrast } = require('./jadePageProof.cjs')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlOpeningTags } = require('../wxmlTemplate')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 
@@ -76,8 +77,21 @@ function measure({ state, keyboard, note }) {
     check(node.contains(target), 'missed ' + node.className)
   }
   check(document.documentElement.scrollWidth <= innerWidth && input.scrollHeight <= input.clientHeight, 'clipped content')
-  check(getComputedStyle(document.body).backgroundColor === 'rgb(10, 27, 27)', 'not jade')
-  check(Boolean(el('[bindtap=save]').closest('[aria-hidden=true]')) === Boolean(keyboard), 'wrong save accessibility')
+  const accent = getComputedStyle(el('[bindtap=save]')).backgroundColor
+  const date = el('#field-startDate .form-picker')
+  for (const [node, focused] of [[input, state === 'focus'], [date, state === 'picker']]) {
+    const style = getComputedStyle(node)
+    const ring = style.boxShadow.split(/, (?=rgba?\()/).some(layer => layer !== 'none' && !layer.includes('inset'))
+    check((style.borderColor === accent) === focused && ring === focused, node.className + ' unexpected focus border or halo: ' + style.borderColor + ' / ' + style.boxShadow)
+  }
+  if (state === 'ongoing') {
+    date.classList.add(date.getAttribute('hover-class'))
+    check(getComputedStyle(date).borderColor === accent, 'pressed date missing outline: ' + getComputedStyle(date).borderColor)
+    date.classList.remove(date.getAttribute('hover-class'))
+  }
+  check(Boolean(el('[bindtap=save]').closest('[aria-hidden=true]')) === (Boolean(keyboard) || state === 'picker'), 'wrong save accessibility')
+  // Only replay the underlying form here, not the date sheet obscuring it.
+  if (state === 'picker') return { dateFocused: true }
   if (keyboard) {
     check(getComputedStyle(bar).pointerEvents === 'none' && getComputedStyle(bar).opacity === '0', 'save active behind keyboard')
     const space = Number(input.getAttribute('cursor-spacing'))
@@ -88,9 +102,8 @@ function measure({ state, keyboard, note }) {
     return { gap, saveHidden: true }
   }
   hit(el('[bindtap=save]'))
-  check(getComputedStyle(el('[bindtap=save]')).backgroundColor === 'rgb(255, 171, 159)', 'missing coral save')
   const optional = el('.form-section-title')
-  check(getComputedStyle(optional).color === 'rgb(255, 171, 159)', 'optional group missing coral heading')
+  check(getComputedStyle(optional).color === accent && accent !== getComputedStyle(el('.form-label')).color, 'optional heading needs distinct action emphasis')
   check(rect(el('.flow-options')).width >= innerWidth * 0.87, 'flow blocks too narrow')
   check(rect(el('.symptom-options')).right - rect(el('.symptom-options').lastElementChild).right > innerWidth * 0.1, 'symptoms stretch across the whole row')
   const choices = [...document.querySelectorAll('[aria-checked]')]
@@ -129,7 +142,7 @@ function measure({ state, keyboard, note }) {
 }
 
 const widths = [[320, 568], [375, 667], [390, 844], [430, 932]]
-const states = ['ongoing', 'known-end', 'unknown-end', 'checks', 'focus', 'blur']
+const states = ['ongoing', 'known-end', 'unknown-end', 'checks', 'focus', 'blur', 'picker']
 async function replay(browser, width, height, report) {
   const windowInfo = { windowWidth: width, windowHeight: height, screenWidth: width, screenHeight: height,
     safeArea: { top: 44, bottom: height - (width >= 390 ? 34 : 0) } }
@@ -156,15 +169,18 @@ async function replay(browser, width, height, report) {
         await app.dispatch(editor, 'onNoteInput', { detail: { value: long } })
       }
       if (state === 'blur') await app.dispatch(editor, 'onNoteBlur')
+      if (state === 'picker') await app.dispatch(editor, 'openStartDatePicker')
       await app.settle()
       const html = render(app.rendered(editor))
       await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}textarea{font-family:inherit;resize:none}textarea::placeholder{color:var(--text-placeholder)}' + style + '</style>' + html)
       const keyboard = state === 'focus' ? 260 : 0
-      const metrics = await page.evaluate(measure, { state, keyboard, note: keyboard || state === 'blur' ? long : '' })
+      const metrics = await page.evaluate(measure, { state, keyboard, note: ['focus', 'blur', 'picker'].includes(state) ? long : '' })
+      if (state === 'ongoing' || state.endsWith('-end')) await checkSegment(page.locator('.status-options'), 'coral')
+      if (state === 'ongoing') await checkTextContrast(page.locator('[bindtap=save]'))
       const file = state + '-' + width + '.png'
       const png = await page.screenshot({ path: path.join(out, file), clip: { x: 0, y: 0, width, height: height - keyboard } })
       report.push({ width, height, state, file, ...metrics, sha256: createHash('sha256').update(png).digest('hex') })
-      assert.ok(keyboard || metrics.minChoiceHeight >= 44, width + ' ' + state + ' choice below 44px: ' + metrics.minChoiceHeight)
+      if (!keyboard && state !== 'picker') assert.ok(metrics.minChoiceHeight >= 44, width + ' ' + state + ' choice below 44px: ' + metrics.minChoiceHeight)
     }
   } finally {
     app.teardown()

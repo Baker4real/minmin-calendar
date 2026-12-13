@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createMiniProgram } = require('../helpers/miniProgram')
 const { readSource, readRaw } = require('../sourceFiles')
+const { readBrandWxml, checkTextContrast } = require('./jadePageProof.cjs')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlOpeningTags } = require('../wxmlTemplate')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 
@@ -11,7 +12,7 @@ const root = path.resolve(__dirname, '../..')
 const out = path.join(root, '.scratch', 'memory-letter')
 const route = 'pages/memory/edit/edit'
 const css = (readSource('app.wxss') + readSource(route + '.wxss')).replace(/^page\s*\{/gm, 'body {')
-const expanded = readSource(route + '.wxml').replace('/images/brand-ribbon.png', 'data:image/png;base64,' + fs.readFileSync(path.join(process.env.JADE_ASSET_ROOT || root, 'images/brand-ribbon.png')).toString('base64'))
+const expanded = readBrandWxml(route + '.wxml')
 const form = expanded.match(/<view class="page safe-top[\s\S]*?(?=<view [^>]*class="sheet-host )/)[0]
 const calls = wxmlOpeningTags(readRaw(route + '.wxml') + readRaw('pages/shared/form-controls.wxml'))
 
@@ -36,7 +37,7 @@ function render(data) {
   return header + '<view class="content"' + letter.replace(/<textarea\b[^>]*\/>/, tag => tag.slice(0, -2) + '></textarea>') + '</view>'
 }
 
-function measure({ keyboard, note }) {
+function measure({ keyboard, note, noteMinHeightPx }) {
   function prune(parent) {
     let taken = false
     for (const node of Array.from(parent.children)) {
@@ -76,6 +77,10 @@ function measure({ keyboard, note }) {
   }
   const footer = bounds('.memory-letter-threads')
   const body = bounds('textarea')
+  if (!note) {
+    check(body.height >= innerWidth * 280 / 750 - 1, 'writing well below its touch and reading floor')
+    check(Math.abs(body.height - noteMinHeightPx) < 1, `layout supplied ${noteMinHeightPx}px, rendered ${body.height}px`)
+  }
   check(footer.width >= innerWidth - 1 && footer.height > innerWidth * 0.2, 'letter needs a full-width ribbon below the note')
   check(date.height > innerWidth * 0.21 && bounds('.brand-ribbon').width > innerWidth * 0.2, 'letter needs a large pair mark')
   check(el('.memory-date-copy').innerText.includes('2026') && el('.memory-date-copy').innerText.includes('周五'), 'year and weekday missing from letter')
@@ -117,7 +122,14 @@ async function replay(browser, width, height) {
       await app.settle()
       const html = render(app.rendered(editor)).replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
       await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}textarea{font-family:inherit;resize:none}textarea::placeholder{color:var(--text-placeholder)}' + style + '</style>' + html)
-      results[name] = await page.evaluate(measure, { keyboard, note })
+      results[name] = await page.evaluate(measure, { keyboard, note, noteMinHeightPx: app.rendered(editor).noteMinHeightPx })
+      if (!note) {
+        const ratios = []
+        for (const selector of ['.memory-date-year', '.memory-date-value', '.memory-date-action', '[bindtap=save]']) {
+          ratios.push(await checkTextContrast(page.locator(selector)))
+        }
+        results.empty.minContrast = Math.min(...ratios)
+      }
       await page.screenshot({ path: path.join(out, name + '-' + width + '.png'), clip: { x: 0, y: 0, width, height: height - keyboard } })
     }
     assert.equal(results.empty.footer, results.short.footer)

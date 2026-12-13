@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const { createMiniProgram } = require('../helpers/miniProgram')
 const { readSource } = require('../sourceFiles')
+const { checkSegment, checkTextContrast } = require('./jadePageProof.cjs')
 const { evaluateWxmlExpression, renderWxmlAttribute } = require('../wxmlTemplate')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 
@@ -63,14 +64,29 @@ async function replay(browser, width, height) {
     }
     const tab = app.launch('/' + route)
     const style = css.replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
-    for (const segment of ['period', 'memory']) {
-      if (segment === 'memory') await app.dispatch(tab, 'selectSegment', { currentTarget: { dataset: { segment } } })
+    async function draw() {
       await app.settle()
       await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}[hidden]{display:none}' + style + '</style><view class="page safe-top"><view class="content">' + markup)
       const journal = readSource(route + '.wxml').match(/<wxs module="journal">([\s\S]*?)<\/wxs>/)[1]
       await page.addScriptTag({ content: `${evaluateWxmlExpression}\n${renderWxmlAttribute}\nconst module = {}; ${journal}\nwindow.journal = module.exports` })
       await page.evaluate(render, app.rendered(tab))
+    }
+    async function tapHeader(fraction, expected) {
+      const hit = await page.locator('.period-year').first().evaluate((row, fraction) => {
+        const { x, width } = row.getBoundingClientRect()
+        const { y, height } = row.querySelector('[bindtap=togglePeriodYear]').getBoundingClientRect()
+        const target = document.elementFromPoint(x + width * fraction, y + height / 2)?.closest('[bindtap]')
+        return { handler: target?.getAttribute('bindtap'), key: target?.dataset.key }
+      }, fraction)
+      assert.equal(hit.handler, expected, `${width}px: header hit at ${fraction * 100}%`)
+      await app.dispatch(tab, hit.handler, { currentTarget: { dataset: { key: hit.key } } })
+      await draw()
+    }
+    for (const segment of ['period', 'memory']) {
+      if (segment === 'memory') await app.dispatch(tab, 'selectSegment', { currentTarget: { dataset: { segment } } })
+      await draw()
       const panel = page.locator('.record-segment:visible')
+      await checkSegment(page.locator('.segment-control'), segment === 'memory' ? 'mint' : 'coral')
       const stats = await panel.locator('.cycle-item').evaluateAll(items => items.map(item => {
         const number = item.querySelector('.cycle-num')
         const label = item.querySelector('.cycle-label')
@@ -85,12 +101,12 @@ async function replay(browser, width, height) {
         const year = await panel.locator('[bindtap=togglePeriodYear]').boundingBox()
         const month = await panel.locator('[bindtap=togglePeriodMonth]').first().boundingBox()
         assert.ok(year.x + year.width <= month.x && Math.abs(year.y - month.y) < 1, 'year and month share one row with separate controls')
-        for (const selector of ['togglePeriodYear', 'togglePeriodMonth']) {
-          assert.equal(await panel.locator(`[bindtap=${selector}]`).first().evaluate(node => {
-            const r = node.getBoundingClientRect()
-            return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
-          }), true)
-        }
+        await tapHeader(0.95, 'togglePeriodMonth')
+        await tapHeader(0.1, 'togglePeriodYear')
+        assert.equal(await panel.locator('[bindtap=togglePeriodYear]').getAttribute('aria-expanded'), 'false')
+        await tapHeader(0.95, 'togglePeriodYear')
+        assert.equal(await panel.locator('[bindtap=togglePeriodMonth]').first().getAttribute('aria-expanded'), 'false')
+        await tapHeader(0.95, 'togglePeriodMonth')
         const rulers = await panel.locator('.period-ruler').all()
         assert.equal(rulers.length, 2)
         for (const [i, ruler] of rulers.entries()) {
@@ -110,7 +126,7 @@ async function replay(browser, width, height) {
         assert.deepEqual(await panel.locator('.memory-date').allInnerTexts().then(rows => rows.map(text => text.trim().split(/\s+/)[0])), ['20', '03'])
         const body = await panel.locator('.memory-note').first().boundingBox()
         assert.ok(body.x < width / 4 && body.width > width * 0.62, 'narrow date and wide journal columns')
-        assert.equal(await panel.locator('[bindtap=addMemory]').evaluate(node => getComputedStyle(node).color), 'rgb(157, 226, 207)')
+        await checkTextContrast(panel.locator('[bindtap=addMemory]'))
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       await page.screenshot({ path: path.join(root, '.scratch', 'record-lists', segment + '-' + width + '.png') })
