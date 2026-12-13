@@ -59,19 +59,11 @@ function createRoomRecordsSync() {
   let pairingSequence = 0
   let confirmedPairing = 0
   let listedStatus = ''
+  let pairingInvalidated = false
   // Newly arrived partner ids wait here until a visible Home consumes them (#222).
   let newRecordIds = []
   // Load results some caller has already presented a prompt for (#194).
   const promptedResults = new WeakSet()
-
-  function awaitingListedStatus() {
-    return !!confirmedPairing && !listedStatus
-  }
-
-  function needsPairingRefresh(request) {
-    // 旧版两份列表都没有配对字段时，不因缺失本身重复请求。
-    return request.sawListedStatus && awaitingListedStatus()
-  }
 
   function getState() {
     const scope = failedCollections.length === 2 ? 'all' : failedCollections[0]
@@ -83,7 +75,7 @@ function createRoomRecordsSync() {
       }])),
       roomStatus: listedStatus,
       roomPaired: listedStatus === 'paired',
-      awaitingListedStatus: awaitingListedStatus(),
+      awaitingListedStatus: pairingInvalidated,
       newRecordIds: newRecordIds.map(entry => ({ ...entry })),
       hasLoadedRecords,
       loading,
@@ -130,6 +122,7 @@ function createRoomRecordsSync() {
       if (listedStatus && listedStatus !== status) {
         const hadAuthors = listedStatus === 'paired'
         listedStatus = ''
+        pairingInvalidated = true
         publish(hadAuthors)
       }
       return true
@@ -164,6 +157,7 @@ function createRoomRecordsSync() {
     pill = null
     confirmedPairing = 0
     listedStatus = ''
+    pairingInvalidated = false
     newRecordIds = []
     roomCode = code
     generation += 1
@@ -189,6 +183,7 @@ function createRoomRecordsSync() {
     pill = null
     confirmedPairing = 0
     listedStatus = ''
+    pairingInvalidated = false
     newRecordIds = []
     generation += 1
     inFlight = null
@@ -202,14 +197,15 @@ function createRoomRecordsSync() {
   }
 
   // 自发预载和借用的在途读取都要核对启动校验。校验只能撤销冲突，不能开启邀请或作者。
-  function preloadForLaunch() {
-    load()
+  function beginLaunchCheck({ preload }) {
+    // 后续校验同样能撤销旧状态，但只有首次校验主动开始读取。
+    if (preload) load()
     const request = inFlight
-    launchLoad = request
-    request.forLaunch = true
+    if (preload) launchLoad = request
+    if (request) request.forLaunch = true
     const confirm = beginRoomLookup()
     return ({ roomCode, status }) => {
-      if (status && confirm(roomCode, status)) request.validation = { order: confirmedPairing, status }
+      if (status && confirm(roomCode, status) && request) request.validation = { order: confirmedPairing, status }
     }
   }
 
@@ -229,7 +225,7 @@ function createRoomRecordsSync() {
       return inFlight.promise
     }
     if (source === 'home-show' && preload && hasLoadedRecords && !failedCollections.length &&
-        !hasPending() && !needsPairingRefresh(preload)) return preload.promise
+        !hasPending() && !pairingInvalidated) return preload.promise
     const background = hasLoadedRecords
     const startGeneration = generation
     const pairingOrder = ++pairingSequence
@@ -239,7 +235,7 @@ function createRoomRecordsSync() {
     blockedOutcome = null
     if (!background) failedCollections = []
     pill = background ? (hasPending() ? syncingPill() : refreshingPill()) : null
-    const request = { homeJoinedLaunch: false, sawListedStatus: !!listedStatus }
+    const request = { homeJoinedLaunch: false }
     request.promise = Promise.resolve().then(async () => {
       try {
         let snapshot = await readSnapshot()
@@ -261,7 +257,7 @@ function createRoomRecordsSync() {
         }
         const result = resolveSnapshot(snapshot, startRevisions, background, pairingOrder, request)
         // 同房记录仍可采用。首页已并入而配对被新确认作废时，串行补读一次。
-        if (inFlight === request && request.homeJoinedLaunch && pairingOrder < confirmedPairing && needsPairingRefresh(request)) {
+        if (inFlight === request && request.homeJoinedLaunch && pairingInvalidated) {
           inFlight = null
           return load()
         }
@@ -293,6 +289,7 @@ function createRoomRecordsSync() {
       COLLECTIONS.forEach(collection => { collections[collection] = emptyCollection() })
       confirmedPairing = 0
       listedStatus = ''
+      pairingInvalidated = false
     } else {
       COLLECTIONS.forEach(collection => { collections[collection].synced = false })
     }
@@ -359,20 +356,23 @@ function createRoomRecordsSync() {
     const arrived = []
     const statuses = new Set(adopted.map(key => snapshot.collections[key].roomStatus).filter(Boolean))
     const { validation } = request
-    if (statuses.size) request.sawListedStatus = true
     let freshStatus = ''
-    // 较早的列表仅在与仍有效的启动校验一致时可用，更新的设置确认仍有优先权。
-    if (validation?.order === confirmedPairing && statuses.size) {
-      if (statuses.size === 1 && statuses.has(validation.status)) freshStatus = [...statuses][0]
-      listedStatus = freshStatus
-    } else if (pairingOrder > confirmedPairing && statuses.size) {
-      // 两类列表给出相反结果时，先收起邀请和作者，等下一次明确的结果。
-      if (statuses.size === 1) {
+    // 两份列表互相矛盾时，任何一次查询都不能维持旧的邀请或作者。
+    if (statuses.size > 1) {
+      listedStatus = ''
+    } else if (statuses.size === 1) {
+      const [status] = statuses
+      if (validation?.order === confirmedPairing) {
+        freshStatus = status === validation.status ? status : ''
+        listedStatus = freshStatus
+      } else if (pairingOrder > confirmedPairing) {
         confirmedPairing = pairingOrder
-        freshStatus = [...statuses][0]
+        freshStatus = status
+        listedStatus = status
       }
-      listedStatus = freshStatus
     }
+    // 旧版列表缺少状态时，不影响同房待显示的欢迎，也不能解除此前已知的冲突。
+    if (statuses.size) pairingInvalidated = !listedStatus
     const loadPaired = listedStatus === 'paired'
     let recordsChanged = false
     let syncedChanged = false
@@ -474,7 +474,7 @@ function createRoomRecordsSync() {
     return consumed
   }
 
-  return { subscribe, load, preloadForLaunch, cancelLaunchHandoff, discard, applyRecordChange, getState, readCurrentRoom, beginRoomLookup, getSyncedRecordIds, claimPrompt, consumeNewRecordIds }
+  return { subscribe, load, beginLaunchCheck, cancelLaunchHandoff, discard, applyRecordChange, getState, readCurrentRoom, beginRoomLookup, getSyncedRecordIds, claimPrompt, consumeNewRecordIds }
 }
 
 function refreshingPill() {
@@ -533,7 +533,7 @@ const shared = createRoomRecordsSync()
 module.exports = {
   subscribe: shared.subscribe,
   load: shared.load,
-  preloadForLaunch: shared.preloadForLaunch,
+  beginLaunchCheck: shared.beginLaunchCheck,
   cancelLaunchHandoff: shared.cancelLaunchHandoff,
   discard: shared.discard,
   applyRecordChange: shared.applyRecordChange,

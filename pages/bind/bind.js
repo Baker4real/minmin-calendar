@@ -119,16 +119,16 @@ Page(withPageVisibility({
         if (this.data.verifying) this.setData({ openingCalendarHint: true })
       }, OPENING_CALENDAR_HINT_DELAY)
     }
-    const preload = firstCheck && roomSession.getRoomCode()
+    const cachedRoom = roomSession.getRoomCode()
     const checking = roomSession.getVerifiedActiveRoom()
-    const confirmPreload = preload && roomRecordsSync.preloadForLaunch()
+    const confirmLaunch = cachedRoom && roomRecordsSync.beginLaunchCheck({ preload: firstCheck })
     const room = await checking
     if (this._openingCalendarHintTimer) {
       clearTimeout(this._openingCalendarHintTimer)
       this._openingCalendarHintTimer = null
     }
-    if (preload && !room.bound) roomRecordsSync.discard()
-    else if (confirmPreload) confirmPreload(room)
+    if (cachedRoom && firstCheck && !room.bound) roomRecordsSync.discard()
+    else if (confirmLaunch && room.bound) confirmLaunch(room)
     const inviteCode = this.pendingInviteCode || ''
     this.pendingInviteCode = ''
     if (room.bound) {

@@ -1161,6 +1161,35 @@ test('legacy launch lists without status do not duplicate reads or let validatio
   assert.equal(app.share(app.currentPage).path, '/pages/bind/bind')
 })
 
+test('a pending same-Room welcome survives legacy lists without status in either launch order', async t => {
+  for (const first of ['list', 'validation']) {
+    await t.test(first, async t => {
+      const app = bindPlatform(t, {
+        storage: { roomCode: 'ROOM01', roomStatusSeen: { roomCode: 'ROOM01', status: 'paired' }, partnerWelcome: 'pending' }
+      })
+      const check = app.cloud.when('getMyRoom').defer()
+      const periods = app.cloud.when({ name: 'dataOp', data: { collection: 'periods' } }).defer()
+      app.launch('/pages/bind/bind')
+      await app.settle()
+      const validate = () => check.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+      if (first === 'list') periods.resolve(listed([]))
+      else validate()
+      await app.settle()
+      assert.equal(app.storage.partnerWelcome, 'pending')
+      if (first === 'list') validate()
+      else periods.resolve(listed([]))
+      await app.settle()
+      const home = app.currentPage
+      assert.equal(home.route, 'pages/index/index')
+      assert.equal(app.rendered(home).partnerWelcome, true)
+      assert.equal(app.storage.partnerWelcome, 'seen')
+      assert.equal(app.rendered(home).roomPaired, false)
+      assert.equal(app.share(home).path, '/pages/bind/bind')
+      assert.equal(listCalls(app).length, 2)
+    })
+  }
+})
+
 test('a paired validation blocks sharing conflicting waiting lists on a direct cached launch', async t => {
   await checkPairedLaunch(t, { direct: true })
 })
@@ -1212,6 +1241,38 @@ test('a failed jump keeps conflicting launch codes out of Bind and the first Hom
   }
 })
 
+test('a paired recheck after a failed jump retires waiting before Home can share, even offline', async t => {
+  for (const timing of ['completed', 'in flight']) {
+    await t.test(timing, async t => {
+      const app = bindPlatform(t, {
+        storage: { roomCode: 'ROOM01' }, room: { roomCode: 'ROOM01', status: 'waiting' },
+        periods: listed([], 'waiting'), memories: listed([], 'waiting'), failHome: true
+      })
+      const old = timing === 'in flight' && app.cloud.when({ name: 'dataOp', data: { collection: 'periods' } }).defer()
+      const bind = app.launch('/pages/bind/bind')
+      await app.settle()
+      assert.equal(bind.data.homeJumpFailed, true)
+      app.failNavigation('switchTab', false)
+      app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+      app.cloud.when('dataOp').reject(new Error('network down'))
+      app.hide()
+      app.show()
+      await app.settle()
+      const home = app.currentPage
+      assert.equal(home.route, 'pages/index/index')
+      if (old) {
+        assert.equal(listCalls(app).length, 2)
+        old.resolve(listed([], 'waiting'))
+        await app.settle()
+      }
+      assert.equal(app.share(home).path, '/pages/bind/bind')
+      assert.ok(!home.setDataCalls.some(frame => frame.partnerInvite))
+      assert.equal(app.rendered(home).refreshRetryVisible, true)
+      assert.equal(listCalls(app).length, 4)
+    })
+  }
+})
+
 test('manual Home entry after a failed jump only refreshes a conflicting in-flight launch', async t => {
   for (const status of ['paired', 'waiting']) {
     await t.test(status, async t => {
@@ -1242,9 +1303,19 @@ test('manual Home entry after a failed jump only refreshes a conflicting in-flig
   }
 })
 
-test('conflicting borrowed lists retire the previous invitation through a failed refresh and the next offline show', async t => {
+test('conflicting borrowed lists retire invitations and authors through a failed refresh and the next offline show', async t => {
+  for (const status of ['waiting', 'paired']) {
+    for (const settings of [false, true]) {
+      await t.test(`${status}, ${settings ? 'Settings' : 'Launch'} confirmed`, async t => {
+        await checkContradictoryLists(t, status, settings)
+      })
+    }
+  }
+})
+
+async function checkContradictoryLists(t, status, settings) {
   const app = bindPlatform(t, {
-    storage: { roomCode: 'ROOM01' }, periods: listed([], 'waiting'), memories: listed([], 'waiting')
+    storage: { roomCode: 'ROOM01' }, periods: listed([], status), memories: listed([], status)
   })
   app.launch('/pages/period/period')
   await app.settle()
@@ -1252,15 +1323,25 @@ test('conflicting borrowed lists retire the previous invitation through a failed
   app.hide()
   app.show()
   await app.settle()
-  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
+  const check = app.cloud.when('getMyRoom').defer()
   app.launch('/pages/bind/bind')
+  await app.settle()
+  const current = { code: 0, room: { roomCode: 'ROOM01', status } }
+  if (settings) {
+    app.cloud.when('getMyRoom').reply(current)
+    app.wx.switchTab({ url: '/pages/settings/settings' })
+    await app.settle()
+    assert.equal(app.currentPage.data.roomStatus, status)
+  }
+  check.resolve(current)
   await app.settle()
   const home = app.currentPage
   assert.equal(home.route, 'pages/index/index')
   assert.equal(listCalls(app).length, 4)
-  assert.equal(app.rendered(home).partnerInvite, true, 'the previous two lists agreed on waiting')
+  assert.equal(app.rendered(home).partnerInvite, status === 'waiting')
+  assert.equal(app.rendered(home).roomPaired, status === 'paired')
   app.cloud.when('dataOp').reject(new Error('network down'))
-  late.resolve(listed([], 'paired'))
+  late.resolve(listed([], status === 'waiting' ? 'paired' : 'waiting'))
   await app.settle()
   const assertPrivate = () => {
     assert.equal(app.share(home).path, '/pages/bind/bind')
@@ -1275,7 +1356,7 @@ test('conflicting borrowed lists retire the previous invitation through a failed
   await app.settle()
   assertPrivate()
   assert.equal(listCalls(app).length, 8)
-})
+}
 
 async function launchDuringWaitingRead(t, status, { direct = false, partial = false } = {}) {
   const app = bindPlatform(t, {
