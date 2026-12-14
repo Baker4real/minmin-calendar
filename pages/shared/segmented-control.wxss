@@ -25,6 +25,11 @@
   border: 1px solid rgba(255,255,255,0.07);
 }
 
+/* 小于 375px 时，88rpx 不足 44px，由轨道网格行守住 44px 触控高度，同时保留选项自身的 88rpx 下限。 */
+.density-control {
+  grid-auto-rows: minmax(44px, auto);
+}
+
 /* 画布上变体：记录 tab 直接压在极光上，海军回退保证文字对比度。 */
 .segment-control {
   padding: 4rpx;

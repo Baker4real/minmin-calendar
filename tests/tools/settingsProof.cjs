@@ -48,6 +48,7 @@ function inspect(state) {
     }
   }
   const hits = []
+  const densityHeights = {}
   for (const control of document.querySelectorAll('.content [bindtap], .content [open-type]')) {
     control.scrollIntoView({ block: 'center' })
     const rect = control.getBoundingClientRect()
@@ -55,6 +56,10 @@ function inspect(state) {
     const disabled = busy && control.matches('.menu-item:not([bindtap=openHelp])')
     check((control.getAttribute('aria-disabled') === 'true') === disabled, name + ' disabled state')
     check(rect.height >= 88 * innerWidth / 750 - 0.1 && rect.width >= 88 * innerWidth / 750 - 0.1, name + ' too small')
+    if (control.matches('.density-option')) {
+      densityHeights[control.dataset.density] = rect.height
+      check(rect.height >= 44, name + ' below 44px: ' + rect.height)
+    }
     check(rect.top >= box('.nav-bar').bottom && rect.bottom <= innerHeight, name + ' clipped')
     const y = rect.top + rect.height / 2
     for (const x of [rect.left + 2, rect.left + rect.width / 2, rect.right - 2]) {
@@ -74,7 +79,7 @@ function inspect(state) {
   const bottomPadding = parseFloat(getComputedStyle(el('.content')).paddingBottom)
   check(bottomPadding >= 32 * innerWidth / 750 - 0.1, 'missing bottom padding')
   check(clearance >= bottomPadding - 1, 'last row clipped by tab bar: ' + clearance)
-  return { scrollY, clearance, hits }
+  return { scrollY, clearance, densityHeights, hits }
 }
 
 async function replay(browser, width, height, results) {
@@ -175,7 +180,8 @@ async function main() {
     const results = []
     for (const [width, height] of [[320, 568], [375, 667], [390, 844], [430, 932]]) await replay(browser, width, height, results)
     fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 2))
-    console.log('PASS 4 export sheets,', results.length, 'settings layouts,', results.flatMap(row => row.hits).length, 'hit points, minimum bottom clearance', Math.min(...results.map(row => row.clearance)), out)
+    const minDensityHeight = Math.min(...results.flatMap(row => Object.values(row.densityHeights)))
+    console.log('PASS 4 export sheets,', results.length, 'settings layouts,', results.flatMap(row => row.hits).length, 'hit points, min density height', minDensityHeight + 'px, minimum bottom clearance', Math.min(...results.map(row => row.clearance)), out)
   } finally {
     await browser.close()
   }

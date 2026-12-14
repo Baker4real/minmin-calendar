@@ -144,3 +144,10 @@ test('two- and three-column segment thumbs keep 24/20rpx concentric radii and ac
     rule.selectors.includes('.segment-thumb') && rule.decls.transition === 'none')
   assert.ok(reduced, 'reduced motion disables the thumb translation transition')
 })
+
+test('settings density control keeps a 44px grid-row floor at narrow viewports while options keep 88rpx', () => {
+  const control = declarations('pages/settings/settings.wxss', '.density-control')
+  assert.equal(control['grid-auto-rows'], 'minmax(44px, auto)')
+  const option = declarations('pages/settings/settings.wxss', '.density-option')
+  assert.equal(option['min-height'], '88rpx')
+})

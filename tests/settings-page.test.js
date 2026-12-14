@@ -142,6 +142,50 @@ test('export reads its own lists in order even after Home has read the records, 
   assert.equal(app.platformCalls.shareFileMessage, undefined)
 })
 
+test('export refuses incomplete collection payloads on either collection and writes no partial backup', async (t) => {
+  const periods = [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05', periodStatus: 'ended' }]
+  const memories = [{ _id: 'm1', date: '2026-06-03', note: '虚构样例记录' }]
+  for (const [name, periodsReply, memoriesReply] of [
+    ['missing periods data', { code: 0 }, { code: 0, data: memories }],
+    ['non-array memories data', { code: 0, data: periods }, { code: 0, data: null }]
+  ]) {
+    await t.test(name, async (t) => {
+      const app = settingsApp(t, { storage: { roomCode: 'ROOM01' } })
+      app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'periods' } }).reply(periodsReply)
+      app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).reply(memoriesReply)
+      const page = app.launch('/pages/settings/settings')
+      await app.settle()
+      const exporting = tapExport(app, page)
+      await app.settle()
+      await chooseConfirmation(app, page)
+      await exporting
+      assert.deepEqual(app.files, [], 'an incomplete collection must not write a partial backup')
+      assert.equal(app.platformCalls.shareFileMessage, undefined)
+      assert.deepEqual(app.clipboard, [])
+      assert.equal(app.wx.toasts.at(-1).title, '导出失败')
+    })
+  }
+  await t.test('complete stand-in collections match the exported backup payload', async (t) => {
+    const app = settingsApp(t, { storage: { roomCode: 'ROOM01' } })
+    app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'periods' } }).reply({ code: 0, data: periods })
+    app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).reply({ code: 0, data: memories })
+    const page = app.launch('/pages/settings/settings')
+    await app.settle()
+    const exporting = tapExport(app, page)
+    await app.settle()
+    await chooseConfirmation(app, page)
+    await exporting
+    assert.equal(app.files.length, 1)
+    assert.deepEqual(JSON.parse(app.files[0].data), {
+      exportTime: '2026-06-26T04:00:00.200Z',
+      periods,
+      memories
+    })
+    assert.equal(app.platformCalls.shareFileMessage[0].filePath, app.files[0].path)
+    assert.equal(app.wx.toasts.at(-1).title, '导出成功')
+  })
+})
+
 test('export mask, close, drag and system back all cancel before any record read', async (t) => {
   const closes = [
     { name: 'mask', handler: 'onConfirmationMask' },
@@ -287,6 +331,7 @@ test('settings copies the paired code only on clipboard success and recovers fro
   await app.settle()
   assert.equal(app.rendered(page).roomCodeDisplay, 'AB12CD')
   assert.equal(app.rendered(page).roomMemberLabel, 'TA 已加入')
+  assert.deepEqual(app.clipboard, [], 'viewing the room code must never auto-copy')
   app.respondNext('setClipboardData', new Error('clipboard unavailable'))
   await app.dispatch(page, 'copyRoomCode')
   const copy = app.wx.setClipboardData
@@ -834,6 +879,77 @@ test('settings shows the saved choice on its first frame and both density change
   }
 })
 
+test('switching density hides lunar in compact, shows it in full, keeps holidays and adjusted workdays, and persists across relaunch', async (t) => {
+  const app = settingsApp(t, { storage: { roomCode: 'ROOM01', calendarDensity: 'compact' }, now: '2026-05-15T12:00:00' })
+  app.cloud.when('dataOp').reply({ code: 0, data: [], roomStatus: 'waiting' })
+  const home = app.launch('/pages/index/index')
+  await app.settle()
+  const holidayDate = '2026-05-01'
+  const workdayDate = '2026-05-09'
+  await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: workdayDate } } })
+  await app.settle()
+  const nodes = wxmlOpeningTags(readSource('pages/index/index.wxml'))
+  const lunar = nodes.find(node => node.classes.includes('day-lunar') && node.attrs['wx:if'])
+  const tagLine = nodes.find(node => node.classes.includes('day-tag-line') && node.attrs['wx:if'])
+  const holidayTag = nodes.find(node => node.classes.includes('holiday-tag') && node.attrs['wx:if'])
+  const workdayTag = nodes.find(node => node.classes.includes('workday-tag') && node.attrs['wx:elif'])
+  const choices = wxmlOpeningTags(readSource('pages/settings/settings.wxml')).filter(node => node.attrs['aria-role'] === 'radio')
+  function checkHome(page, density, expectedSelected) {
+    const view = app.rendered(page)
+    assert.equal(view.calendarDensity, density)
+    assert.equal(view.selectedDate, expectedSelected)
+    const holidayDay = view.days.find(day => day.date === holidayDate)
+    const workdayDay = view.days.find(day => day.date === workdayDate)
+    assert.equal(holidayDay.holidayName, '劳动节')
+    assert.equal(workdayDay.isWorkday, true)
+    assert.ok(holidayDay.lunarCellText && workdayDay.lunarCellText)
+    for (const item of [holidayDay, workdayDay]) {
+      const scope = { ...view, item }
+      assert.equal(Boolean(evaluateWxmlExpression(lunar.attrs['wx:if'].slice(2, -2), scope)), density === 'full')
+      assert.equal(Boolean(evaluateWxmlExpression(tagLine.attrs['wx:if'].slice(2, -2), scope)), true)
+    }
+    assert.equal(Boolean(evaluateWxmlExpression(holidayTag.attrs['wx:if'].slice(2, -2), { ...view, item: holidayDay })), true)
+    assert.equal(Boolean(evaluateWxmlExpression(holidayTag.attrs['wx:if'].slice(2, -2), { ...view, item: workdayDay })), false)
+    assert.equal(Boolean(evaluateWxmlExpression(workdayTag.attrs['wx:elif'].slice(2, -2), { ...view, item: workdayDay })), true)
+  }
+  function checked(settings) {
+    return choices.filter(choice => renderWxmlAttribute(choice.attrs['aria-checked'], app.rendered(settings)) === 'true')
+      .map(choice => choice.attrs['data-density'])
+  }
+
+  checkHome(home, 'compact', workdayDate)
+  app.wx.switchTab({ url: '/pages/settings/settings' })
+  await app.settle()
+  const settings = app.currentPage
+  assert.deepEqual(checked(settings), ['compact'])
+
+  await app.dispatch(settings, 'setCalendarDensity', { currentTarget: { dataset: { density: 'full' } } })
+  await app.settle()
+  assert.deepEqual(checked(settings), ['full'])
+  assert.equal(app.storage.calendarDensity, 'full')
+  app.wx.switchTab({ url: '/pages/index/index' })
+  await app.settle()
+  checkHome(home, 'full', workdayDate)
+
+  const relaunchedSettings = app.launch('/pages/settings/settings')
+  await app.settle()
+  assert.deepEqual(checked(relaunchedSettings), ['full'])
+  const relaunchedHome = app.launch('/pages/index/index')
+  await app.settle()
+  checkHome(relaunchedHome, 'full', '2026-05-15')
+
+  app.wx.switchTab({ url: '/pages/settings/settings' })
+  await app.settle()
+  const reopenedSettings = app.currentPage
+  assert.deepEqual(checked(reopenedSettings), ['full'])
+  await app.dispatch(reopenedSettings, 'setCalendarDensity', { currentTarget: { dataset: { density: 'compact' } } })
+  await app.settle()
+  assert.deepEqual(checked(reopenedSettings), ['compact'])
+  const reopenedHome = app.launch('/pages/index/index')
+  await app.settle()
+  checkHome(reopenedHome, 'compact', '2026-05-15')
+})
+
 test('settings rolls back calendar density and reports a failed preference write', async (t) => {
   const app = settingsApp(t, { storage: { roomCode: 'ROOM01', calendarDensity: 'compact' } })
   const page = app.launch('/pages/settings/settings')
@@ -869,7 +985,8 @@ test('settings help provides four themed cards and preserves period, recovery an
       title: '记录经期与欢乐时光',
       paragraphs: [
         '经期有「进行中」「结束日期不详」「已结束」三种状态。',
-        '过去漏记的经期可以补记；进行中的经期结束后，用「记结束」填上结束日期。'
+        '补记过去的日子分两步：先在日历点选那一天，再点同一天、圆盘或摘要打开详情后补记经期或欢乐时光。',
+        '首页底部的快捷新增按钮始终记录今天；有进行中的经期时，点「记结束」填上结束日期。'
       ]
     },
     {
