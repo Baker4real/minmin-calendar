@@ -70,7 +70,7 @@ function measureHome({ state, rows, density, merged, monthEnd, nav, rowHeight })
   const rpx = innerWidth / 750
   scrollTo(0, 0)
   const cells = [...document.querySelectorAll('.calendar-days .day-cell')].map(node => node.getBoundingClientRect())
-  const minimum = Math.max(44, (density === 'full' ? 159 : merged ? 108 : 146) * rpx)
+  const minimum = Math.max(44, (density === 'full' ? 159 : merged ? 116 : 154) * rpx)
   check(new Set(cells.map(box => box.y)).size === rows, 'incorrect number of rows')
   check(cells.every(box => box.width >= 40 && box.height >= 44 && box.height + 1 / 64 >= minimum && close(box.height, rowHeight)), 'cell below its floor or ledger mismatch')
   check(document.documentElement.scrollWidth === innerWidth, 'horizontal overflow')
@@ -139,7 +139,7 @@ function measureHome({ state, rows, density, merged, monthEnd, nav, rowHeight })
 async function checkHomeLayout(page, width, css) {
   if (width === 390) {
     // navBarHeight is 84px in this harness. Keep the 46% dial until its upper gap is gone.
-    for (const [height, diameter, gap, merged] of [[932, 179.4, 12.48, false], [883, 155.36, 0, false], [843, 128, 0, true]]) {
+    for (const [height, diameter, gap, merged] of [[953, 179.4, 12.48, false], [903, 154.56, 0, false], [863, 128, 0, true]]) {
       const { data, html } = await homeFixture({ width, height, density: 'compact', rows: 5, state: 'empty' })
       await page.setViewportSize({ width, height })
       await page.setContent(`<!doctype html><style>body{margin:0}${css}</style>${html}`)

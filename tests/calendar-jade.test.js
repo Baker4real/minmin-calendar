@@ -145,6 +145,37 @@ test('Jade ribbon weaves the union by week, closes unknown starts and opens only
   assert.match(css, /\.day-cell\.period-single \.period-slot \.period-band\s*\{[^}]+left:\s*[1-9]\d*rpx;[^}]+right:\s*[1-9]\d*rpx;/)
 })
 
+test('Jade silk alternates fold parity across June 1-5 and across week/month boundaries regardless of flow', () => {
+  const june = buildHomeCalendarState({ ...jadeCalendar(), year: 2026, month: 5 })
+  for (const density of ['compact', 'full']) {
+    const folds = [1, 2, 3, 4, 5].map(day => [
+      day,
+      ...square(june, day, density).marks.filter(name => /^period-fold-(even|odd)$/.test(name))
+    ])
+    assert.deepEqual(folds, [
+      [1, 'period-fold-even'], [2, 'period-fold-odd'], [3, 'period-fold-even'],
+      [4, 'period-fold-odd'], [5, 'period-fold-even']
+    ])
+    assert.deepEqual(square(june, 6, density).marks.filter(name => name.startsWith('period-fold-')), [])
+  }
+
+  // Cross-week (May 1 Fri -> May 5 Tue) and cross-month (Apr 30 -> May 1) preserve alternating parity.
+  const crossMonth = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-15',
+    periods: [{ startDate: '2026-04-30', endDate: '2026-05-04', status: 'known-end', flow: 'heavy' }]
+  })
+  const crossFolds = [1, 2, 3, 4].map(day => [
+    day,
+    ...square(crossMonth, day, 'compact').marks.filter(name => /^period-(fold-even|fold-odd|wrap-in|wrap-out)$/.test(name)).sort()
+  ])
+  assert.deepEqual(crossFolds, [
+    [1, 'period-fold-odd', 'period-wrap-in'],
+    [2, 'period-fold-even', 'period-wrap-out'],
+    [3, 'period-fold-odd', 'period-wrap-in'],
+    [4, 'period-fold-even']
+  ])
+})
+
 test('Jade shortens only exceptional historical holiday labels while readers and detail retain the full name', () => {
   for (const [date, short, full] of [
     ['2020-10-01', '双节', '国庆/中秋'],
