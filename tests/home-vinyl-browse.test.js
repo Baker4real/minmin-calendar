@@ -256,7 +256,8 @@ test('disc drags preview locally, cancel restores the committed day and only rel
   touch(surface, 'end', [217, 300])
   await app.settle()
   assertCurrent(data(), 2, 12)
-  assert.equal(home.setDataCalls.length, before + 1)
+  assert.equal(home.setDataCalls.length, before + 2)
+  assert.deepEqual(Object.keys(home.setDataCalls.at(-1)), ['monthlyRecap.cursor.scrollIntoView'])
   assert.equal(preview(), '')
   assert.equal(data().infoSheetPhase, 'open')
   assert.equal(data().pageObscured, true)
@@ -452,4 +453,33 @@ test('native buttons visit every recap row in list order without canvas, includi
   assert.equal(data().dayActionsMounted, false)
   assert.equal(app.cloud.calls.length, 2)
   assert.deepEqual(app.clipboard, [])
+})
+
+test('stepping or picking a recap row commits the row id before scroll-into-view and ignores stale or closed callbacks', async t => {
+  const surface = await vinylSurface({ selectors })
+  const { app, home, data } = surface
+  t.after(() => app.teardown())
+  dispatchRecap(surface, data())
+  await app.settle()
+
+  const before = home.setDataCalls.length
+  await step(surface, 'next')
+  const patches = home.setDataCalls.slice(before)
+  assert.equal(patches.length, 2, 'seekRecap mounts the new row id first, then commits scroll-into-view')
+  const firstPatch = patches[0]['monthlyRecap.cursor']
+  assert.ok(firstPatch && firstPatch.anchor, 'first commit mounts the new row anchor id')
+  assert.equal(firstPatch.scrollIntoView, '', 'first commit clears scroll-into-view until the child id renders')
+  assert.equal(patches[1]['monthlyRecap.cursor.scrollIntoView'], firstPatch.anchor, 'second commit triggers native scroll-into-view on the mounted id')
+  assertCurrent(data(), 1, 3)
+
+  // Closing the sheet before the first commit settles suppresses the delayed scroll-into-view patch
+  const closeStart = home.setDataCalls.length
+  app.dispatch(home, 'stepRecap', { currentTarget: { dataset: { step: 1, revision: data().monthlyRecap.revision } } })
+  app.dispatch(home, 'closeInfoSheet')
+  await app.settle()
+  assert.equal(
+    home.setDataCalls.slice(closeStart).some(patch => Object.prototype.hasOwnProperty.call(patch, 'monthlyRecap.cursor.scrollIntoView')),
+    false,
+    'closing the recap suppresses the pending scroll-into-view commit'
+  )
 })

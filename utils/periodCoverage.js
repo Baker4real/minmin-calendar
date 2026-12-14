@@ -51,7 +51,7 @@ function buildMergedPeriodRuns(periods, today) {
   const runs = []
   for (const range of projected) {
     const current = runs[runs.length - 1]
-    if (!current || civilDay(range.startDate) > civilDay(current.endDate) + 1) {
+    if (!current || util.civilDay(range.startDate) > util.civilDay(current.endDate) + 1) {
       runs.push({
         startDate: range.startDate,
         endDate: range.endDate,
@@ -85,7 +85,7 @@ function getPeriodRunDay(runs, date) {
         startDate: run.startDate,
         endDate: run.endDate,
         endKind: run.endKind,
-        offset: civilDay(date) - civilDay(run.startDate),
+        offset: util.civilDay(date) - util.civilDay(run.startDate),
         hasPrevious: date > run.startDate,
         hasNext: date < run.endDate,
         isOpenEnd: date === run.endDate && run.endKind === 'open',
@@ -158,13 +158,6 @@ function mergeRunEndKind(current, next) {
   if (current === 'open' || next === 'open') return 'open'
   if (current === 'closed' || next === 'closed') return 'closed'
   return 'unknown-end'
-}
-
-function civilDay(date) {
-  const [year, month, day] = date.split('-').map(Number)
-  const y = month < 3 ? year - 1 : year
-  const m = month < 3 ? month + 9 : month - 3
-  return 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) + Math.floor((153 * m + 2) / 5) + day
 }
 
 function isPeriodStatus(value) {

@@ -843,13 +843,11 @@ test('period silk selection sheen sweeps transform and opacity on the selected p
   assert.match(baseSheen['background-image'] || '', /linear-gradient\(/i)
   assert.doesNotMatch(baseSheen['background-image'] || '', /#f4c57c|244\s*,\s*197\s*,\s*124/i, 'sheen stays off honey-gold')
 
-  for (const token of ['a', 'b']) {
-    const selector = `.calendar-days.calendar-emphasis-sheen-${token} .day-cell.selected.period .period-slot .period-band::after`
-    const active = declsOf(file, selector)
-    assert.equal(active.content, "''")
-    assert.equal(active.animation, 'periodSilkSheen var(--duration-emphasis) var(--ease-out) both')
-    assert.equal(declsOf(file, selector, { reduced: true }).animation, 'none')
-  }
+  const selector = '.calendar-days.calendar-emphasis-sheen .day-cell.selected.period .period-slot .period-band::after'
+  const active = declsOf(file, selector)
+  assert.equal(active.content, "''")
+  assert.equal(active.animation, 'periodSilkSheen var(--duration-emphasis) var(--ease-out) both')
+  assert.equal(declsOf(file, selector, { reduced: true }).animation, 'none')
 
   assert.ok(file.keyframes.periodSilkSheen, 'expected @keyframes periodSilkSheen')
   assert.deepEqual([...file.keyframes.periodSilkSheen].sort(), ['opacity', 'transform'])
@@ -872,11 +870,12 @@ test('period silk selection sheen clears when its --duration-emphasis animation 
   await app.settle()
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: '2026-06-03' } } })
   await app.settle()
-  assert.equal(home.data.periodSheenDate, '2026-06-03')
+  assert.equal(home.data.selectedDate, '2026-06-03')
+  assert.equal(home.data.calendarEmphasis, 'sheen')
   await app.advance(emphasisMs - 1)
-  assert.equal(home.data.periodSheenDate, '2026-06-03', 'sheen stays active until --duration-emphasis ends')
+  assert.equal(home.data.calendarEmphasis, 'sheen', 'sheen stays active until --duration-emphasis ends')
   await app.advance(1)
-  assert.equal(home.data.periodSheenDate, '', 'sheen clears right when --duration-emphasis completes')
+  assert.equal(home.data.calendarEmphasis, '', 'sheen clears right when --duration-emphasis completes')
 })
 
 // 微信逻辑层没有 matchMedia：有弹层的页面放一个探针，减弱动效下它变宽，tabBar 的隐藏和恢复据此不播动画

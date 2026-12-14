@@ -235,15 +235,39 @@
   background-color: rgba(255,171,159,0.08);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
+.confirmation-secondary::before {
+  transition: opacity var(--duration-press) ease;
+}
 .confirmation-danger-actions .confirmation-secondary {
   color: var(--text-primary);
   background: var(--aurora-bg);
   border: 1px solid var(--glass-border);
+  z-index: 0;
+  overflow: hidden;
+}
+.confirmation-danger-actions .confirmation-secondary::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  background-color: rgba(227,243,235,0.08);
+  opacity: 0;
+  transition: opacity var(--duration-press) ease;
+  pointer-events: none;
+  z-index: -1;
 }
 .confirmation-danger-actions .confirmation-secondary:active,
 .confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover {
-  background-color: rgba(227,243,235,0.08);
+  background-color: var(--aurora-bg);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
+}
+.confirmation-danger-actions .confirmation-secondary:active::before,
+.confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover::before {
+  opacity: 1;
+  transition: opacity var(--duration-press-in) ease;
 }
 .date-picker-columns {
   position: relative;
@@ -323,7 +347,10 @@ button.date-picker-confirm::after {
   .sheet-close,
   .sheet-close-surface,
   .sheet-handle,
-  .confirmation-secondary {
+  .confirmation-secondary,
+  .confirmation-secondary::before,
+  .confirmation-danger-actions .confirmation-secondary,
+  .confirmation-danger-actions .confirmation-secondary::before {
     transition: none;
   }
   .day-sheet-mask:active::after,
@@ -337,7 +364,9 @@ button.date-picker-confirm::after {
   .confirmation-secondary:active,
   .confirmation-secondary.confirmation-secondary-hover,
   .confirmation-danger-actions .confirmation-secondary:active,
-  .confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover {
+  .confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover,
+  .confirmation-danger-actions .confirmation-secondary:active::before,
+  .confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover::before {
     transition: none;
   }
 }

@@ -2911,62 +2911,55 @@ test('tapping a period day plays one-shot 600ms sheen on that fold only, switche
   const baseCalls = app.cloud.calls.length
   const baseStorage = structuredClone(app.storage)
   assert.equal(calendarFrames(home), 1)
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
+  assert.equal('periodSheenDate' in app.rendered(home), false, 'unrendered sheen fields stay out of setData')
+  assert.equal('periodSheenToken' in app.rendered(home), false, 'unrendered sheen fields stay out of setData')
 
   // First tap on June 3 (period day) lights only June 3's fold without resending days[]
   await tap(app, home, 'onDayTap', { date: '2026-06-03' })
   assert.equal(app.rendered(home).selectedDate, '2026-06-03')
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-03')
-  assert.equal(app.rendered(home).periodSheenToken, 'a')
-  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen-a')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   assert.deepEqual(marked(app, home, 'selected'), ['2026-06-03'])
   assert.equal(calendarFrames(home), 1, 'period sheen never resends the days grid')
   assert.deepEqual(feedback(app, home), [])
 
-  // Immediately tapping June 4 cancels June 3 cleanly and plays a fresh token on June 4
+  // Immediately tapping June 4 moves .selected to June 4's cell and resets the 600ms window
   await app.advance(300)
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-03')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   await tap(app, home, 'onDayTap', { date: '2026-06-04' })
   assert.equal(app.rendered(home).selectedDate, '2026-06-04')
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-04')
-  assert.equal(app.rendered(home).periodSheenToken, 'b')
-  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen-b')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   assert.deepEqual(marked(app, home, 'selected'), ['2026-06-04'])
 
   // Passing June 3's old 600ms mark must NOT wipe June 4; June 4 clears strictly at its own 600ms
   await app.advance(350)
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-04')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   await app.advance(249)
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-04')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   await app.advance(1)
   app.commit(home)
-  assert.equal(app.rendered(home).periodSheenDate, '')
-  assert.equal(app.rendered(home).periodSheenToken, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
 
   // Tapping a non-period day immediately clears active sheen
   await tap(app, home, 'onDayTap', { date: '2026-06-03' })
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-03')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   await tap(app, home, 'onDayTap', { date: '2026-06-12' })
   assert.equal(app.rendered(home).selectedDate, '2026-06-12')
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
 
   // Re-tapping the same selected period day clears sheen immediately and opens day detail without replaying on close
   await tap(app, home, 'onDayTap', { date: '2026-06-03' })
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-03')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   await tap(app, home, 'onDayTap', { date: '2026-06-03' })
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
   assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
   await closeSheet(app, home, 'dayActions')
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
 
   assert.equal(calendarFrames(home), 1, 'repeated period taps never resend the grid')
   assert.equal(app.cloud.calls.length, baseCalls, 'period sheen triggers zero cloud requests')
   assert.deepEqual(app.storage, baseStorage, 'period sheen performs zero storage writes')
+  assert.equal(home.setDataCalls.some(patch => 'periodSheenDate' in patch || 'periodSheenToken' in patch), false)
 })
 
 test('non-tap navigation, refresh, swipe cancel, sheet obscure, hide, unload, room loss, and reduced motion never trigger or replay period sheen', async t => {
@@ -2978,31 +2971,27 @@ test('non-tap navigation, refresh, swipe cancel, sheet obscure, hide, unload, ro
   })
   const todayPeriodHome = await launch(todayPeriodApp)
   assert.equal(todayPeriodApp.rendered(todayPeriodHome).selectedDate, '2026-06-03')
-  assert.equal(todayPeriodApp.rendered(todayPeriodHome).periodSheenDate, '')
   assert.equal(calendarAnimation(todayPeriodApp, todayPeriodHome, 'emphasis'), '')
 
   // Month flip, month jump, jumpToToday, and same-month/cross-month onReviewTap never trigger sheen
   await tap(todayPeriodApp, todayPeriodHome, 'prevMonth')
-  assert.equal(todayPeriodApp.rendered(todayPeriodHome).periodSheenDate, '')
+  assert.equal(calendarAnimation(todayPeriodApp, todayPeriodHome, 'emphasis'), '')
   await tap(todayPeriodApp, todayPeriodHome, 'nextMonth')
-  assert.equal(todayPeriodApp.rendered(todayPeriodHome).periodSheenDate, '')
+  assert.equal(calendarAnimation(todayPeriodApp, todayPeriodHome, 'emphasis'), '')
   await selectMonth(todayPeriodApp, todayPeriodHome, 2026, 4)
-  assert.equal(todayPeriodApp.rendered(todayPeriodHome).periodSheenDate, '')
+  assert.equal(calendarAnimation(todayPeriodApp, todayPeriodHome, 'emphasis'), '')
   await tap(todayPeriodApp, todayPeriodHome, 'jumpToToday')
-  assert.equal(todayPeriodApp.rendered(todayPeriodHome).periodSheenDate, '')
   assert.equal(calendarAnimation(todayPeriodApp, todayPeriodHome, 'emphasis'), 'calendar-emphasis-today-a')
   // Same-month review jump onto June 1 (period start) stays quiet and clears any active tap sheen
   await tap(todayPeriodApp, todayPeriodHome, 'onDayTap', { date: '2026-06-02' })
-  assert.equal(todayPeriodApp.rendered(todayPeriodHome).periodSheenDate, '2026-06-02')
+  assert.equal(calendarAnimation(todayPeriodApp, todayPeriodHome, 'emphasis'), 'calendar-emphasis-sheen')
   await tap(todayPeriodApp, todayPeriodHome, 'onReviewTap', { side: 'previous', date: '2026-06-01' })
   assert.equal(todayPeriodApp.rendered(todayPeriodHome).selectedDate, '2026-06-01')
-  assert.equal(todayPeriodApp.rendered(todayPeriodHome).periodSheenDate, '')
   assert.equal(calendarAnimation(todayPeriodApp, todayPeriodHome, 'emphasis'), '')
   // Cross-month review jumps (2026-06-01 -> 2026-05-28 -> 2026-05-16 -> 2026-05-04 period start) stay quiet
   for (const targetDate of ['2026-05-28', '2026-05-16', '2026-05-04']) {
     await tap(todayPeriodApp, todayPeriodHome, 'onReviewTap', { side: 'previous', date: targetDate })
     assert.equal(todayPeriodApp.rendered(todayPeriodHome).selectedDate, targetDate)
-    assert.equal(todayPeriodApp.rendered(todayPeriodHome).periodSheenDate, '')
     assert.equal(calendarAnimation(todayPeriodApp, todayPeriodHome, 'emphasis'), '')
   }
 
@@ -3015,28 +3004,25 @@ test('non-tap navigation, refresh, swipe cancel, sheet obscure, hide, unload, ro
     ['openSelectedDay', 'dayActions']
   ]) {
     await tap(app, home, 'onDayTap', { date: '2026-06-03' })
-    assert.equal(app.rendered(home).periodSheenDate, '2026-06-03')
+    assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
     await tap(app, home, openHandler)
-    assert.equal(app.rendered(home).periodSheenDate, '')
     assert.equal(calendarAnimation(app, home, 'emphasis'), '')
     await closeSheet(app, home, sheetId)
-    assert.equal(app.rendered(home).periodSheenDate, '')
     assert.equal(calendarAnimation(app, home, 'emphasis'), '')
     await tap(app, home, 'onDayTap', { date: '2026-06-12' })
   }
 
   // Unchanged pull-down refresh cancels sheen and never replays
   await tap(app, home, 'onDayTap', { date: '2026-06-03' })
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-03')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   await home.onPullDownRefresh()
   await app.settle()
   app.commit(home)
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
 
   // Swipe cancel clears active sheen and suppresses late tap
   await tap(app, home, 'onDayTap', { date: '2026-06-04' })
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-04')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   const start = { identifier: 1, pageX: 150, pageY: 200 }
   const move = { ...start, pageX: 110 }
   app.dispatch(home, 'monthSwipe.touchStart', { touches: [start] })
@@ -3044,36 +3030,32 @@ test('non-tap navigation, refresh, swipe cancel, sheet obscure, hide, unload, ro
   app.dispatch(home, 'monthSwipe.touchCancel', { timeStamp: 1000, changedTouches: [move] })
   await app.settle()
   app.commit(home)
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
   app.dispatch(home, 'onDayTap', { timeStamp: 1020, currentTarget: { dataset: { date: '2026-06-05' } } })
   await app.settle()
   app.commit(home)
-  assert.equal(app.rendered(home).periodSheenDate, '')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), '')
 
   // onHide cancels sheen and returning via onShow never replays it
   app.dispatch(home, 'monthSwipe.touchStart', { touches: [start] })
   await tap(app, home, 'onDayTap', { date: '2026-06-03' })
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-03')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   app.hide()
   await app.settle()
   app.commit(home)
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
   app.show()
   await app.settle()
   app.commit(home)
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
 
   // Room loss cancels sheen and recovery never replays it
   await tap(app, home, 'onDayTap', { date: '2026-06-04' })
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-04')
+  assert.equal(calendarAnimation(app, home, 'emphasis'), 'calendar-emphasis-sheen')
   app.wx.removeStorageSync('roomCode')
   app.cloud.when('getMyRoom').reply({ code: 0, room: null })
   app.hide(); app.show(); await app.settle(); app.commit(home)
   assert.equal(app.rendered(home).noRoom, true)
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
 
   // Reduced motion never triggers sheen on period tap
@@ -3081,14 +3063,13 @@ test('non-tap navigation, refresh, swipe cancel, sheet obscure, hide, unload, ro
   const reducedHome = await launch(reducedApp)
   await tap(reducedApp, reducedHome, 'onDayTap', { date: '2026-06-03' })
   assert.equal(reducedApp.rendered(reducedHome).selectedDate, '2026-06-03')
-  assert.equal(reducedApp.rendered(reducedHome).periodSheenDate, '')
   assert.equal(calendarAnimation(reducedApp, reducedHome, 'emphasis'), '')
 
   // Unloading mid-sheen clears timer cleanly with no stale update after 600ms
   const unloadApp = jadeApp(t)
   const unloadHome = await launch(unloadApp)
   await tap(unloadApp, unloadHome, 'onDayTap', { date: '2026-06-03' })
-  assert.equal(unloadApp.rendered(unloadHome).periodSheenDate, '2026-06-03')
+  assert.equal(calendarAnimation(unloadApp, unloadHome, 'emphasis'), 'calendar-emphasis-sheen')
   unloadHome.onUnload()
   const callsAfterUnload = unloadHome.setDataCalls.length
   await unloadApp.advance(1000)

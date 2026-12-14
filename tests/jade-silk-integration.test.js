@@ -178,7 +178,7 @@ test('AC1 unified build: unbound bind -> June 2026 home silk, sheen, day summary
   assert.equal(home.data.month, 5)
   assert.equal(home.data.selectedDate, '2026-06-22')
   assert.equal(home.data.dateDial.digits, '22')
-  assert.equal(home.data.periodSheenDate, '', 'initial auto-select must not play silk sheen')
+  assert.equal(home.data.calendarEmphasis, '', 'initial auto-select must not play silk sheen')
   assert.equal(home.data.selectedDayActionLabel, '记一条')
   assert.equal(home.data.periodQuickLabel, '记经期')
   assert.equal(home.data.memoryQuickLabel, '记欢乐时光')
@@ -213,20 +213,16 @@ test('AC1 unified build: unbound bind -> June 2026 home silk, sheen, day summary
   await app.settle()
   assert.equal(home.data.selectedDate, '2026-06-03')
   assert.equal(home.data.dayActionsMounted, false, 'first tap only selects')
-  assert.equal(home.data.periodSheenDate, '2026-06-03')
-  const firstToken = home.data.periodSheenToken
-  assert.ok(firstToken === 'a' || firstToken === 'b')
-  assert.equal(home.data.calendarEmphasis, `sheen-${firstToken}`)
+  assert.equal(home.data.calendarEmphasis, 'sheen')
   assert.equal(app.cloud.calls.length, callsBeforeBrowse, 'browsing sheen performs 0 cloud calls')
 
   await app.advance(120)
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: '2026-06-04' } } })
   await app.settle()
   assert.equal(home.data.selectedDate, '2026-06-04')
-  assert.equal(home.data.periodSheenDate, '2026-06-04', 'rapid tap clears previous fold sheen immediately')
-  assert.notEqual(home.data.periodSheenToken, firstToken)
+  assert.equal(home.data.calendarEmphasis, 'sheen', 'rapid tap shifts sheen to the newly selected fold')
   await app.advance(600)
-  assert.equal(home.data.periodSheenDate, '', 'sheen clears cleanly after 600ms')
+  assert.equal(home.data.calendarEmphasis, '', 'sheen clears cleanly after 600ms')
   assert.equal(app.cloud.calls.length, callsBeforeBrowse)
 
   // Story 2: intra-month & cross-month review tap June 3 -> June 1 (period start) -> May 28 (cross-month, 0 cloud writes)
@@ -922,8 +918,7 @@ test('AC3 invariants: zero continuous silk shimmer, reduced-motion disables silk
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: '2026-06-03' } } })
   await app.settle()
   assert.equal(home.data.selectedDate, '2026-06-03')
-  assert.equal(home.data.periodSheenDate, '', 'reduced motion suppresses silk sheen')
-  assert.equal(home.data.calendarEmphasis, '')
+  assert.equal(home.data.calendarEmphasis, '', 'reduced motion suppresses silk sheen')
 
   // Even under reduced motion, second tap still opens detail sheet cleanly
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: '2026-06-03' } } })

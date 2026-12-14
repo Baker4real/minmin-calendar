@@ -262,12 +262,12 @@ test('browsing sheen performs zero writes while confirmed period saves fade in a
   const baseStorage = structuredClone(app.storage)
 
   // launch() tapped 2026-06-01 (period start); tapping today switches local sheen cleanly with zero writes or save feedback
-  assert.equal(app.rendered(home).periodSheenDate, '2026-06-01')
-  assert.equal(app.rendered(home).calendarEmphasis, 'sheen-a')
+  assert.equal(app.rendered(home).selectedDate, '2026-06-01')
+  assert.equal(app.rendered(home).calendarEmphasis, 'sheen')
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: today } } })
   await app.settle()
-  assert.equal(app.rendered(home).periodSheenDate, today)
-  assert.equal(app.rendered(home).calendarEmphasis, 'sheen-b')
+  assert.equal(app.rendered(home).selectedDate, today)
+  assert.equal(app.rendered(home).calendarEmphasis, 'sheen')
   assert.deepEqual(app.rendered(home).recordFeedback, {})
   assert.equal(app.cloud.calls.length, baseCalls, 'sheen triggers zero cloud calls')
   assert.deepEqual(app.storage, baseStorage, 'sheen triggers zero storage writes')
@@ -275,12 +275,11 @@ test('browsing sheen performs zero writes while confirmed period saves fade in a
   // Cancelled edit produces zero save feedback and never replays tap sheen on return
   await app.dispatch(home, 'quickMemory')
   await app.settle()
-  assert.equal(app.rendered(home).periodSheenDate, '')
+  assert.equal(app.rendered(home).calendarEmphasis, '')
   app.wx.navigateBack()
   await app.settle()
   assert.equal(app.currentPage, home)
   assert.deepEqual(app.rendered(home).recordFeedback, {})
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(app.rendered(home).calendarEmphasis, '')
 
   // Failed save produces zero save feedback and never replays sheen
@@ -300,7 +299,7 @@ test('browsing sheen performs zero writes while confirmed period saves fade in a
   await app.advance(1000)
   assert.equal(app.currentPage, home)
   assert.deepEqual(app.rendered(home).recordFeedback, { [today]: 'memory' })
-  assert.equal(app.rendered(home).periodSheenDate, '')
+  assert.equal(app.rendered(home).calendarEmphasis, '')
 
   // Completing the ongoing period fades in all visible covered folds together and clears any tap sheen
   const completed = { ...existing, endDate: today, status: 'known-end' }
@@ -314,6 +313,5 @@ test('browsing sheen performs zero writes while confirmed period saves fade in a
   await app.advance(1000)
   assert.equal(app.currentPage, home)
   assert.deepEqual(app.rendered(home).recordFeedback, { '2026-06-01': 'period', [today]: 'period' })
-  assert.equal(app.rendered(home).periodSheenDate, '')
   assert.equal(app.rendered(home).calendarEmphasis, '')
 })

@@ -1147,8 +1147,7 @@ button.home-share-invite {
   transform: translateX(-120%);
   pointer-events: none;
 }
-.calendar-days.calendar-emphasis-sheen-a .day-cell.selected.period .period-slot .period-band::after,
-.calendar-days.calendar-emphasis-sheen-b .day-cell.selected.period .period-slot .period-band::after {
+.calendar-days.calendar-emphasis-sheen .day-cell.selected.period .period-slot .period-band::after {
   content: '';
   animation: periodSilkSheen var(--duration-emphasis) var(--ease-out) both;
 }
@@ -2277,8 +2276,7 @@ button.home-share-invite {
   .calendar-days .day-cell.record-feedback-memory .memory-mark {
     animation: fadeIn var(--duration-emphasis) var(--ease-out) var(--delay-return) both;
   }
-  .calendar-days.calendar-emphasis-sheen-a .day-cell.selected.period .period-slot .period-band::after,
-  .calendar-days.calendar-emphasis-sheen-b .day-cell.selected.period .period-slot .period-band::after {
+  .calendar-days.calendar-emphasis-sheen .day-cell.selected.period .period-slot .period-band::after {
     animation: none;
   }
 }

@@ -136,7 +136,7 @@ const homePage = withPageVisibility({
   // 选日单折流光扫光的计时器与代际守卫（issue #332）
   _periodSheenTimer: null,
   _periodSheenSeq: 0,
-  _lastPeriodSheenToken: '',
+  _periodSheenDate: '',
   // 首次 onShow 没有弹层且 tabBar 已恢复时量一次；此后所有日历提交共用这份视口（#239）
   _pageViewport: null,
 
@@ -163,11 +163,8 @@ const homePage = withPageVisibility({
     calendarFlip: '',
     calendarRedirect: false,
     pageHidden: false,
-    // 一次性状态强调（today-a/today-b/predict-a/predict-b/sheen-a/sheen-b），只跟着触发它的那次提交（issue #165、#332）
+    // 一次性状态强调（today-a/today-b/predict-a/predict-b/sheen），只跟着触发它的那次提交（issue #165、#332）
     calendarEmphasis: '',
-    // 选日单折流光扫光（issue #332）：只放页面级 data，不写入 days[]，避免点选日期重发整月格子。
-    periodSheenDate: '',
-    periodSheenToken: '',
     // 记录反馈：日期 → memory / period / both，只跟着那次变化的日历提交，首页隐藏时收掉（issue #167、#222）
     recordFeedback: {},
     ...calendarRenderState(INITIAL_HOME_STATE),
@@ -598,20 +595,17 @@ const homePage = withPageVisibility({
   _clearedCalendarMarks() {
     this._flipRun = null
     this.cancelPeriodSheen()
-    return { calendarFlip: '', calendarEmphasis: '', periodSheenDate: '', periodSheenToken: '', recordFeedback: {} }
+    return { calendarFlip: '', calendarEmphasis: '', recordFeedback: {} }
   },
 
   cancelPeriodSheen() {
     this._periodSheenSeq += 1
+    this._periodSheenDate = ''
     if (this._periodSheenTimer) {
       clearTimeout(this._periodSheenTimer)
       this._periodSheenTimer = null
     }
-    const patch = {}
-    if (this.data.periodSheenDate) patch.periodSheenDate = ''
-    if (this.data.periodSheenToken) patch.periodSheenToken = ''
-    if (isPeriodSheenEmphasis(this.data.calendarEmphasis)) patch.calendarEmphasis = ''
-    return patch
+    return isPeriodSheenEmphasis(this.data.calendarEmphasis) ? { calendarEmphasis: '' } : {}
   },
 
   clearPeriodSheen() {
@@ -621,25 +615,21 @@ const homePage = withPageVisibility({
 
   startPeriodSheen(date) {
     this.cancelPeriodSheen()
-    const token = this._lastPeriodSheenToken === 'a' ? 'b' : 'a'
-    this._lastPeriodSheenToken = token
+    this._periodSheenDate = date
     const seq = ++this._periodSheenSeq
     const roomCode = this._calendarRoomCode
     const timer = setTimeout(() => {
       if (this._periodSheenSeq !== seq) return
       this._periodSheenTimer = null
-      if (this._calendarRoomCode !== roomCode || this.data.periodSheenDate !== date) return
-      const patch = { periodSheenDate: '', periodSheenToken: '' }
-      if (isPeriodSheenEmphasis(this.data.calendarEmphasis)) patch.calendarEmphasis = ''
-      this.setData(patch)
+      if (this._calendarRoomCode !== roomCode || this._periodSheenDate !== date) return
+      this._periodSheenDate = ''
+      if (isPeriodSheenEmphasis(this.data.calendarEmphasis)) {
+        this.setData({ calendarEmphasis: '' })
+      }
     }, PERIOD_SHEEN_MS)
     if (timer && typeof timer.unref === 'function') timer.unref()
     this._periodSheenTimer = timer
-    return {
-      periodSheenDate: date,
-      periodSheenToken: token,
-      calendarEmphasis: `sheen-${token}`
-    }
+    return { calendarEmphasis: 'sheen' }
   },
 
   // WXS 已在视图层完成阻尼跟手与回弹；只有过阈值才到这里，页面仍只做一次既有翻月更新。
@@ -806,7 +796,18 @@ const homePage = withPageVisibility({
       index = recap.cursor.index + Number(step)
       if (!recap.highlightItems[index]) return
     }
-    this.setData({ 'monthlyRecap.cursor': vinylCursor(recap, index, day) })
+    const cursor = vinylCursor(recap, index, day)
+    // 微信 <scroll-view> 同拍更新子项 id 与 scroll-into-view 时，父组件先执行观察器导致找不到新 id；
+    // 先挂载新 id 并清空 scroll-into-view，在渲染回调落定后再下发目标锚点，保证原生滚动定位到当前行。
+    this.setData({
+      'monthlyRecap.cursor': cursor.index < 0 ? cursor : { ...cursor, scrollIntoView: '' }
+    }, () => {
+      if (cursor.index < 0) return
+      if (this.data.infoSheetPhase !== 'open' || this.data.infoSheetMode !== 'recap') return
+      const current = this.data.monthlyRecap
+      if (!current || current.revision !== recap.revision || !current.cursor || current.cursor.anchor !== cursor.anchor || !this.isCurrentRecapRoom()) return
+      this.setData({ 'monthlyRecap.cursor.scrollIntoView': cursor.anchor })
+    })
   },
 
   // 同日重开也要区分两次挂载，不能让上一版的点击编辑或复制当前内容。
@@ -1060,7 +1061,7 @@ function nextCalendarToken(current, kind) {
 }
 
 function isPeriodSheenEmphasis(value) {
-  return typeof value === 'string' && value.startsWith('sheen-')
+  return value === 'sheen'
 }
 
 function buildJumpYearState(year, today = new Date()) {

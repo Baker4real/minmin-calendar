@@ -219,30 +219,44 @@ test('danger confirmation cancel uses pearl text on jade with a light border and
   assert.equal(rest.color, 'var(--text-primary)')
   assert.equal(rest.background, 'var(--aurora-bg)')
   assert.equal(rest.border, '1px solid var(--glass-border)')
+  assert.equal(rest['z-index'], '0')
+  assert.equal(rest.overflow, 'hidden')
 
-  const pressedRule = parseWxssRules(sharedWxss).find(rule =>
+  const overlay = rawDeclarations('pages/shared/confirmation-sheet.wxss', '.confirmation-danger-actions .confirmation-secondary::before')
+  assert.equal(overlay.content, "''")
+  assert.equal(overlay['background-color'], 'rgba(227,243,235,0.08)')
+  assert.equal(overlay.opacity, '0')
+  assert.equal(overlay['pointer-events'], 'none')
+  assert.equal(overlay['z-index'], '-1')
+
+  const rules = parseWxssRules(sharedWxss)
+  const pressedRule = rules.find(rule =>
     rule.selectors.includes('.confirmation-danger-actions .confirmation-secondary:active') &&
     rule.selectors.includes('.confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover')
   )
   assert.ok(pressedRule, 'danger cancel pairs :active and .confirmation-secondary-hover in one rule')
-  assert.equal(pressedRule.decls['background-color'], 'rgba(227,243,235,0.08)')
-  assert.match(pressedRule.decls.transition || '', /background-color var\(--duration-press-in\) ease/)
+  assert.equal(pressedRule.decls['background-color'], 'var(--aurora-bg)', 'danger cancel keeps solid jade backing opaque on press')
+
+  const pressedOverlayRule = rules.find(rule =>
+    rule.selectors.includes('.confirmation-danger-actions .confirmation-secondary:active::before') &&
+    rule.selectors.includes('.confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover::before')
+  )
+  assert.ok(pressedOverlayRule, 'danger cancel pairs :active::before and .confirmation-secondary-hover::before in one rule')
+  assert.equal(pressedOverlayRule.decls.opacity, '1')
+  assert.match(pressedOverlayRule.decls.transition || '', /opacity var\(--duration-press-in\) ease/)
 
   const reduced = sharedWxss.slice(sharedWxss.indexOf('@media (prefers-reduced-motion: reduce)'))
-  assert.match(reduced, /\.confirmation-danger-actions \.confirmation-secondary:active,\s*\.confirmation-danger-actions \.confirmation-secondary\.confirmation-secondary-hover[\s\S]*?transition:\s*none/)
+  assert.match(reduced, /\.confirmation-danger-actions \.confirmation-secondary,\s*\.confirmation-danger-actions \.confirmation-secondary::before[\s\S]*?transition:\s*none/)
+  assert.match(reduced, /\.confirmation-danger-actions \.confirmation-secondary:active::before,\s*\.confirmation-danger-actions \.confirmation-secondary\.confirmation-secondary-hover::before[\s\S]*?transition:\s*none/)
 
   const labelHex = resolve(rest.color)
   const restBgHex = resolve(rest.background)
   const restRatio = contrastRatio(labelHex, restBgHex)
   assert.ok(restRatio >= 4.5, `danger cancel resting contrast is ${restRatio.toFixed(2)}:1, below 4.5:1`)
 
-  const panelStops = [appTokens['--aurora-mid'], appTokens['--aurora-bg'], appTokens['--aurora-bg2']].map(parseRgba)
-  const pressedTint = parseRgba(pressedRule.decls['background-color'])
-  for (const stop of panelStops) {
-    const compositeHex = toHex(compositeOver(pressedTint, stop))
-    const pressedRatio = contrastRatio(labelHex, compositeHex)
-    assert.ok(pressedRatio >= 4.5, `danger cancel pressed contrast over ${toHex(stop)} (${compositeHex}) is ${pressedRatio.toFixed(2)}:1, below 4.5:1`)
-  }
+  const pressedCompositeHex = toHex(compositeOver(parseRgba(overlay['background-color']), parseRgba(restBgHex)))
+  const pressedRatio = contrastRatio(labelHex, pressedCompositeHex)
+  assert.ok(pressedRatio >= 4.5, `danger cancel pressed contrast over ${restBgHex} (${pressedCompositeHex}) is ${pressedRatio.toFixed(2)}:1, below 4.5:1`)
 
   const copyDecls = rawDeclarations('pages/shared/confirmation-sheet.wxss', '.confirmation-copy')
   assert.equal(copyDecls['overflow-wrap'], 'break-word', 'long unbroken tokens in confirmation copy wrap safely on narrow screens')

@@ -162,10 +162,12 @@ function vinylCursor(recap, index, day = recap.detailRanges[index]?.startDay || 
   const status = item ? `${day}日 · ${index + 1} / ${count}` : `${day}日 · 无记录`
   // 同一条长文滚走后，再点同一天仍要触发原生 scroll-into-view。
   const sequence = (recap.cursor?.sequence || 0) + 1
+  const anchor = `vinyl-row-${recap.revision}-${sequence}`
   const atFirst = count > 0 && index === 0
   const atLast = count > 0 && index === count - 1
   return {
-    anchor: `vinyl-row-${recap.revision}-${sequence}`,
+    anchor,
+    scrollIntoView: index < 0 ? '' : anchor,
     sequence, index, day, status,
     label: item ? `${day}日，第${index + 1}条，共${count}条，${item.text}` : status,
     prevDisabled: index <= 0,

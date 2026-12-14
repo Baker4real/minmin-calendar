@@ -264,7 +264,7 @@
       <button wx:if="{{monthlyRecap.highlightItems.length > 0}}" class="vinyl-step vinyl-next {{monthlyRecap.cursor.nextDisabled ? 'disabled' : ''}}" data-step="1" data-revision="{{monthlyRecap.revision}}" bindtap="stepRecap" disabled="{{monthlyRecap.cursor.nextDisabled}}" aria-role="button" aria-label="{{monthlyRecap.cursor.nextText}}" aria-disabled="{{monthlyRecap.cursor.nextDisabled}}" hover-start-time="20" hover-stay-time="70" hover-class="vinyl-step-hover">{{monthlyRecap.cursor.nextText}}</button>
     </view>
     <scroll-view wx:if="{{monthlyRecap.highlightItems.length}}" class="vinyl-details" scroll-y="{{true}}" enhanced="{{true}}"
-      catch:touchstart="noop" scroll-into-view="{{monthlyRecap.cursor.index < 0 ? '' : monthlyRecap.cursor.anchor}}">
+      catch:touchstart="noop" scroll-into-view="{{monthlyRecap.cursor.index < 0 ? '' : monthlyRecap.cursor.scrollIntoView}}">
       <view class="recap-highlights">
         <view
           wx:for="{{monthlyRecap.highlightItems}}"

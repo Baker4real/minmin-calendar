@@ -423,7 +423,7 @@ async function checkThumbnailsAndSheen(page, width, density, css, state) {
         <div class="sheet-action"><div class="sheet-action-icon sample-plate">${sampleHtml}</div><div class="sheet-action-copy"><span class="sheet-action-title">记经期</span></div></div>
       </div>
     </div>`
-  const sheenGrid = grid({ ...state, selectedDate: mayPrefix + '04', calendarEmphasis: 'sheen-a' }, density, width, 932)
+  const sheenGrid = grid({ ...state, selectedDate: mayPrefix + '04', calendarEmphasis: 'sheen' }, density, width, 932)
 
   // Render under reducedMotion: reduce first so .page is at 100% opacity (no pageEnter fade-in) for pixel contrast proof
   await page.emulateMedia({ reducedMotion: 'reduce' })

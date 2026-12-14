@@ -226,6 +226,27 @@ function measureHome({ state, rows, density, merged, monthEnd, nav, rowHeight })
   center(last, 'onDayTap')
   center('.quick-btn.button-primary', 'quickPeriod')
   center('.quick-btn.btn-ghost', 'quickMemory')
+  if (state === 'browsing') {
+    for (const [selector, expectedText] of [
+      ['.quick-btn.button-primary', '今天记经期'],
+      ['.quick-btn.btn-ghost', '今天记欢乐时光']
+    ]) {
+      const btn = find(selector)
+      const label = btn.querySelector('.quick-text')
+      const btnRect = btn.getBoundingClientRect()
+      const labelRect = label.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(label)
+      const rects = [...range.getClientRects()]
+      check(label.textContent === expectedText, `${selector} expected "${expectedText}", got "${label.textContent}"`)
+      check(btnRect.height <= 104 * rpx + 0.5, `${selector} grew to ${btnRect.height.toFixed(2)}px (> 104rpx=${(104 * rpx).toFixed(2)}px)`)
+      check(label.scrollWidth <= label.clientWidth + 0.25 &&
+        rects.every(r => r.left >= btnRect.left - 0.25 && r.right <= btnRect.right + 0.25 &&
+          r.top >= btnRect.top - 0.25 && r.bottom <= btnRect.bottom + 0.25 &&
+          r.left >= labelRect.left - 0.25 && r.right <= labelRect.right + 0.25),
+        `${selector} ("${expectedText}") clipped inside ${btnRect.width.toFixed(1)}x${btnRect.height.toFixed(1)}`)
+    }
+  }
   center(footer, state === 'empty' ? null : 'openMonthlyRecap')
   check(rect(footer).bottom <= innerHeight, 'footer underneath native tab bar')
   if (state !== 'empty') {

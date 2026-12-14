@@ -68,6 +68,14 @@ function daysBetween(d1, d2) {
   return Math.round((t2 - t1) / (24 * 60 * 60 * 1000))
 }
 
+// 三月作为年首，闰日落在年尾；按公历日序相减，不依赖两地午夜之间的时长。
+function civilDay(date) {
+  const [year, month, day] = date.split('-').map(Number)
+  const y = month < 3 ? year - 1 : year
+  const m = month < 3 ? month + 9 : month - 3
+  return 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) + Math.floor((153 * m + 2) / 5) + day
+}
+
 function formatDisplayDay(day) {
   return `${day}${WORD_JOINER}日`
 }
@@ -294,6 +302,7 @@ module.exports = {
   getDaysInMonth,
   getFirstDayOfMonth,
   daysBetween,
+  civilDay,
   formatDisplayDay,
   formatQuantity,
   formatDisplayDate,

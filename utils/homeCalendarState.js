@@ -161,14 +161,6 @@ function buildHomeCalendarState({
   }
 }
 
-// 三月作为年首，闰日落在年尾；按公历日序相减，不依赖两地午夜之间的时长。
-function civilDay(date) {
-  const [year, month, day] = date.split('-').map(Number)
-  const y = month < 3 ? year - 1 : year
-  const m = month < 3 ? month + 9 : month - 3
-  return 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) + Math.floor((153 * m + 2) / 5) + day
-}
-
 function buildReviewDates(periodRanges, memories, today) {
   const dates = new Map()
   function add(date, kind) {
@@ -194,7 +186,7 @@ function adjacentRecords(selected, dates) {
       ? util.formatDisplayDay(Number(date.slice(-2)))
       : util.formatDisplayDate(date, { today: selected })
     const yearEnd = dateLabel.indexOf('年') + 1
-    const gap = Math.abs(civilDay(selected) - civilDay(date))
+    const gap = Math.abs(util.civilDay(selected) - util.civilDay(date))
     const distance = util.formatQuantity(gap, '天')
     const kinds = [entry.period && '经期', entry.memory && '欢乐时光'].filter(Boolean).join('、')
     return {
