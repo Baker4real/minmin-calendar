@@ -1126,26 +1126,26 @@ test('another quiet show reverses the refreshing pill after its entry', async t 
   assert.equal(app.rendered(home).syncStatusText, '')
 })
 
-// August 2026 has six rows. At 375 x 791, (791 - 84 - 128 - (492rpx * 0.5 + 3px)) / 6 = 55px;
-// welcome/retry still floors at 54px. At 619px both states now reach the floor.
+// August 2026 has six rows. At 375 x 815, (815 - 84 - 128 - (492rpx * 0.5 + 3px)) / 6 = 59px;
+// welcome/retry still floors at 58px (116rpx merged min with 20rpx silk slot). At 619px both states reach the floor.
 for (const banner of ['welcome', 'retry']) {
   test(`${banner} reserves calendar space and gives it back when cleared`, async t => {
     const app = homeApp(t, {
       now: '2026-08-26T12:00:00+08:00',
-      windowInfo: { windowWidth: 375, windowHeight: 791 },
+      windowInfo: { windowWidth: 375, windowHeight: 815 },
       storage: { roomCode: 'ROOM01', ...(banner === 'welcome' ? { partnerWelcome: 'pending' } : {}) }
     })
     const m = listRoute(app, 'memories').reply(success([]))
     if (banner === 'retry') m.reject(new Error('network down'))
     const home = app.launch('/pages/index/index')
     await app.settle()
-    assert.equal(app.rendered(home).calendarRowHeightPx, 54)
+    assert.equal(app.rendered(home).calendarRowHeightPx, 58)
     assert.equal(app.rendered(home).calendarInfoMerged, true)
     if (banner === 'welcome') {
       await app.dispatch(home, 'nextMonth')
       await app.dispatch(home, 'prevMonth')
       await app.settle()
-      assert.equal(app.rendered(home).calendarRowHeightPx, 54)
+      assert.equal(app.rendered(home).calendarRowHeightPx, 58)
       await showAgain(app)
       assert.equal(app.rendered(home).partnerWelcome, false)
     } else {
@@ -1155,13 +1155,13 @@ for (const banner of ['welcome', 'retry']) {
       await app.settle()
       assertRetry(app, home, null)
     }
-    assert.equal(app.rendered(home).calendarRowHeightPx, 55)
+    assert.equal(app.rendered(home).calendarRowHeightPx, 59)
     if (banner === 'retry') {
       listRoute(app, 'periods').reject(new Error('network down'))
       m.reject(new Error('network down'))
       await showAgain(app)
       assertRetry(app, home, 'all')
-      assert.equal(app.rendered(home).calendarRowHeightPx, 54)
+      assert.equal(app.rendered(home).calendarRowHeightPx, 58)
     }
   })
 }

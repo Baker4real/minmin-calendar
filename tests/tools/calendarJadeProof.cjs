@@ -104,22 +104,47 @@ async function checkDense(page, width, density, css, dense) {
       const bounds = part.getBoundingClientRect()
       const parent = part.closest('.day-cell').getBoundingClientRect()
       const css = getComputedStyle(part)
-      return { row: parent.y, left: bounds.left - parent.left, right: parent.right - bounds.right,
-        roundLeft: css.borderTopLeftRadius, roundRight: css.borderTopRightRadius }
+      const before = getComputedStyle(part, '::before')
+      return {
+        row: parent.y,
+        left: bounds.left - parent.left,
+        right: parent.right - bounds.right,
+        bg: css.backgroundColor,
+        roundLeft: css.borderTopLeftRadius,
+        roundRight: css.borderTopRightRadius,
+        layers: (before.backgroundImage.match(/url\("data:/g) || []).length,
+        transform: before.transform
+      }
     }
     return Object.fromEntries(Object.entries(selectors).map(([key, selector]) => [key, edge(selector)]))
   }, { start: cell(mayPrefix + '01'), foldOut: cell(mayPrefix + '02'), foldIn: cell(mayPrefix + '03'),
+    oddMid: cell(mayPrefix + '04'), evenMid: cell(mayPrefix + '05'),
     ongoing: cell(mayPrefix + '09'), single: cell(mayPrefix + '13'), closed: cell(mayPrefix + '21') })
   assert.ok(ends.foldIn.row > ends.foldOut.row, 'the silk closes the preceding row independently')
   assert.equal(ends.foldOut.right, 0)
   assert.equal(ends.foldIn.left, 0)
-  assert.ok(parseFloat(ends.foldIn.roundLeft) > 0 && parseFloat(ends.foldIn.roundLeft) < 4)
-  assert.ok(parseFloat(ends.foldOut.roundRight) > 0 && parseFloat(ends.foldOut.roundRight) < 4)
-  assert.equal(ends.start.roundLeft, ends.closed.roundRight)
-  assert.ok(parseFloat(ends.closed.roundRight) > 4)
-  assert.ok(ends.single.left > 0 && ends.single.right > 0)
-  assert.equal(ends.single.roundLeft, ends.closed.roundRight)
-  assert.equal(ends.ongoing.roundRight, '0px')
+  assert.equal(ends.ongoing.right, 0)
+  for (const [name, item] of Object.entries(ends)) {
+    assert.equal(item.bg, 'rgba(0, 0, 0, 0)', `${name}: no solid backing bar`)
+    assert.equal(item.roundLeft, '0px', `${name}: no left pill/corner cap`)
+    assert.equal(item.roundRight, '0px', `${name}: no right pill/corner cap`)
+  }
+  assert.ok(ends.single.left > 0 && ends.single.right > 0, 'single-day fold is shortened inside its cell')
+  // True visible endpoints carry 4-point star layers; wraps, middles, and open ongoing end carry none.
+  assert.equal(ends.start.layers, 2, 'true start has 1 left star + 1 fold')
+  assert.equal(ends.closed.layers, 2, 'true closed end has 1 right star + 1 fold')
+  assert.equal(ends.single.layers, 3, 'closed single day has 2 stars + 1 fold')
+  assert.equal(ends.foldOut.layers, 1, 'row wrap-out has no pseudo-star')
+  assert.equal(ends.foldIn.layers, 1, 'row wrap-in has no pseudo-star')
+  assert.equal(ends.oddMid.layers, 1, 'interior odd fold has no star')
+  assert.equal(ends.evenMid.layers, 1, 'interior even fold has no star')
+  assert.equal(ends.ongoing.layers, 1, 'open ongoing end has no closing star')
+  // Alternating parity preserves flip across row break: May 1 even -> May 2 odd -> May 3 even -> May 4 odd -> May 5 even.
+  assert.equal(ends.start.transform, 'none')
+  assert.equal(ends.foldOut.transform, 'matrix(1, 0, 0, -1, 0, 0)')
+  assert.equal(ends.foldIn.transform, 'none')
+  assert.equal(ends.oddMid.transform, 'matrix(1, 0, 0, -1, 0, 0)')
+  assert.equal(ends.evenMid.transform, 'none')
   return { geometry, ends, paint: await checkPaint(page, width, density) }
 }
 
@@ -135,9 +160,15 @@ async function checkPaint(page, width, density) {
     const segments = [...document.querySelectorAll('.calendar-swipe:first-child .period-band')]
       .filter(node => node.getBoundingClientRect().top === today.querySelector('.period-band').getBoundingClientRect().top)
       .map(box)
-    return { segments, band: box(today.querySelector('.period-band')), heart: box(today.querySelector('.memory-mark')),
+    return {
+      segments,
+      band: box(today.querySelector('.period-band')),
+      evenBand: box(select('[data-date="2026-05-07"] .period-band')),
+      oddBand: box(select('[data-date="2026-05-08"] .period-band')),
+      heart: box(today.querySelector('.memory-mark')),
       lens: { x: bounds.left + bounds.width / 2, y: bounds.top + parseFloat(lens.top), height: parseFloat(lens.height),
-        width: parseFloat(lens.width) } }
+        width: parseFloat(lens.width) }
+    }
   }, mayPrefix + '09')
   const probes = await page.evaluate(date => {
     const more = '.calendar-swipe:nth-child(2) .predict-mark'
@@ -160,22 +191,47 @@ async function checkPaint(page, width, density) {
   const paint = await Jimp.read(await page.screenshot({ fullPage: true }))
   const text = Object.fromEntries(probes.map(({ key, x, y }) => [key, contrastRatio(point(ink, x, y), point(paint, x, y))]))
   for (const [key, ratio] of Object.entries(text)) assert.ok(ratio >= 4.5, `${width} ${density} ${key}: ${ratio.toFixed(2)}:1`)
-  const { band, heart, lens } = shapes
-  // Compare both continuations near the seam, outside glyphs and before the workday wash.
-  const seams = shapes.segments.slice(1, -1).map(segment => {
-    const x = Math.round(segment.x)
-    const rows = [Math.round(segment.top), Math.round((segment.top + segment.bottom) / 2), Math.round(segment.bottom) - 1]
-    return Math.max(...rows.flatMap(y => [x - 1, x, x + 1].map(px => contrastRatio(point(paint, x - 3, y), point(paint, px, y)))))
-  })
-  assert.equal(shapes.segments.length, 7)
-  assert.ok(Math.max(...seams) <= 1.04, `${width} ${density}: ribbon seams ${JSON.stringify(seams)}`)
+  const { band, evenBand, oddBand, heart, lens } = shapes
   await page.addStyleTag({ content: '.period-band,.memory-mark{visibility:hidden}.today .day-num::before{visibility:hidden}' })
   const ground = await Jimp.read(await page.screenshot({ fullPage: true }))
-  const cx = Math.floor(band.x + band.width / 2)
   const againstGround = (x, y) => contrastRatio(point(paint, x, y), point(ground, x, y))
-  const bandAt = y => againstGround(cx, y)
-  const first = Math.round(band.top)
-  const last = Math.round(band.bottom) - 1
+  assert.equal(shapes.segments.length, 7)
+  // Seamless pinch join at every interior cell seam: midpoint stays luminous across x-1, x, x+1 with no vertical dropout.
+  const seamMins = shapes.segments.slice(1, -1).map(segment => {
+    const x = Math.round(segment.x)
+    const midY = Math.round((segment.top + segment.bottom) / 2)
+    const colPeak = px => Math.max(...[-2, -1, 0, 1, 2].map(dy => againstGround(px, midY + dy)))
+    return Math.min(colPeak(x - 1), colPeak(x), colPeak(x + 1))
+  })
+  assert.ok(Math.min(...seamMins) >= 3, `${width} ${density}: silk pinch dropout at cell seam ${JSON.stringify(seamMins)}`)
+  const scanFold = box => {
+    const cx = Math.floor(box.x + box.width / 2)
+    const y0 = Math.floor(box.y)
+    const y1 = Math.ceil(box.y + box.height)
+    const ratios = []
+    for (let y = y0; y < y1; y++) ratios.push(againstGround(cx, y))
+    const half = Math.floor(ratios.length / 2)
+    const mid0 = Math.floor(ratios.length * 0.4)
+    const mid1 = Math.max(mid0 + 1, Math.ceil(ratios.length * 0.6))
+    const upper = ratios.slice(0, half)
+    const lower = ratios.slice(half)
+    return {
+      topPeak: Math.max(...upper),
+      bottomPeak: Math.max(...lower),
+      upperSum: upper.reduce((a, b) => a + b, 0),
+      lowerSum: lower.reduce((a, b) => a + b, 0),
+      interiorMin: Math.min(...ratios.slice(mid0, mid1))
+    }
+  }
+  const evenFold = scanFold(evenBand)
+  const oddFold = scanFold(oddBand)
+  // Both even and odd folds expose dark jade inside the eye and flip their main coral belly top <-> bottom.
+  assert.ok(evenFold.interiorMin <= 1.15 && oddFold.interiorMin <= 1.15,
+    `${width} ${density}: silk lost open jade interior (even=${evenFold.interiorMin.toFixed(2)}, odd=${oddFold.interiorMin.toFixed(2)})`)
+  assert.ok(evenFold.lowerSum > evenFold.upperSum,
+    `${width} ${density}: even fold belly should bow downward (${evenFold.lowerSum.toFixed(2)} vs ${evenFold.upperSum.toFixed(2)})`)
+  assert.ok(oddFold.upperSum > oddFold.lowerSum,
+    `${width} ${density}: odd fold belly should arch upward (${oddFold.upperSum.toFixed(2)} vs ${oddFold.lowerSum.toFixed(2)})`)
   const light = againstGround(lens.x, lens.y + lens.height / 2)
   const y = lens.y + lens.height / 2
   const shell = []
@@ -187,18 +243,6 @@ async function checkPaint(page, width, density) {
     }
   }
   assert.ok(Math.max(...shell) > 5 && Math.min(...shell) < -24, 'selected pearl needs warm and cool reflections')
-  if (density === 'compact') {
-    const row = Math.floor(band.top + band.height / 2)
-    const samples = Array.from({ length: Math.floor(band.width) - 6 }, (_, dx) => point(paint, band.x + 3 + dx, row))
-    assert.ok(new Set(samples).size > 4, 'the compact ribbon needs crossing highlights along its length')
-    // The two halves of a woven strip tilt in opposite directions.
-    const ridge = fraction => {
-      const x = Math.floor(band.x + fraction * band.width)
-      const green = Array.from({ length: last - first + 1 }, (_, dy) => paint.bitmap.data[((first + dy) * paint.bitmap.width + x) * 4 + 1])
-      return green.indexOf(Math.max(...green))
-    }
-    assert.ok(Math.abs(ridge(.28) - ridge(.72)) >= 2, `${width}: flat ribbon at ${ridge(.28)} and ${ridge(.72)}`)
-  }
   const edges = []
   for (const direction of [-1, 1]) {
     const x = Math.floor(lens.x + direction * (lens.width / 2 - 0.5))
@@ -208,10 +252,17 @@ async function checkPaint(page, width, density) {
       if (b > r && r > g + 8) edges.push(againstGround(x + dx, y))
     }
   }
-  const marks = { heart: againstGround(heart.x + heart.width * 0.67, heart.y + heart.height * 0.42),
-    lens: light, today: Math.max(0, ...edges), ribbonTop: bandAt(first), ribbonBottom: bandAt(last) }
+  const todayBand = scanFold(band)
+  const marks = {
+    heart: againstGround(heart.x + heart.width * 0.67, heart.y + heart.height * 0.42),
+    lens: light,
+    today: Math.max(0, ...edges),
+    silkTop: Math.min(evenFold.topPeak, oddFold.topPeak),
+    silkBottom: Math.min(evenFold.bottomPeak, oddFold.bottomPeak),
+    todaySilk: Math.max(todayBand.topPeak, todayBand.bottomPeak)
+  }
   for (const [key, ratio] of Object.entries(marks)) assert.ok(ratio >= 3, `${width} ${density} ${key}: ${ratio.toFixed(2)}:1`)
-  return { text, marks, maxSeamContrast: Math.max(...seams) }
+  return { text, marks, minSeamContrast: Math.min(...seamMins), evenFold, oddFold }
 }
 
 async function checkLegend(page, width, density, css) {

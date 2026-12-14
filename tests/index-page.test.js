@@ -122,7 +122,7 @@ test('day-cell template reads only its render fields, not projection-only metada
   const fields = [...new Set([...wxml.slice(start, end).matchAll(/\bitem\.([A-Za-z][A-Za-z0-9]*)/g)].map(match => match[1]))].sort()
   assert.deepEqual(fields, [
     'ariaLabel', 'date', 'day', 'holidayName', 'holidayShortName', 'isEmpty', 'isHoliday', 'isMemory', 'isPeriod',
-    'isPredict', 'isToday', 'isWorkday', 'lunarCellText', 'periodOpenEnd', 'periodSegment', 'periodWrapIn', 'periodWrapOut'
+    'isPredict', 'isToday', 'isWorkday', 'lunarCellText', 'periodFold', 'periodOpenEnd', 'periodSegment', 'periodWrapIn', 'periodWrapOut'
   ])
 })
 
@@ -451,19 +451,19 @@ test('home sticky keeps the static D1 default gradient, paired light blur and 1p
   assert.match(sticky, /border-bottom:\s*1px solid rgba\(255,\s*255,\s*255,\s*0\.08\)/)
 })
 
-test('compact density preserves the thicker band and inline-today geometry on a short 6-row month', () => {
+test('compact density preserves the silk slot and inline-today geometry on a short 6-row month', () => {
   const { computeCalendarRowHeight } = require('../utils/calendarRowHeight')
   const wxss = readIndexWxss()
-  assert.match(ruleBody(wxss, '.calendar-density-compact .day-cell'), /height:\s*var\(--calendar-row-height,\s*148rpx\)/)
+  assert.match(ruleBody(wxss, '.calendar-density-compact .day-cell'), /height:\s*var\(--calendar-row-height,\s*156rpx\)/)
   assert.match(ruleBody(wxss, '.home-sticky'), /position:\s*fixed/)
   assert.match(ruleBody(wxss, '.home-status.neutral'), /color:\s*var\(--text-secondary\)/)
   assert.doesNotMatch(ruleBody(wxss, '.home-status.neutral'), /#F97373|249,\s*115,\s*115/)
   const row = computeCalendarRowHeight({ viewportWidth: 375, viewportHeight: 619, navBarHeightPx: 64, density: 'compact', days: Array.from({ length: 42 }, () => ({ isEmpty: true })) })
-  assert.equal(row.heightPx, 54)
+  assert.equal(row.heightPx, 58)
   assert.equal(row.infoMerged, true)
   assert.equal(row.actionsFit, false)
   assert.ok(row.heightPx >= row.contentMinPx)
-  assert.ok(row.heightPx <= 74)
+  assert.ok(row.heightPx <= 78)
 })
 
 test('home skeleton mirrors the real content margins, sticky slot and ledger row height', () => {

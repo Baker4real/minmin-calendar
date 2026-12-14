@@ -573,16 +573,16 @@ test('the cell slot ledger is the CSS stack and each layout holds its content ex
   const { CALENDAR_LEDGER, calendarCellContentMinRpx } = require('../utils/calendarRowHeight')
   const wxss = readWxss()
   // 完整：4 + 日期32 + 农历2+34 + 节日0+38 + 标记4+30，「预」垂出12再留格底3 → 159
-  // 清爽：居中的 日期38 + 细条2+12 + 节日2+34 + 标记6+30，内边距4/12；「预」垂出12再留格底3 → 146
-  // 合并：顶对齐8 + 日期38 + 细条2+12 + 信息行2+42 + 4 → 108
-  const expectedMin = { full: 159, compact: 146, merged: 108 }
+  // 清爽：居中的 日期38 + 丝缎2+20 + 节日2+34 + 标记6+30，内边距4/12；「预」垂出12再留格底3 → 154
+  // 合并：顶对齐8 + 日期38 + 丝缎2+20 + 信息行2+42 + 4 → 116
+  const expectedMin = { full: 159, compact: 154, merged: 116 }
   for (const layout of Object.keys(CELL_LAYOUT_SELECTORS)) {
     assert.deepEqual(CALENDAR_LEDGER.cellRpx[layout], cssCellLayout(wxss, layout), `${layout} ledger must equal the CSS slots`)
     const min = calendarCellContentMinRpx(layout)
     assert.equal(min, expectedMin[layout], `${layout} content minimum`)
     assert.ok(cellHoldsContent(layout, min, wxss), `${layout} content must fit at its ${min}rpx minimum`)
     assert.ok(!cellHoldsContent(layout, min - 1, wxss), `${layout} minimum ${min}rpx must be tight`)
-    const cap = layout === 'full' ? 160 : 148
+    const cap = layout === 'full' ? 160 : 156
     assert.ok(min <= cap, `${layout} minimum ${min}rpx must stay under the ${cap}rpx cap`)
   }
   assert.equal(CALENDAR_LEDGER.predictMarkRpx, declarationRpx(ruleBody(wxss, '.predict-mark'), 'height'))
@@ -693,7 +693,7 @@ test('compact period bands keep visible thickness at narrow widths instead of re
   const full = declarationRpx(ruleBody(wxss, '.period-slot'), 'height')
   for (const width of [320, 375, 430]) {
     const heightPx = Math.floor(compact * width / 750)
-    assert.ok(heightPx >= 5, `at ${width}px the compact period band is only ${heightPx}px thick and loses its rounded ends`)
+    assert.ok(heightPx >= 8, `at ${width}px the compact period silk is only ${heightPx}px tall and loses its open fold`)
   }
   assert.ok(compact < full, 'the compact band remains slimmer than the lunar-line band')
 })
@@ -839,7 +839,7 @@ test('today is a compact capsule around the date number and never paints the who
     full: declarationRpx(ruleBody(wxss, '.day-num'), 'font-size'),
     compact: declarationRpx(ruleBody(wxss, '.calendar-density-compact .day-num'), 'font-size')
   }
-  const layouts = [['full', 'full', 160], ['compact', 'compact', 148], ['merged', 'compact', 148]]
+  const layouts = [['full', 'full', 160], ['compact', 'compact', 156], ['merged', 'compact', 156]]
     .map(([layout, density, cap]) => ({ layout, density, heights: [calendarCellContentMinRpx(layout), cap] }))
   // 一档排版在某个行高下日期行盒的顶和高，以及紧挨的下一槽字框的顶：完整密度是农历，农历字框从行盒顶加半行距开始；
   // 清爽是节日/调休，合并是信息行，「班」「预」胶囊占满自己的槽，从槽顶就有底色
@@ -903,7 +903,7 @@ test('today is a compact capsule around the date number and never paints the who
   }
 })
 
-// 行高变量缺省时，CSS 退回的就是账本上限：完整 160rpx、清爽 148rpx（合并信息行沿用清爽格的高度规则）
+// 行高变量缺省时，CSS 退回的就是账本上限：完整 160rpx、清爽 156rpx（合并信息行沿用清爽格的高度规则）
 test('the CSS row-height fallbacks are the ledger caps for both densities', () => {
   const { CALENDAR_ROW_CAP_RPX } = require('../utils/calendarRowHeight')
   const wxss = readWxss()
@@ -913,7 +913,7 @@ test('the CSS row-height fallbacks are the ledger caps for both densities', () =
   assert.match(compact, /height:\s*var\(--calendar-row-height,\s*\d+rpx\)/)
   assert.equal(declarationRpx(full, 'height'), CALENDAR_ROW_CAP_RPX.full)
   assert.equal(declarationRpx(compact, 'height'), CALENDAR_ROW_CAP_RPX.compact)
-  assert.deepEqual(CALENDAR_ROW_CAP_RPX, { full: 160, compact: 148 })
+  assert.deepEqual(CALENDAR_ROW_CAP_RPX, { full: 160, compact: 156 })
   assert.doesNotMatch(ruleBody(wxss, '.calendar-info-merged .day-cell'), /height:/)
 })
 
@@ -952,46 +952,43 @@ test('full density first-screen stack stays within the ratcheted budget', () => 
   )
 })
 
-test('period band uses the breathable full-density slot and caps the open end without animating', () => {
+test('period silk uses transparent alternating folds with true-endpoint stars and no pill caps or default animation', () => {
   const wxss = readWxss()
   const band = ruleBody(wxss, '.period-band')
   assert.match(band, /inset:\s*0\s+0\s+auto/)
   assert.match(band, /height:\s*100%/)
-  const fullSlot = ruleBody(wxss, '.period-slot')
-  assert.match(fullSlot, /top:\s*40rpx/)
-  assert.match(fullSlot, /height:\s*30rpx/)
-  assert.match(band, /background:\s*rgba\(255,\s*171,\s*159,\s*0\.(?:1[89]|2[0-4])\)/)
+  assert.match(band, /background:\s*transparent/)
+  assert.match(band, /border:\s*0/)
+  assert.match(band, /border-radius:\s*0/)
   assert.doesNotMatch(band, /transition\s*:/)
   assert.doesNotMatch(band, /animation\s*:/)
 
+  const fullSlot = ruleBody(wxss, '.period-slot')
+  assert.match(fullSlot, /top:\s*40rpx/)
+  assert.match(fullSlot, /height:\s*30rpx/)
+  assert.match(fullSlot, /pointer-events:\s*none/)
+
   const compactSlot = ruleBody(wxss, '.calendar-density-compact .period-slot')
-  assert.match(compactSlot, /height:\s*12rpx/)
+  assert.match(compactSlot, /height:\s*20rpx/)
   assert.match(compactSlot, /margin-top:\s*2rpx/)
 
   const cell = ruleBody(wxss, '.day-cell.period')
   assert.match(cell, /border-radius:\s*0/)
 
-  const start = ruleBody(wxss, '.day-cell.period-start .period-band')
-  assert.match(start, /border-top-left-radius:\s*var\(--radius-full\)/)
-  assert.match(start, /border-bottom-left-radius:\s*var\(--radius-full\)/)
-  assert.match(start, /border-top-right-radius:\s*0/)
-  assert.match(start, /border-bottom-right-radius:\s*0/)
+  const oddFold = ruleBody(wxss, '.day-cell.period-fold-odd .period-slot .period-band::before')
+  assert.match(oddFold, /transform:\s*scaleY\(-1\)/)
 
-  const middle = ruleBody(wxss, '.day-cell.period-middle .period-band')
-  assert.match(middle, /border-radius:\s*0/)
-
-  const end = ruleBody(wxss, '.day-cell.period-end .period-band')
-  assert.match(end, /border-top-right-radius:\s*var\(--radius-full\)/)
-  assert.match(end, /border-bottom-right-radius:\s*var\(--radius-full\)/)
-  assert.match(end, /border-top-left-radius:\s*0/)
-  assert.match(end, /border-bottom-left-radius:\s*0/)
-
-  const single = ruleBody(wxss, '.day-cell.period-single .period-band')
-  assert.match(single, /border-radius:\s*var\(--radius-full\)/)
-
-  const openEnd = ruleBody(wxss, '.day-cell.period-open .period-slot .period-band')
-  assert.match(openEnd, /border-top-right-radius:\s*0/)
-  assert.match(openEnd, /border-bottom-right-radius:\s*0/)
+  // No per-cell pill caps or 3rpx wrap-fold corners on calendar period bands
+  for (const rule of require('./designTokens').parseWxssRules(wxss)) {
+    for (const selector of rule.selectors) {
+      if (!/\.day-cell\.period/.test(selector) || !selector.includes('.period-band')) continue
+      for (const prop of ['border-radius', 'border-top-left-radius', 'border-bottom-left-radius', 'border-top-right-radius', 'border-bottom-right-radius']) {
+        if (prop in rule.decls) {
+          assert.equal(rule.decls[prop], '0', `${selector} must not add pill/corner caps via ${prop}`)
+        }
+      }
+    }
+  }
 })
 
 test('period band containment leaves neighboring cells readable and never extends across a row fold', () => {
@@ -1042,7 +1039,7 @@ test('legend samples are calendar cells on the grid glass', () => {
   assert.equal(anchoredDeclaration(legend, 'pointer-events'), 'none')
   assert.doesNotMatch(wxss, /\.legend-[^{}]*\s\.(?:period-band|period-slot|predict-mark)\s*\{/)
   assert.equal(declarationRpx(ruleBody(wxss, '.period-slot'), 'height'), 30)
-  assert.equal(declarationRpx(ruleBody(wxss, '.calendar-density-compact .period-slot'), 'height'), 12)
+  assert.equal(declarationRpx(ruleBody(wxss, '.calendar-density-compact .period-slot'), 'height'), 20)
 })
 
 test('legend prediction and compact today samples share the calendar cell alignment', () => {
