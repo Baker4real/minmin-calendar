@@ -2012,7 +2012,7 @@ test('memory letter saves from Home and Records without replacing a same-day ent
   await app.dispatch(writing, 'onNoteInput', value(draft))
   await app.dispatch(writing, 'goBack')
   await app.flush()
-  privateHome('无记录')
+  privateHome('9月12⁠日')
   const resumed = await startLetter()
   assert.equal(app.rendered(resumed).note, draft)
   await app.dispatch(resumed, 'onNoteInput', value(first.note))

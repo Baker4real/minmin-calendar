@@ -110,7 +110,7 @@ test('homepage stacks navbar legend, sticky month and status, calendar, record a
   assert.doesNotMatch(wxml, /periods\.length|memories\.length|dayDetailsByDate/)
   assert.match(wxml, /wx:if="\{\{hasRecords\}\}"[\s\S]*class="month-summary"/)
   assert.match(wxml, /wx:if="\{\{!hasRecords\}\}" class="empty-state empty-guide"/)
-  assert.match(wxml, /class="empty-guide-text">点今天或过去的一天开始记录</)
+  assert.match(wxml, /class="empty-guide-text">选好日期，再点这一天开始记录</)
   assert.doesNotMatch(wxml, /任意一天/)
 })
 
@@ -193,7 +193,8 @@ test('day sheet record actions and details retain their visible and accessible b
   assert.match(wxml, /bindtap="onDayRecordTap"/)
   const daySheetAt = wxml.indexOf('sheet-slide-dayActions')
   assert.ok(daySheetAt > 0)
-  assert.match(wxml.slice(0, daySheetAt), /bindtap="openSelectedDay"[^>]*>[\s\S]*>查看详情<\/text>/)
+  assert.match(wxml.slice(0, daySheetAt), /class="date-dial"[^>]*bindtap="openSelectedDay"[^>]*aria-label="\{\{dateDial\.label\}\}，\{\{selectedDayActionLabel\}\}"/)
+  assert.match(wxml.slice(0, daySheetAt), /class="day-summary"[^>]*bindtap="openSelectedDay"[^>]*aria-label="\{\{selectedDayAriaLabel\}\}"[^>]*>[\s\S]*class="day-summary-link">\{\{selectedDayActionLabel\}\}<\/text>/)
   assert.doesNotMatch(wxml.slice(daySheetAt), /查看详情/)
   assert.doesNotMatch(wxml, /data-action="detail"/)
   assert.doesNotMatch(wxml, /当天无记录|selectedDayDetail\.empty/)

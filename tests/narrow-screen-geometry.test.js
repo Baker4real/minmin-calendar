@@ -1674,3 +1674,42 @@ test('period rows keep horizontal separation and protect their trailing controls
     assert.equal(decls['white-space'], 'nowrap', `${selector} stays on one line`)
   }
 })
+
+test('day summary keeps its action link unshrunk and fits all 7 states in a 320px row', () => {
+  const { buildHomeCalendarState } = require('../utils/homeCalendarState')
+  const appTokens = readAppTokens()
+  const rules = parseWxssRules(readRepo('pages/index/index.wxss'))
+  const iconRules = parseWxssRules(readRepo('pages/shared/vector-icons.wxss'))
+  const content = findDecls(rules, '.content')
+  const summary = findDecls(rules, '.day-summary')
+  const count = findDecls(rules, '.day-summary-count')
+  const link = findDecls(rules, '.day-summary-link')
+  assert.ok(rpxNumber(summary, 'min-height') >= 88)
+  assert.equal(link.flex, 'none', '.day-summary-link must not shrink on narrow widths')
+  const gapRpx = tokenRpx(summary.gap, appTokens)
+  const arrowRpx = rpxNumber(findDecls(iconRules, '.ui-icon-24'), 'width')
+  const countFont = fontSizeRpx(count, appTokens)
+  const linkFont = fontSizeRpx(link, appTokens)
+  const availableRpx = 750 - 2 * horizontalPaddingRpx(content, appTokens)[0]
+  const widthRpx = (copy, fontRpx) => [...copy].reduce((sum, ch) => sum + (ch === String.fromCharCode(0x2060) ? 0 : /\d/.test(ch) ? 0.6 : /\s/.test(ch) ? 0.5 : 1), 0) * fontRpx
+  const states = [
+    buildHomeCalendarState({ year: 2026, month: 5, today: '2026-06-22', targetDay: 22 }),
+    buildHomeCalendarState({ year: 2026, month: 5, today: '2026-06-22', targetDay: 16 }),
+    buildHomeCalendarState({
+      year: 2026, month: 5, today: '2026-06-22', targetDay: 12,
+      periods: [{ _id: 'p1', startDate: '2026-06-12', endDate: '2026-06-12' }],
+      memories: [{ _id: 'm1', date: '2026-06-12' }, { _id: 'm2', date: '2026-06-12' }]
+    }),
+    buildHomeCalendarState({
+      year: 2026, month: 5, today: '2026-06-22', targetDay: 12,
+      periodsSynced: false, memoriesSynced: false,
+      memories: [{ _id: 'm1', date: '2026-06-12' }]
+    }),
+    buildHomeCalendarState({ year: 2027, month: 11, today: '2026-06-22', targetDay: 28 })
+  ]
+  for (const state of states) {
+    const requiredRpx = widthRpx(state.selectedDaySummary, countFont) + gapRpx +
+      widthRpx(state.selectedDayActionLabel, linkFont) + gapRpx + arrowRpx
+    assert.ok(requiredRpx <= availableRpx, `「${state.selectedDaySummary} ${state.selectedDayActionLabel}」 needs ${requiredRpx.toFixed(1)}rpx > ${availableRpx}rpx`)
+  }
+})

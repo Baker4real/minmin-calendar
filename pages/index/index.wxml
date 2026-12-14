@@ -277,7 +277,7 @@ module.exports = {
       </block>
     </view>
     <view class="dial-row">
-      <button class="date-dial" style="width:{{dialSizePx}}px;height:{{dialSizePx}}px" bindtap="openSelectedDay" aria-role="button" aria-label="{{dateDial.label}}，查看详情" hover-start-time="20" hover-stay-time="70" hover-class="date-dial-hover">
+      <button class="date-dial" style="width:{{dialSizePx}}px;height:{{dialSizePx}}px" bindtap="openSelectedDay" aria-role="button" aria-label="{{dateDial.label}}，{{selectedDayActionLabel}}" hover-start-time="20" hover-stay-time="70" hover-class="date-dial-hover">
         <view wx:for="{{dialMarks}}" wx:key="*this" wx:if="{{dateDial.monthLength >= item}}" class="dial-tick {{dateDial.day >= item ? 'lit' : ''}}" style="transform:rotate({{360 * (item - 0.5) / dateDial.monthLength}}deg)" aria-hidden="true"></view>
         <view class="dial-light" style="transform:rotate({{360 * dateDial.day / dateDial.monthLength}}deg)" aria-hidden="true"></view>
         <canvas wx:if="{{!calendarReducedMotion && !pageObscured && !pageHidden}}" class="dial-canvas {{dialPainted ? 'painted' : ''}}" type="2d" aria-hidden="true" disable-scroll="{{false}}"></canvas>
@@ -285,9 +285,9 @@ module.exports = {
         <text class="dial-weekday" aria-hidden="true">{{dateDial.weekday}}</text>
       </button>
     </view>
-    <view class="day-summary" bindtap="openSelectedDay" aria-role="button" aria-label="{{selectedDateLabel}}，{{selectedDaySummary}}，查看详情" hover-start-time="20" hover-stay-time="70" hover-class="day-summary-hover">
+    <view class="day-summary" bindtap="openSelectedDay" aria-role="button" aria-label="{{selectedDayAriaLabel}}" hover-start-time="20" hover-stay-time="70" hover-class="day-summary-hover">
       <text class="day-summary-count">{{selectedDaySummary}}</text>
-      <text class="day-summary-link">查看详情</text>
+      <text class="day-summary-link">{{selectedDayActionLabel}}</text>
       <view class="ui-icon ui-icon-right ui-icon-24" aria-hidden="true"></view>
     </view>
     <view class="home-sticky status-dock">
@@ -398,7 +398,7 @@ module.exports = {
     </view>
 
     <view wx:if="{{!hasRecords}}" class="empty-state empty-guide">
-      <text class="empty-guide-text">点今天或过去的一天开始记录</text>
+      <text class="empty-guide-text">选好日期，再点这一天开始记录</text>
     </view>
   </view>
 
