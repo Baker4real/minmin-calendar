@@ -205,7 +205,7 @@
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-body);
   color: var(--text-secondary);
-  overflow-wrap: normal;
+  overflow-wrap: break-word;
 }
 .confirmation-actions {
   display: flex;
@@ -233,6 +233,16 @@
 .confirmation-secondary.confirmation-secondary-hover {
   transform: scale(0.96);
   background-color: rgba(255,171,159,0.08);
+  transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
+}
+.confirmation-danger-actions .confirmation-secondary {
+  color: var(--text-primary);
+  background: var(--aurora-bg);
+  border: 1px solid var(--glass-border);
+}
+.confirmation-danger-actions .confirmation-secondary:active,
+.confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover {
+  background-color: rgba(227,243,235,0.08);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
 .date-picker-columns {
@@ -325,7 +335,9 @@ button.date-picker-confirm::after {
   .sheet-close:active .sheet-close-surface,
   .sheet-close.sheet-close-hover .sheet-close-surface,
   .confirmation-secondary:active,
-  .confirmation-secondary.confirmation-secondary-hover {
+  .confirmation-secondary.confirmation-secondary-hover,
+  .confirmation-danger-actions .confirmation-secondary:active,
+  .confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover {
     transition: none;
   }
 }

@@ -93,6 +93,15 @@ const EDIT_KINDS = {
         return util.formatDisplayDateRange(state.startDate, state.endDate, { today })
       }
       return util.formatDisplayDate(state.startDate, { today })
+    },
+    confirmSummary(record, today) {
+      const detail = cycle.decoratePeriod(record, { today })
+      return [
+        detail.durationText,
+        detail.flowLabel ? `经量 ${detail.flowLabel}` : '',
+        detail.symptomText,
+        cycle.recordNoteSummary(record.note)
+      ].filter(Boolean).join(' · ')
     }
   },
   memory: {
@@ -120,16 +129,17 @@ const EDIT_KINDS = {
     successIcon: 'none',
     confirmName: '删除欢乐时光确认',
     confirmTitle: '删除这条欢乐时光？',
-    confirmDate: ({ date }, today) => util.formatDisplayDate(date, { today })
+    confirmDate: ({ date }, today) => util.formatDisplayDate(date, { today }),
+    confirmSummary: ({ note }) => cycle.recordNoteSummary(note)
   }
 }
 
-const DELETE_CONSEQUENCE = '删除后你们两人的日历里都会移除'
-function deleteContent(authorLabel) {
+const DELETE_CONSEQUENCE = '删除后，你和 TA 都将看不到这条记录'
+function deleteContent(summary, authorLabel) {
   const authorSentence = authorLabel === 'TA 记的'
     ? '这条是 TA 记的'
     : authorLabel === '我记的' ? '这条是你记的' : ''
-  return [authorSentence, DELETE_CONSEQUENCE].filter(Boolean).join('；')
+  return [summary, authorSentence, DELETE_CONSEQUENCE].filter(Boolean).join('；')
 }
 const DELETE_ACTIONS = [
   { id: 'confirm', text: '删除', kind: 'danger' },
@@ -154,6 +164,9 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     return recordDraft.pickDraftFields(normalized, config.draftFields)
   }
   let baseline = normalizedDraftFields(routeState)
+  let deleteBaseline = kind === 'period' && route.intent === 'complete'
+    ? { ...baseline, status: 'ongoing', endDate: '' }
+    : baseline
   const storedDraft = recordDraft.readDraft(storage, draftKey)
   const restoredDraft = storedDraft && (routeState.isEdit || (draftRoom && storedDraft.roomCode === draftRoom
     && storedDraft[config.dateField] === routeState[config.dateField]))
@@ -324,6 +337,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     formRoom = room.getRoomCode()
     draftKey = recordDraft.buildDraftKey({ collection: config.collection, id: form.id })
     baseline = normalizedDraftFields(form)
+    deleteBaseline = baseline
     recordDraft.clearDraft(storage, draftKey)
     draftDiscarded = false
     publish({ ...form, pageTitle: config.pageTitle(form), draftRestored: false, fieldErrors: {} })
@@ -446,11 +460,12 @@ function openRecordEditSession({ kind, route, render, confirm }) {
       if (changedRoom()) return leaveStaleForm()
       deleteConfirming = true
       try {
+        const currentToday = today()
         const confirmed = await confirm({
           name: config.confirmName,
           title: config.confirmTitle,
-          dateText: config.confirmDate(state, today()),
-          content: deleteContent(state.authorLabel),
+          dateText: config.confirmDate(deleteBaseline, currentToday),
+          content: deleteContent(config.confirmSummary(deleteBaseline, currentToday), state.authorLabel),
           actions: DELETE_ACTIONS
         })
         if (unloaded || confirmed !== 'confirm') return { kind: 'cancelled' }

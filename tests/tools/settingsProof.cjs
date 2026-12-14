@@ -123,41 +123,92 @@ async function replay(browser, width, height, results) {
         metrics.badgeContrast = await checkTextContrast(page.locator('.room-member-badge'))
       }
       if (state === 'paired') {
-        const pending = tapExport(app, settings)
-        await app.settle()
-        const data = app.rendered(settings)
-        assert.equal(app.tabBar.visible, false, 'the confirmation covers the native tab bar')
-        await page.setViewportSize({ width, height })
-        const panel = source.match(/<view wx:if="\{\{confirmationMounted\}\}"[\s\S]*?<\/scroll-view>\s*<\/view>\s*<\/view>\s*<\/view>/)[0]
-        const sheet = panel.replace(/<block wx:for="\{\{confirmationActions\}\}"[^>]*>([\s\S]*?)<\/block>/, (_, options) => {
-          const buttons = options.match(/<view .*?<\/view>/g)
-          return data.confirmationActions.map(item => renderWxmlAttribute(buttons[item.kind === 'primary' ? 1 : 2], { item })).join('')
-        }).replace(/<text wx:if="[^"]*"[^>]*>[^<]*<\/text>/g, '')
-        await page.locator('.page').evaluate((root, fragment) => root.insertAdjacentHTML('beforeend', fragment),
-          renderWxmlAttribute(sheet, { ...data, sheetDrag: {}, sheetPhase: data.confirmationPhase, sheetCovered: false }))
-        const buttons = page.locator('.confirmation-action')
-        assert.deepEqual(await buttons.allTextContents(), ['开始导出', '取消'])
-        metrics.cancelContrast = await checkTextContrast(buttons.last())
-        metrics.exportContrast = await checkTextContrast(buttons.first())
-        for (const button of await buttons.all()) {
-          assert.ok(await button.evaluate(node => {
-            const r = node.getBoundingClientRect()
-            return r.height >= 88 * innerWidth / 750 && node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
-          }), 'export sheet action clipped')
+        async function verifyConfirmation({ open, expectedButtons, screenshotName, expectDanger, expectPrimary }) {
+          const pending = open()
+          await app.settle()
+          const data = app.rendered(settings)
+          assert.equal(data.confirmationHasDanger, expectDanger, `${screenshotName} confirmationHasDanger`)
+          assert.equal(app.tabBar.visible, false, 'the confirmation covers the native tab bar')
+          await page.setViewportSize({ width, height })
+          const panel = source.match(/<view wx:if="\{\{confirmationMounted\}\}"[\s\S]*?<\/scroll-view>\s*<\/view>\s*<\/view>\s*<\/view>/)[0]
+          const sheet = panel.replace(/<block wx:for="\{\{confirmationActions\}\}"[^>]*>([\s\S]*?)<\/block>/, (_, options) => {
+            const buttons = options.match(/<view .*?<\/view>/g)
+            return data.confirmationActions.map(item =>
+              renderWxmlAttribute(buttons[item.kind === 'danger' ? 0 : item.kind === 'primary' ? 1 : 2], { item })
+            ).join('')
+          }).replace(/<text wx:if="[^"]*"[^>]*>[^<]*<\/text>/g, '')
+          await page.locator('.page').evaluate((root, fragment) => root.insertAdjacentHTML('beforeend', fragment),
+            renderWxmlAttribute(sheet, { ...data, sheetDrag: {}, sheetPhase: data.confirmationPhase, sheetCovered: false }))
+          const host = page.locator('.sheet-host').last()
+          const buttons = host.locator('.confirmation-action')
+          assert.deepEqual(await buttons.allTextContents(), expectedButtons)
+          assert.equal(await host.locator('.btn-danger').count(), expectDanger ? 1 : 0, `${screenshotName} danger action count`)
+          assert.equal(await host.locator('.btn-premium').count(), expectPrimary ? 1 : 0, `${screenshotName} primary action count`)
+          assert.equal(await host.locator('.confirmation-danger-actions').count(), expectDanger ? 1 : 0, `${screenshotName} danger actions class`)
+          const cancelContrast = await checkTextContrast(buttons.last())
+          const leadContrast = await checkTextContrast(buttons.first())
+          if (expectDanger) {
+            const cancelStyle = await buttons.last().evaluate(node => {
+              const s = getComputedStyle(node)
+              return { color: s.color, backgroundColor: s.backgroundColor, borderColor: s.borderColor }
+            })
+            assert.equal(cancelStyle.color, 'rgb(227, 243, 235)', 'danger cancel uses pearl text')
+            assert.equal(cancelStyle.backgroundColor, 'rgb(10, 27, 27)', 'danger cancel uses jade fill')
+            assert.equal(cancelStyle.borderColor, 'rgba(255, 255, 255, 0.12)', 'danger cancel uses light border')
+          }
+          for (const button of await buttons.all()) {
+            const checkResult = await button.evaluate(node => {
+              const r = node.getBoundingClientRect()
+              const minH = 88 * innerWidth / 750
+              const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+              return { text: node.textContent, height: r.height, minH, hitOk: node.contains(hit), hitClass: hit ? hit.className : null }
+            })
+            assert.ok(checkResult.height >= checkResult.minH - 0.1 && checkResult.hitOk, `${screenshotName} action clipped: ${JSON.stringify(checkResult)}`)
+          }
+          const sheetBox = await host.locator('.confirmation-panel').boundingBox()
+          const firstBox = await buttons.first().boundingBox()
+          const cancelBox = await buttons.last().boundingBox()
+          assert.ok(firstBox.y + firstBox.height < cancelBox.y && Math.abs(firstBox.width - cancelBox.width) < 1)
+          const bottomClearance = height - cancelBox.y - cancelBox.height
+          assert.ok(bottomClearance >= safeBottom && sheetBox.y + sheetBox.height < height, `${screenshotName} must clear the system inset`)
+          await page.screenshot({ path: path.join(out, `${width}-${screenshotName}.png`) })
+          await host.evaluate(node => node.remove())
+          await app.dispatch(settings, 'onConfirmationClose')
+          await app.advance(200)
+          await pending
+          assert.equal(app.tabBar.visible, true)
+          await page.setViewportSize({ width, height: windowHeight })
+          return { sheetBox, safeBottom, bottomClearance, leadContrast, cancelContrast }
         }
-        const sheetBox = await page.locator('.confirmation-panel').boundingBox()
-        const primary = await buttons.first().boundingBox()
-        const cancel = await buttons.last().boundingBox()
-        assert.ok(primary.y + primary.height < cancel.y && Math.abs(primary.width - cancel.width) < 1)
-        const bottomClearance = height - cancel.y - cancel.height
-        assert.ok(bottomClearance >= safeBottom && sheetBox.y + sheetBox.height < height, 'export must clear the system inset')
-        metrics.exportSheet = { ...sheetBox, safeBottom, bottomClearance }
-        await page.screenshot({ path: path.join(out, width + '-export.png') })
-        await app.dispatch(settings, 'onConfirmationClose')
-        await app.advance(200)
-        await pending
-        assert.equal(app.tabBar.visible, true)
-        await page.setViewportSize({ width, height: windowHeight })
+
+        const exported = await verifyConfirmation({
+          open: () => tapExport(app, settings),
+          expectedButtons: ['开始导出', '取消'],
+          screenshotName: 'export',
+          expectDanger: false,
+          expectPrimary: true
+        })
+        metrics.cancelContrast = exported.cancelContrast
+        metrics.exportContrast = exported.leadContrast
+        metrics.exportSheet = { ...exported.sheetBox, safeBottom: exported.safeBottom, bottomClearance: exported.bottomClearance }
+
+        const resynced = await verifyConfirmation({
+          open: () => app.dispatch(settings, 'clearData'),
+          expectedButtons: ['重新同步', '取消'],
+          screenshotName: 'resync',
+          expectDanger: false,
+          expectPrimary: true
+        })
+        metrics.resyncSheet = { leadContrast: resynced.leadContrast, cancelContrast: resynced.cancelContrast }
+
+        const unbound = await verifyConfirmation({
+          open: () => app.dispatch(settings, 'unbind'),
+          expectedButtons: ['解除绑定', '取消'],
+          screenshotName: 'unbind',
+          expectDanger: true,
+          expectPrimary: false
+        })
+        metrics.unbindSheet = { leadContrast: unbound.leadContrast, cancelContrast: unbound.cancelContrast }
       }
       results.push({ width, height, windowHeight, state, file, ...metrics })
       if (lookup) {
