@@ -44,6 +44,7 @@ function confirmationSheetData() {
     confirmationDateText: '',
     confirmationContent: '',
     confirmationActions: [],
+    confirmationHasDanger: false,
     confirmationDragClear: { token: 0, action: '', sheet: 'confirmation' },
     pageObscured: false,
     sheetExitGuard: false
@@ -73,7 +74,8 @@ function confirmationSheet(page) {
       confirmationTitle: '',
       confirmationDateText: '',
       confirmationContent: '',
-      confirmationActions: []
+      confirmationActions: [],
+      confirmationHasDanger: false
     })
   }
 
@@ -107,7 +109,8 @@ function confirmationSheet(page) {
           confirmationTitle: title,
           confirmationDateText: dateText,
           confirmationContent: content,
-          confirmationActions: actions
+          confirmationActions: actions,
+          confirmationHasDanger: Array.isArray(actions) && actions.some(action => action && action.kind === 'danger')
         })
       })
     },

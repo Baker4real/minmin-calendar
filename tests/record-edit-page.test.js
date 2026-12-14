@@ -111,9 +111,13 @@ test('paired entries show the routed author and delete confirmation sentence; un
         assert.equal(page.data.authorLabel, paired ? 'TA 记的' : undefined)
         const cancelled = app.dispatch(page, 'delete')
         await app.settle()
-        assert.equal(page.data.confirmationContent, paired
-          ? '这条是 TA 记的；删除后你们两人的日历里都会移除'
-          : '删除后你们两人的日历里都会移除')
+        assert.equal(page.data.confirmationContent, spec.kind === 'period'
+          ? (paired
+            ? '3\xA0天；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录'
+            : '3\xA0天；删除后，你和 TA 都将看不到这条记录')
+          : (paired
+            ? '这条是 TA 记的；删除后，你和 TA 都将看不到这条记录'
+            : '删除后，你和 TA 都将看不到这条记录'))
         await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'cancel' }))
         await app.advance(200)
         await cancelled
@@ -1405,6 +1409,7 @@ for (const choice of [
       { id: 'create', text: '仍然新建', kind: 'secondary' },
       { id: 'cancel', text: '取消', kind: 'secondary' }
     ])
+    assert.equal(page.data.confirmationHasDanger, false, 'overlap confirmation keeps primary/secondary styling')
     assert.equal(page.data.confirmationPhase, 'open')
     assert.deepEqual(app.wx.modals, [], 'overlap confirmation must not call native showModal')
     await app.dispatch(page, 'save')
@@ -2930,11 +2935,14 @@ for (const spec of records) {
     assert.equal(page.data.confirmationTitle, spec.deleteTitle)
     if (spec.kind === 'period') assert.match(page.data.confirmationDateText, /^9月18⁠日.*9月20⁠日$/)
     else assert.equal(page.data.confirmationDateText, '9月20⁠日')
-    assert.equal(page.data.confirmationContent, '删除后你们两人的日历里都会移除')
+    assert.equal(page.data.confirmationContent, spec.kind === 'period'
+      ? '3\xA0天；删除后，你和 TA 都将看不到这条记录'
+      : '删除后，你和 TA 都将看不到这条记录')
     assert.deepEqual(page.data.confirmationActions, [
       { id: 'confirm', text: '删除', kind: 'danger' },
       { id: 'cancel', text: '取消', kind: 'secondary' }
     ])
+    assert.equal(page.data.confirmationHasDanger, true, 'delete confirmation uses danger-sheet cancel styling')
     assert.equal(page.data.confirmationPhase, 'open')
     assert.equal(page.data.pageObscured, true)
     assert.equal(page.data.deleting, false)
@@ -2945,9 +2953,12 @@ for (const spec of records) {
     await app.advance(200)
     await cancelled
     assert.equal(page.data.confirmationMounted, false)
+    assert.equal(page.data.confirmationHasDanger, false)
     assert.equal(page.data.pageObscured, false)
     assert.deepEqual(writes(app), [])
     assert.equal(cell(home)[spec.marker], true)
+    assert.equal(page.data.note, '删除前的草稿', 'cancelling delete keeps unsaved form input intact')
+    assert.equal(JSON.parse(app.storage[draftKey(spec, 'deleted')]).note, '删除前的草稿', 'cancelling delete keeps the saved draft intact')
 
     const pending = cloudRoute(app, spec, 'remove').defer()
     const deleting = app.dispatch(page, 'delete')
@@ -3074,6 +3085,53 @@ for (const spec of records) {
     assert.equal(app.wx.modals.length, 0)
     assert.equal(app.currentPage, page)
     assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 0)
+  })
+
+  test(`${spec.kind}: rapid-tapping delete confirm in open and leaving phases issues one cloud write and allows retry on failure`, async (t) => {
+    const app = setup(t)
+    const saved = { _id: 'rapid', ...spec.payload }
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
+    const { home, page } = await openEditor(app, spec, { id: 'rapid', ...spec.fields })
+    const firstPending = cloudRoute(app, spec, 'remove').defer()
+
+    const firstAttempt = app.dispatch(page, 'delete')
+    await app.settle()
+    assert.equal(page.data.confirmationPhase, 'open')
+    await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'confirm' }))
+    assert.equal(page.data.confirmationPhase, 'leaving')
+    await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'confirm' }))
+    await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'cancel' }))
+    await app.advance(200)
+    await app.settle()
+
+    assert.equal(writes(app).length, 1, 'rapid-tapping confirm sends exactly one cloud remove')
+    assert.equal(app.rendered(page).deleting, true, 'deleting progress state is rendered while request is in flight')
+    const deleteControls = wxmlOpeningTags(readSource(path.join(__dirname, `../pages/${spec.kind}/edit/edit.wxml`), 'utf8'))
+    const deletingBtn = deleteControls.find(tag => tag.classes.includes('loading') && tag.classes.includes('btn-danger'))
+    assert.ok(deletingBtn, 'shared delete control defines an explicit deleting loading state')
+    assert.equal(deletingBtn.attrs['aria-disabled'], 'true')
+
+    app.respondNext('showModal', { confirm: true })
+    firstPending.reject(new Error('network down'))
+    await firstAttempt
+    assert.equal(app.wx.toasts.length, 0, 'failed delete must never claim success')
+    assert.equal(page.data.deleting, false)
+    assert.equal(page.data.submitted, false)
+    assert.equal(cell(home)[spec.marker], true)
+
+    cloudRoute(app, spec, 'remove').reply({ code: 0 })
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [] })
+    const retryAttempt = app.dispatch(page, 'delete')
+    await app.settle()
+    await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'confirm' }))
+    await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'confirm' }))
+    await app.advance(200)
+    await retryAttempt
+    await app.advance(0)
+    assert.equal(writes(app).length, 2, 'retry after failure submits once more and succeeds')
+    assert.equal(app.wx.toasts.at(-1).title, '已删除')
+    assert.equal(app.currentPage, home)
+    assert.equal(cell(home)[spec.marker], false)
   })
 
   test(`${spec.kind}: save from home stays busy once, applies the canonical record, and returns on the fake clock`, async (t) => {
@@ -3260,4 +3318,122 @@ test('period: a save in the editor opened through the overlap question reaches h
   assert.equal(cell(home, '2026-09-07').isPeriod, true)
   assert.equal(app.storage.recordTabSegment, 'period')
   assert.deepEqual(lists(app), ['periods', 'memories'], 'only the first home load has read')
+})
+
+test('period: delete confirmation describes the saved record summary and date rather than unsaved draft edits', async (t) => {
+  await t.test('known-end with flow, symptoms, long note and paired author', async (t) => {
+    const app = setup(t)
+    const saved = {
+      _id: 'p-rich',
+      startDate: '2026-09-15',
+      endDate: '2026-09-18',
+      status: 'known-end',
+      flow: 'heavy',
+      symptoms: ['cramps', 'tired'],
+      note: '第一天喝了热姜茶，晚上早点休息舒服多了呀真好',
+      createdByMe: true
+    }
+    cloudRoute(app, period, 'list').reply({ code: 0, data: [saved], roomStatus: 'paired' })
+    const home = app.launch(homeRoute)
+    await app.flush()
+    await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-16' }))
+    await app.dispatch(home, 'openSelectedDay')
+    await app.settle()
+    await app.dispatch(home, 'onDayRecordTap', dataset({ kind: 'period', id: 'p-rich' }))
+    await app.settle()
+    const page = app.currentPage
+
+    await changeEditorDate(app, page, 'onEndChange', '2026-09-20')
+    await app.dispatch(page, 'selectFlow', dataset({ value: 'light' }))
+    await app.dispatch(page, 'toggleSymptom', dataset({ value: 'cramps' }))
+    await app.dispatch(page, 'onNoteInput', value('未提交的修改草稿'))
+    app.hide()
+    app.show()
+
+    const cancelled = app.dispatch(page, 'delete')
+    await app.settle()
+    assert.equal(page.data.confirmationTitle, '删除这条经期？')
+    assert.equal(page.data.confirmationDateText, '9月15\u2060日\u20139月18\u2060日')
+    assert.equal(
+      page.data.confirmationContent,
+      '4\xA0天 · 经量 量多 · 痛经、疲惫 · 第一天喝了热姜茶，晚上早点休息舒服多了呀…；这条是你记的；删除后，你和 TA 都将看不到这条记录'
+    )
+    assert.equal(page.data.confirmationHasDanger, true)
+    assert.deepEqual(page.data.confirmationActions, [
+      { id: 'confirm', text: '删除', kind: 'danger' },
+      { id: 'cancel', text: '取消', kind: 'secondary' }
+    ])
+
+    await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'cancel' }))
+    await app.advance(200)
+    await cancelled
+    assert.deepEqual(writes(app), [])
+    assert.equal(page.data.endDate, '2026-09-20')
+    assert.equal(page.data.flow, 'light')
+    assert.equal(page.data.note, '未提交的修改草稿')
+    assert.equal(JSON.parse(app.storage[draftKey(period, 'p-rich')]).note, '未提交的修改草稿')
+    assert.equal(cell(home, '2026-09-16').isPeriod, true)
+  })
+
+  await t.test('ongoing, unknown-end and completion intent describe the saved period status without unsaved prefilled end', async (t) => {
+    for (const scenario of [
+      { name: 'ongoing', options: { id: 'p-on', startDate: '2026-09-18', status: 'ongoing' }, dateText: '9月18\u2060日', summary: '进行中' },
+      { name: 'unknown-end', options: { id: 'p-uk', startDate: '2026-09-18', status: 'unknown-end' }, dateText: '9月18\u2060日', summary: '结束日期不详' },
+      { name: 'complete intent', options: { id: 'p-cmp', startDate: '2026-09-18', endDate: '2026-09-20', status: 'known-end', intent: 'complete' }, dateText: '9月18\u2060日', summary: '进行中' }
+    ]) {
+      await t.test(scenario.name, async (t) => {
+        const app = setup(t)
+        const { page } = await openEditor(app, period, scenario.options)
+        const cancelled = app.dispatch(page, 'delete')
+        await app.settle()
+        assert.equal(page.data.confirmationDateText, scenario.dateText)
+        assert.equal(page.data.confirmationContent, `${scenario.summary}；删除后，你和 TA 都将看不到这条记录`)
+        await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'cancel' }))
+        await app.advance(200)
+        await cancelled
+        assert.deepEqual(writes(app), [])
+      })
+    }
+  })
+})
+
+test('memory: delete confirmation shows saved date, object, truncated note summary and consequence while keeping unsaved draft on cancel', async (t) => {
+  const app = setup(t)
+  const saved = {
+    _id: 'm-rich',
+    date: '2026-09-16',
+    note: '傍晚一起去江边散步\n买了冰美式和草莓蛋糕超开心',
+    createdByMe: false
+  }
+  const memory = records[1]
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: [saved], roomStatus: 'waiting' })
+  const { home, page } = await openEditor(app, memory, { id: saved._id, date: saved.date, note: saved.note })
+
+  await changeEditorDate(app, page, 'onDateChange', '2026-09-19')
+  await app.dispatch(page, 'onNoteInput', value('尚未提交的新草稿'))
+  app.hide()
+  app.show()
+
+  const cancelled = app.dispatch(page, 'delete')
+  await app.settle()
+  assert.equal(page.data.confirmationTitle, '删除这条欢乐时光？')
+  assert.equal(page.data.confirmationDateText, '9月16\u2060日')
+  assert.equal(
+    page.data.confirmationContent,
+    '傍晚一起去江边散步 买了冰美式和草莓蛋糕…；删除后，你和 TA 都将看不到这条记录'
+  )
+  assert.equal(page.data.confirmationHasDanger, true)
+  assert.deepEqual(page.data.confirmationActions, [
+    { id: 'confirm', text: '删除', kind: 'danger' },
+    { id: 'cancel', text: '取消', kind: 'secondary' }
+  ])
+
+  await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'cancel' }))
+  await app.advance(200)
+  await cancelled
+  assert.deepEqual(writes(app), [])
+  assert.equal(page.data.date, '2026-09-19')
+  assert.equal(page.data.note, '尚未提交的新草稿')
+  assert.equal(JSON.parse(app.storage[draftKey(memory, 'm-rich')]).note, '尚未提交的新草稿')
+  assert.equal(cell(home, '2026-09-16').isMemory, true)
 })

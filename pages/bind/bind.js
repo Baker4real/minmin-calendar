@@ -70,6 +70,7 @@ Page(withPageVisibility({
     codeFocused: false,
     keyboardHeight: 0,
     loading: false,
+    unbinding: false,
     errorMsg: '',
     needUnbind: false,
     checkFailed: false,
@@ -109,7 +110,7 @@ Page(withPageVisibility({
   },
 
   async checkRoom(options = {}) {
-    if (this.data.checkingRoom || this.data.loading) return
+    if (this.data.checkingRoom || this.data.loading || this.data.unbinding) return
     this.setData({ checkingRoom: true })
     const returningFromShare = options.returningFromShare === true
     const firstCheck = this.data.verifying
@@ -179,14 +180,14 @@ Page(withPageVisibility({
   },
 
   switchTab(e) {
-    if (this.data.loading) return
+    if (this.data.loading || this.data.unbinding) return
     const tab = e.currentTarget.dataset.tab
     if (tab !== 'join' && this.data.codeFocused) this.onCodeBlur()
     this.setData({ tab, errorMsg: '', needUnbind: false })
   },
 
   onCodeInput(e) {
-    if (this.data.loading) return
+    if (this.data.loading || this.data.unbinding) return
     this.setData({ joinCode: normalizeRoomCode(e.detail.value), errorMsg: '', needUnbind: false })
   },
 
@@ -204,7 +205,7 @@ Page(withPageVisibility({
   },
 
   async createRoom() {
-    if (this.data.loading || this.data.checkingRoom || this.data.bound) return
+    if (this.data.loading || this.data.checkingRoom || this.data.bound || this.data.unbinding) return
     this.setData({ loading: true, errorMsg: '', checkFailed: false, needUnbind: false })
     const res = await roomSession.createRoom()
     if (res.code === 0) {
@@ -226,7 +227,7 @@ Page(withPageVisibility({
   },
 
   async joinRoom() {
-    if (this.data.loading || this.data.checkingRoom || this.data.bound) return
+    if (this.data.loading || this.data.checkingRoom || this.data.bound || this.data.unbinding) return
     const code = normalizeRoomCode(this.data.joinCode)
     if (code.length !== 6) return
     this.setData({ loading: true, errorMsg: '', checkFailed: false, needUnbind: false })
@@ -264,21 +265,35 @@ Page(withPageVisibility({
     })
   },
 
-  unbind() {
-    return settingsFlow.leaveRoom({
-      // This recovery entry never reuses Settings' pairing answer.
-      roomStatus: '',
-      roomCode: this.data.roomCode || roomSession.getRoomCode(),
-      confirm: panel => confirmationSheet(this).open(panel),
-      onResult: result => {
-        if (result.kind === 'success') {
-          this.setData({ bound: false, roomCode: '', roomStatus: '', joinCode: '', errorMsg: '', needUnbind: false })
-          consumeRoomLeaveOutcome(this)
-        } else if (result.kind === 'failure') {
-          this.setData({ errorMsg: result.message })
+  async unbind() {
+    if (this.data.loading || this.data.checkingRoom || this.data.confirmationMounted || this.data.unbinding) return
+    try {
+      return await settingsFlow.leaveRoom({
+        // This recovery entry never reuses Settings' pairing answer.
+        roomStatus: '',
+        roomCode: this.data.roomCode || roomSession.getRoomCode(),
+        confirm: async panel => {
+          const action = await confirmationSheet(this).open(panel)
+          if (action === 'confirm') {
+            if (this.data.loading || this.data.checkingRoom || this.data.unbinding) return null
+            this.setData({ unbinding: true })
+          }
+          return action
+        },
+        onResult: result => {
+          if (result.kind === 'success') {
+            this.setData({ unbinding: false, bound: false, roomCode: '', roomStatus: '', joinCode: '', errorMsg: '', needUnbind: false })
+            consumeRoomLeaveOutcome(this)
+          } else if (result.kind === 'failure') {
+            this.setData({ unbinding: false, errorMsg: result.message })
+          } else if (this.data.unbinding) {
+            this.setData({ unbinding: false })
+          }
         }
-      }
-    })
+      })
+    } finally {
+      if (this.data.unbinding) this.setData({ unbinding: false })
+    }
   },
 
   onConfirmationAction(e) {
