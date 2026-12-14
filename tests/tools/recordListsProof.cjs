@@ -49,6 +49,49 @@ function render(data) {
   expand(document.querySelector('.content'), { ...data, journal: window.journal })
 }
 
+async function checkRuler(ruler, { width, monthDays, expectedDays }) {
+  const rulerPaint = await ruler.evaluate(node => {
+    const empty = getComputedStyle(node, '::before')
+    const covered = getComputedStyle(node, '::after')
+    return {
+      emptyBg: empty.backgroundColor,
+      emptyOpacity: parseFloat(empty.opacity),
+      coveredBg: covered.backgroundColor,
+      coveredOpacity: parseFloat(covered.opacity),
+      pointerEvents: getComputedStyle(node).pointerEvents,
+      ariaHidden: node.getAttribute('aria-hidden'),
+      childCount: node.childElementCount
+    }
+  })
+  assert.equal(rulerPaint.emptyBg, 'rgb(177, 201, 193)', 'empty ruler ticks must use neutral gray-green (--text-secondary), not mint')
+  assert.ok(rulerPaint.emptyOpacity > 0 && rulerPaint.emptyOpacity <= 0.35, 'empty ruler ticks stay low luminance: ' + rulerPaint.emptyOpacity)
+  assert.equal(rulerPaint.coveredBg, 'rgb(255, 171, 159)', 'covered ruler ticks use coral (--aurora-pink)')
+  assert.equal(rulerPaint.coveredOpacity, 1)
+  assert.equal(rulerPaint.pointerEvents, 'none')
+  assert.equal(rulerPaint.ariaHidden, 'true')
+  assert.equal(rulerPaint.childCount, 0)
+  const { Jimp } = workspaceRequire(root)('jimp-modern')
+  const shot = await Jimp.read(await ruler.screenshot())
+  const row = shot.bitmap
+  const cells = Array.from({ length: monthDays }, (_, day) => {
+    const x = Math.floor((day + 0.5) * row.width / monthDays)
+    const pixel = y => {
+      const offset = (y * row.width + x) * 4
+      return [row.data[offset], row.data[offset + 1], row.data[offset + 2]]
+    }
+    const bgSum = pixel(0).reduce((sum, channel) => sum + channel, 0)
+    const coralRows = Array.from({ length: row.height }, (_, y) => pixel(y)).filter(([r, g]) => r > 160 && r > g).length
+    const emptyRows = Array.from({ length: row.height }, (_, y) => pixel(y)).filter(([r, g, b]) => r <= 160 && (r + g + b) >= bgSum + 20).length
+    return { day: day + 1, coralRows, emptyRows }
+  })
+  assert.deepEqual(cells.filter(cell => cell.coralRows > 0).map(cell => cell.day), expectedDays)
+  const maxCoralHeight = Math.max(...cells.filter(cell => cell.coralRows > 0).map(cell => cell.coralRows))
+  const uncoveredSample = cells.find(cell => !expectedDays.includes(cell.day))
+  assert.ok(uncoveredSample && uncoveredSample.emptyRows > 0 && uncoveredSample.emptyRows < maxCoralHeight,
+    `uncovered day must draw a shorter neutral tick than covered coral ticks: ${JSON.stringify({ uncoveredSample, maxCoralHeight })}`)
+  assert.ok(row.width >= width * 0.87, 'month ruler does not span the reading column: ' + row.width)
+}
+
 async function replay(browser, width, height) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
   const app = createMiniProgram({ now: '2026-06-22T12:00:00+08:00', storage: { roomCode: 'ROOM01' } })
@@ -110,16 +153,7 @@ async function replay(browser, width, height) {
         const rulers = await panel.locator('.period-ruler').all()
         assert.equal(rulers.length, 2)
         for (const [i, ruler] of rulers.entries()) {
-          const { Jimp } = workspaceRequire(root)('jimp-modern')
-          const shot = await Jimp.read(await ruler.screenshot())
-          const row = shot.bitmap
-          const cells = Array.from({ length: i ? 31 : 30 }, (_, day) => {
-            const x = Math.floor((day + 0.5) * row.width / (i ? 31 : 30))
-            const ink = y => row.data[(y * row.width + x) * 4]
-            return Array.from({ length: row.height }, (_, y) => ink(y)).filter(r => r > 160).length
-          })
-          assert.deepEqual(cells.flatMap((h, day) => h ? [day + 1] : []), i ? [4, 5, 6, 7, 8] : [1, 2, 3, 4, 5])
-          assert.ok(row.width >= width * 0.87, 'month ruler does not span the reading column: ' + row.width)
+          await checkRuler(ruler, { width, monthDays: i ? 31 : 30, expectedDays: i ? [4, 5, 6, 7, 8] : [1, 2, 3, 4, 5] })
         }
       }
       if (segment === 'memory') {
@@ -137,12 +171,98 @@ async function replay(browser, width, height) {
   }
 }
 
+async function replayStatusesAndCrossYear(browser, width, height) {
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
+  const app = createMiniProgram({ now: '2026-06-22T12:00:00+08:00', storage: { roomCode: 'ROOM01' } })
+  try {
+    const records = {
+      periods: [
+        { _id: 'p-live', startDate: '2026-06-19', status: 'ongoing', createdByMe: true },
+        { _id: 'p-unknown', startDate: '2026-05-10', status: 'unknown-end', createdByMe: false },
+        { _id: 'p-cross', startDate: '2025-12-29', endDate: '2026-01-02', createdByMe: true }
+      ],
+      memories: [
+        { _id: 'm-a', date: '2026-06-12', note: '午后咖啡', createdByMe: true },
+        { _id: 'm-b', date: '2026-06-12', note: '晚风散步', createdByMe: false }
+      ]
+    }
+    for (const [collection, data] of Object.entries(records)) {
+      app.cloud.when({ name: 'dataOp', data: { collection } }).reply({ code: 0, data, roomStatus: 'paired' })
+    }
+    const tab = app.launch('/' + route)
+    const style = css.replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
+    await app.settle()
+    await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}[hidden]{display:none}' + style + '</style><view class="page safe-top"><view class="content">' + markup)
+    const journal = readSource(route + '.wxml').match(/<wxs module="journal">([\s\S]*?)<\/wxs>/)[1]
+    await page.addScriptTag({ content: `${evaluateWxmlExpression}\n${renderWxmlAttribute}\nconst module = {}; ${journal}\nwindow.journal = module.exports` })
+    await page.evaluate(render, app.rendered(tab))
+
+    const panel = page.locator('.record-segment:visible')
+    const years = await panel.locator('[bindtap=togglePeriodYear]').allInnerTexts()
+    assert.deepEqual(years.map(text => text.trim()), ['2026年', '2025年'])
+    const months = await panel.locator('[bindtap=togglePeriodMonth] .month-header-text').allInnerTexts()
+    assert.deepEqual(months.map(text => text.trim()), ['6月', '2026年 5月', '12月'], 'cross-year period is grouped strictly under its start year-month')
+
+    const readDurationStyle = locator => locator.evaluate(node => {
+      const computed = getComputedStyle(node)
+      return {
+        text: node.textContent.trim(),
+        color: computed.color,
+        backgroundColor: computed.backgroundColor,
+        padding: [computed.paddingTop, computed.paddingRight, computed.paddingBottom, computed.paddingLeft],
+        borderRadius: computed.borderTopLeftRadius
+      }
+    })
+
+    const ongoing = panel.locator('.item-duration.ongoing')
+    const ongoingStyle = await readDurationStyle(ongoing)
+    assert.equal(ongoingStyle.text, '进行中')
+    assert.equal(ongoingStyle.color, 'rgb(10, 27, 27)', 'ongoing pill uses dark jade ink')
+    assert.equal(ongoingStyle.backgroundColor, 'rgba(255, 171, 159, 0.92)', 'ongoing uses solid coral emphasis')
+    assert.ok(parseFloat(ongoingStyle.padding[1]) > 0 && parseFloat(ongoingStyle.borderRadius) > 0, 'ongoing keeps pill geometry')
+    await checkTextContrast(ongoing)
+
+    const unknownEnd = panel.locator('.item-duration.unknown-end')
+    const unknownStyle = await readDurationStyle(unknownEnd)
+    assert.equal(unknownStyle.text, '结束日期不详')
+    assert.equal(unknownStyle.color, 'rgb(177, 201, 193)', 'unknown-end uses plain neutral secondary text')
+    assert.equal(unknownStyle.backgroundColor, 'rgba(0, 0, 0, 0)', 'unknown-end has no glass pill background')
+    assert.deepEqual(unknownStyle.padding, ['0px', '0px', '0px', '0px'], 'unknown-end has no pill padding')
+    assert.equal(unknownStyle.borderRadius, '0px', 'unknown-end has no pill border-radius')
+    await checkTextContrast(unknownEnd)
+
+    const knownEnd = panel.locator('.item-duration:not(.ongoing):not(.unknown-end)')
+    const knownStyle = await readDurationStyle(knownEnd)
+    assert.equal(knownStyle.text, '5\u00a0天')
+    assert.equal(knownStyle.color, 'rgb(255, 171, 159)', 'known-end uses coral text')
+    assert.equal(knownStyle.backgroundColor, 'rgba(0, 0, 0, 0)', 'known-end has no pill background')
+    assert.deepEqual(knownStyle.padding, ['0px', '0px', '0px', '0px'])
+    assert.equal(knownStyle.borderRadius, '0px')
+    await checkTextContrast(knownEnd)
+
+    const rulers = await panel.locator('.period-ruler').all()
+    assert.equal(rulers.length, 3)
+    await checkRuler(rulers[0], { width, monthDays: 30, expectedDays: [19, 20, 21, 22] })
+    await checkRuler(rulers[1], { width, monthDays: 31, expectedDays: [10] })
+    await checkRuler(rulers[2], { width, monthDays: 31, expectedDays: [29, 30, 31] })
+
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.screenshot({ path: path.join(root, '.scratch', 'record-lists', 'period-states-' + width + '.png') })
+  } finally {
+    app.teardown()
+    await page.close()
+  }
+}
+
 async function main() {
   process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
   const browser = await workspaceRequire(root)('playwright').chromium.launch({ headless: true })
   try {
-    for (const [width, height] of [[390, 760], [320, 518], [375, 617], [430, 848]]) await replay(browser, width, height)
-    console.log('PASS 8 record tab layouts')
+    for (const [width, height] of [[390, 760], [320, 518], [375, 617], [430, 848]]) {
+      await replay(browser, width, height)
+      await replayStatusesAndCrossYear(browser, width, height)
+    }
+    console.log('PASS 12 record tab layouts')
   } finally {
     await browser.close()
   }

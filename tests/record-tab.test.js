@@ -1455,6 +1455,70 @@ for (const attempt of ['cancel', 'failure']) {
   })
 }
 
+test('deleting a period removes an emptied month or year only after confirmation, while cancel or failure preserves position', async (t) => {
+  const app = setup(t)
+  let records = [
+    { _id: 'p-sep', startDate: '2026-09-02', endDate: '2026-09-06' },
+    { _id: 'p-aug', startDate: '2026-08-03', endDate: '2026-08-07' },
+    { _id: 'p-cross', startDate: '2025-12-29', endDate: '2026-01-02' }
+  ]
+  list(app, 'periods').reply({ code: 0, data: records })
+  const page = app.launch(route)
+  await app.flush()
+  await app.dispatch(page, 'togglePeriodMonth', dataset({ key: '2026-08' }))
+  const before = structuredClone(page.data.periodGroups)
+
+  // Cancel delete preserves the record, group hierarchy and collapse choices.
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-sep' }))
+  const cancelEdit = app.currentPage
+  const cancelFlow = app.dispatch(cancelEdit, 'delete')
+  await app.settle()
+  await app.dispatch(cancelEdit, 'onConfirmationAction', dataset({ action: 'cancel' }))
+  await app.advance(200)
+  await cancelFlow
+  await app.dispatch(cancelEdit, 'goBack')
+  await app.flush()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(page.data.periodGroups, before)
+
+  // Delete failure preserves the record, group hierarchy and collapse choices.
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-sep' }))
+  const failEdit = app.currentPage
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'periods', id: 'p-sep' } }).reply({ code: 400, msg: '合成删除失败' })
+  app.respondNext('showModal', { confirm: true })
+  await confirmDelete(app)
+  assert.equal(app.currentPage, failEdit)
+  await app.dispatch(failEdit, 'goBack')
+  await app.flush()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(page.data.periodGroups, before)
+
+  // Deleting the sole record of 2026-09 removes only that empty month while keeping 2026 and 2026-08 collapsed.
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-sep' }))
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'periods', id: 'p-sep' } }).reply({ code: 0 })
+  records = records.filter(record => record._id !== 'p-sep')
+  list(app, 'periods').reply({ code: 0, data: records })
+  await confirmDelete(app)
+  await app.flush()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(page.data.periodGroups.map(year => [year.key, year.months.map(month => [month.key, month.expanded])]), [
+    ['2026', [['2026-08', false]]],
+    ['2025', [['2025-12', true]]]
+  ])
+
+  // Deleting the sole cross-year record of 2025 removes both the empty month and the empty year.
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-cross' }))
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'periods', id: 'p-cross' } }).reply({ code: 0 })
+  records = records.filter(record => record._id !== 'p-cross')
+  list(app, 'periods').reply({ code: 0, data: records })
+  await confirmDelete(app)
+  await app.flush()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(page.data.periodGroups.map(year => [year.key, year.months.map(month => [month.key, month.expanded])]), [
+    ['2026', [['2026-08', false]]]
+  ])
+})
+
 const monthRecords = [
   { _id: 'sep', date: '2026-09-18', note: '九月晚餐' },
   { _id: 'aug', date: '2026-08-02', note: '八月散步' },
