@@ -484,9 +484,23 @@ function verticalMarginRpx(decls) {
   return verticalPaddingRpx({ padding: decls.margin })
 }
 
+function resolvedLengthPx(raw, viewportPx) {
+  const value = String(raw || '').trim()
+  const maxMatch = /^max\(\s*([^,]+)\s*,\s*([^)]+)\s*\)$/.exec(value)
+  if (maxMatch) {
+    return Math.max(resolvedLengthPx(maxMatch[1], viewportPx), resolvedLengthPx(maxMatch[2], viewportPx))
+  }
+  const pxMatch = /^(-?\d+(?:\.\d+)?)px$/.exec(value)
+  if (pxMatch) return Number(pxMatch[1])
+  const rpxMatch = /^(-?\d+(?:\.\d+)?)rpx$/.exec(value)
+  assert.ok(rpxMatch, `expected rpx, px or max() length, got ${value}`)
+  return Number(rpxMatch[1]) * viewportPx / 750
+}
+
 test('month arrows and shared sheet close circles use border-box flex centering', () => {
   for (const [file, selector] of [
     ['pages/index/index.wxss', '.nav-btn'],
+    ['pages/index/index.wxss', '.nav-btn-surface'],
     ['pages/shared/confirmation-sheet.wxss', '.sheet-close']
   ]) {
     const circle = findDecls(parseWxssRules(readRepo(file)), selector)
@@ -497,29 +511,57 @@ test('month arrows and shared sheet close circles use border-box flex centering'
   }
 })
 
-test('inline back-to-today keeps the month title centered and overflow-free at 320px', () => {
+test('inline back-to-today keeps the month title centered, separated and >=44px tall across 320-430px', () => {
   const rules = parseWxssRules(readRepo('pages/index/index.wxss'))
   const appTokens = readAppTokens()
   const content = findDecls(rules, '.content')
+  const monthNav = findDecls(rules, '.month-nav')
+  const navBtn = findDecls(rules, '.nav-btn')
+  const navSurface = findDecls(rules, '.nav-btn-surface')
   const title = findDecls(rules, '.month-title-trigger')
   const today = findDecls(rules, '.back-today-inline')
   const todaySurface = findDecls(rules, '.back-today-inline-surface')
+  const status = findDecls(rules, '.home-status')
   const navWidth = 750 - 2 * horizontalPaddingRpx(content, appTokens)[0]
   const titleWidth = rpxNumber(title, 'width')
   const titleLeft = (navWidth - titleWidth) / 2
   const titleRight = titleLeft + titleWidth
-  const todayLeft = navWidth - rpxNumber(today, 'right') - rpxNumber(today, 'width')
-  const previousRight = rpxNumber(findDecls(rules, '.month-nav > .nav-btn:first-child'), 'left') + 88
-  const nextLeft = navWidth - rpxNumber(findDecls(rules, '.month-nav > .nav-btn:last-child'), 'right') - 88
+  const navBtnWidth = rpxNumber(navBtn, 'width')
+  const todayWidth = rpxNumber(today, 'width')
+  const firstLeft = narrowLengthRpx(findDecls(rules, '.month-nav > .nav-btn:first-child').left)
+  const lastRight = narrowLengthRpx(findDecls(rules, '.month-nav > .nav-btn:last-child').right)
+  const todayRight = narrowLengthRpx(today.right)
+  const todayLeft = navWidth - todayRight - todayWidth
+  const previousRight = firstLeft + navBtnWidth
+  const nextLeft = navWidth - lastRight - navBtnWidth
 
+  assert.deepEqual(horizontalPaddingTokens(monthNav), [], 'month-nav reclaims redundant inner side padding')
+  assert.equal(firstLeft, 0)
+  assert.equal(lastRight, 0)
   assert.equal(titleLeft + titleWidth / 2, navWidth / 2, 'the month title stays on the screen axis')
-  assert.ok(previousRight <= titleLeft, 'the previous arrow does not overlap the month capsule')
-  assert.ok(titleRight <= todayLeft, 'the inline today hit area does not overlap the month capsule')
-  assert.ok(todayLeft + 88 <= nextLeft, 'the inline today and next-month hit areas do not overlap')
-  assert.ok(nextLeft + 88 <= navWidth, 'the next arrow stays inside the 320px navigation row')
-  assert.equal(rpxNumber(today, 'width'), 88)
-  assert.equal(rpxNumber(today, 'height'), 88)
+  assert.ok(previousRight < titleLeft, 'the previous arrow leaves space before the month capsule')
+  assert.ok(todayLeft - titleRight >= 12, `title-to-today gap ${todayLeft - titleRight}rpx is too tight`)
+  assert.ok(nextLeft - (todayLeft + todayWidth) >= 12, `today-to-next gap ${nextLeft - (todayLeft + todayWidth)}rpx must stay clearly separated`)
+  assert.ok(nextLeft + navBtnWidth <= navWidth, 'the next arrow stays inside the 320px navigation row')
+  assert.equal(navBtnWidth, 88)
+  assert.equal(todayWidth, 88)
   assert.equal(rpxNumber(todaySurface, 'height'), 56)
+  assert.equal(rpxNumber(navSurface, 'width'), 88)
+  assert.equal(rpxNumber(navSurface, 'height'), 88)
+  assert.equal(navBtn.background, 'transparent', 'nav-btn expands transparent touch hit height without stretching the circle')
+  for (const viewportPx of [320, 375, 390, 430]) {
+    for (const [label, decls] of [
+      ['.nav-btn', navBtn],
+      ['.month-title-trigger', title],
+      ['.back-today-inline', today],
+      ['.home-status', status]
+    ]) {
+      const heightPx = resolvedLengthPx(decls.height, viewportPx)
+      assert.ok(heightPx >= 44, `${label} height ${heightPx.toFixed(2)}px is below 44px at ${viewportPx}px`)
+    }
+    const gapPx = (nextLeft - (todayLeft + todayWidth)) * viewportPx / 750
+    assert.ok(gapPx >= 5, `today-to-next gap ${gapPx.toFixed(2)}px is below 5px at ${viewportPx}px`)
+  }
 
   const monthFont = fontSizeRpx(findDecls(rules, '.month-title'), appTokens)
   const tracking = tokenRpx('var(--letter-spacing-display)', appTokens)
@@ -530,7 +572,7 @@ test('inline back-to-today keeps the month title centered and overflow-free at 3
   assert.ok(worstCopy <= contentWidth, `2026年12月 needs ${worstCopy}rpx, more than the ${contentWidth}rpx title content box`)
 })
 
-// issue #153：首屏账本就是记录入口以上的 CSS 文档流；每一项都从样式里读回来核对
+// issue #153 / #336：首屏账本就是记录入口以上的 CSS 文档流；每一项都从样式里读回来核对
 test('the first-screen ledger is the CSS flow above the record actions', async () => {
   const { CALENDAR_LEDGER } = require('../utils/calendarRowHeight')
   const ledger = CALENDAR_LEDGER.firstScreenRpx
@@ -541,24 +583,33 @@ test('the first-screen ledger is the CSS flow above the record actions', async (
   const grid = findDecls(rules, '.calendar-grid')
   const card = findDecls(rules, '.calendar-swipe')
 
-  // 吸顶区恒为月份导航（外边距 + 内边距 + 88rpx 控件）+ 状态行；内嵌「今」不占独立槽。
-  const monthNavBox = verticalMarginRpx(monthNav) + verticalPaddingRpx(monthNav) + rpxNumber(findDecls(rules, '.nav-btn'), 'height')
-  assert.equal(ledger.stickySpacer, monthNavBox + rpxNumber(findDecls(rules, '.home-status'), 'height'))
+  // 吸顶区恒为月份导航（外边距 + 内边距 + max(88rpx, 44px) 控件）+ 状态行 max(88rpx, 44px)；内嵌「今」不占独立槽。
+  const navChromeRpx = verticalMarginRpx(monthNav) + verticalPaddingRpx(monthNav)
+  const controlHeight = 'max(88rpx, 44px)'
+  assert.equal(CALENDAR_LEDGER.stickyNavChromeRpx, navChromeRpx)
+  assert.equal(CALENDAR_LEDGER.stickyControlRpx, 88)
+  assert.equal(CALENDAR_LEDGER.stickyControlFloorPx, 44)
+  assert.equal(findDecls(rules, '.nav-btn').height, controlHeight)
+  assert.equal(findDecls(rules, '.month-title-trigger').height, controlHeight)
+  assert.equal(findDecls(rules, '.back-today-inline').height, controlHeight)
+  assert.equal(findDecls(rules, '.home-status').height, controlHeight)
+  assert.equal(findDecls(rules, '.skeleton-month-title').height, controlHeight)
+  assert.equal(findDecls(rules, '.skeleton-status-bar').height, controlHeight)
+  assert.equal(ledger.stickySpacer, navChromeRpx + 88 + 88)
   assert.equal(ledger.daySummary, rpxNumber(findDecls(rules, '.day-summary'), 'min-height'))
   assert.equal(ledger.daySummary, rpxNumber(findDecls(rules, '.skeleton-day-summary'), 'height'))
   assert.ok(ledger.daySummary >= 88)
   assert.equal(ledger.backToToday, undefined)
   assert.equal(rpxNumber(findDecls(rules, '.back-today-inline'), 'width'), 88)
-  assert.equal(rpxNumber(findDecls(rules, '.back-today-inline'), 'height'), 88)
   assert.equal(rpxNumber(findDecls(rules, '.back-today-inline-surface'), 'height'), 56)
   assert.equal(monthNav.border, '0')
   const stickyBorder = borderPx(sticky, 'border-bottom')
-  // 月份固定占位，状态行在摘要之后自占 88rpx，滚动到月份下沿才吸顶。
-  const spacer = `calc(${monthNavBox}rpx + ${stickyBorder}px)`
+  // 月份固定占位，状态行在摘要之后自占 max(88rpx, 44px)，滚动到月份下沿才吸顶。
+  const spacer = `calc(${navChromeRpx}rpx + ${controlHeight} + ${stickyBorder}px)`
   assert.equal(findDecls(rules, '.home-sticky-spacer').height, spacer)
   const dock = findDecls(rules, '.home-sticky.status-dock')
   assert.equal(dock.position, 'sticky')
-  assert.equal(dock.top, `calc(var(--nav-bar-height) + ${monthNavBox}rpx + ${stickyBorder}px)`)
+  assert.equal(dock.top, `calc(var(--nav-bar-height) + ${navChromeRpx}rpx + ${controlHeight} + ${stickyBorder}px)`)
   assert.equal(dock['border-bottom'], '0')
   assert.equal(rules.some(rule => rule.selectors.includes('.home-sticky-spacer.with-back-today')), false)
 
@@ -666,7 +717,10 @@ test('every longest home status form fits one line and the 88rpx ledger stays un
   const hasCountdownMain = findDecls(rules, '.home-status.has-countdown .home-status-text')
   const countdown = findDecls(rules, '.home-status-countdown')
   const arrow = findDecls(rules, '.home-status-arrow')
-  assert.equal(rpxNumber(status, 'height'), 88)
+  assert.equal(status.height, 'max(88rpx, 44px)')
+  for (const viewportPx of [320, 375, 390, 430]) {
+    assert.ok(resolvedLengthPx(status.height, viewportPx) >= 44, `.home-status below 44px at ${viewportPx}px`)
+  }
   assert.equal(CALENDAR_LEDGER.firstScreenRpx.stickySpacer, 218)
   assert.equal(main['font-size'], '32rpx', 'issue #247 keeps the old body-lg size for the one-line status ledger')
   assert.equal(main['font-weight'], 'var(--font-weight-control)')
@@ -692,6 +746,11 @@ test('every longest home status form fits one line and the 88rpx ledger stays un
     ], { today: '2026-08-01' }),
     cycle.buildHomeStatusLine([], {
       today: '2026-12-01',
+      prediction: { canPredict: true, nextStart: '2027-12-30', rangeStart: '2027-12-28', rangeEnd: '2028-01-01' }
+    }),
+    cycle.buildHomeStatusLine([], {
+      today: '2026-12-01',
+      selectedDate: '2026-11-15',
       prediction: { canPredict: true, nextStart: '2027-12-30', rangeStart: '2027-12-28', rangeEnd: '2028-01-01' }
     }),
     cycle.buildHomeStatusLine(predictable, { today: '2026-08-10' }),
@@ -822,7 +881,7 @@ test('the one-time partner welcome bar is an explicit input of the calendar row-
     { width: 390, height: 935, nav: 91, density: 'full', rows: 5, without: 83.2, with: 82.68, fits: false },
     { width: 375, height: 619, nav: 64, density: 'compact', rows: 6, without: 58, with: 58, plainFits: false, fits: false },
     { width: 320, height: 520, nav: 64, density: 'compact', rows: 5, without: 49.5, with: 49.5, plainFits: false, fits: false },
-    { width: 320, height: 668, nav: 64, density: 'compact', rows: 5, without: 52.61, with: 49.5, fits: false },
+    { width: 320, height: 668, nav: 64, density: 'compact', rows: 5, without: 50.03, with: 49.5, fits: false },
     { width: 320, height: 520, nav: 64, density: 'compact', rows: 6, without: 49.5, with: 49.5, plainFits: false, fits: false }
   ]
 

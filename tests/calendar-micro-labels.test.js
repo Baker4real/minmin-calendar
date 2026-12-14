@@ -390,6 +390,10 @@ test('holiday, workday, and predict capsules center their labels with inset at 3
   assert.equal(tagLine, tagFont, '.day-tag uses a unit line box inside the centered inline-flex capsule')
   const workday = ruleBody(wxss, '.workday-tag')
   assert.match(workday, /box-sizing:\s*border-box/)
+  const holiday = ruleBody(wxss, '.holiday-tag')
+  assert.equal(holiday.match(/font-weight:\s*([^;]+);/)?.[1]?.trim(), 'var(--font-weight-body)', '.holiday-tag lowers weight to body (400) to separate from outlined predict mark')
+  assert.doesNotMatch(holiday, /border\s*:|background\s*:/, '.holiday-tag stays unboxed gold text')
+  assert.match(predict, /border:\s*1px solid/, '.predict-mark keeps its outline pill border')
   assert.ok(
     tagHeight >= tagFont * CAPTION_LINE_HEIGHT_RATIO,
     `workday border box ${tagHeight}rpx is under the caption line box`
@@ -513,9 +517,8 @@ test('month title trigger keeps its fixed touch slot, transparent rest and 14% r
 test('earlier/later month navigation buttons keep 44px touch targets', () => {
   const body = ruleBody(readWxss(), '.nav-btn')
   const width = declarationRpx(body, 'width')
-  const height = declarationRpx(body, 'height')
   assert.ok(width >= MIN_TOUCH_TARGET_RPX, `.nav-btn width ${width}rpx is below 44px (${MIN_TOUCH_TARGET_RPX}rpx)`)
-  assert.ok(height >= MIN_TOUCH_TARGET_RPX, `.nav-btn height ${height}rpx is below 44px (${MIN_TOUCH_TARGET_RPX}rpx)`)
+  assert.match(body, /height:\s*max\(88rpx,\s*44px\)/, '.nav-btn keeps an actual 44px touch height floor at 320px')
 })
 
 // issue #153：格内槽位账本就是 CSS 的那一列数字。几何模块按它算出每种排版的内容最小高度，行高从不低于它；

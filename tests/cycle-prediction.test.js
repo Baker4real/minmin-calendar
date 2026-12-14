@@ -639,18 +639,40 @@ test('home status line covers period duration, countdown, late boundaries and un
   assert.deepEqual(cycle.buildHomeStatusLine(predictable, { today: '2026-08-01' }), {
     status: 'before-window', text: '预计 8月10⁠日 开始', countdownText: '还有 9 天', tone: 'default'
   })
+  assert.deepEqual(cycle.buildHomeStatusLine(predictable, { today: '2026-08-01', selectedDate: '2026-08-01' }), {
+    status: 'before-window', text: '预计 8月10⁠日 开始', countdownText: '还有 9 天', tone: 'default'
+  })
+  assert.deepEqual(cycle.buildHomeStatusLine(predictable, { today: '2026-08-01', selectedDate: '2026-07-15' }), {
+    status: 'before-window', text: '预计 8月10⁠日 开始', countdownText: '距今约 9 天', tone: 'default'
+  })
+  assert.deepEqual(cycle.buildHomeStatusLine(predictable, { today: '2026-08-01', browsingOtherDay: true }), {
+    status: 'before-window', text: '预计 8月10⁠日 开始', countdownText: '距今约 9 天', tone: 'default'
+  })
+  assert.deepEqual(cycle.buildHomeStatusLine([
+    period('2026-05-04', '2026-05-08'),
+    period('2026-06-01', '2026-06-05')
+  ], { today: '2026-06-22', selectedDate: '2026-06-12' }), {
+    status: 'before-window', text: '预计 6月29⁠日 开始', countdownText: '距今约 7 天', tone: 'default'
+  })
   assert.deepEqual(cycle.buildHomeStatusLine([], {
     today: '2026-12-01',
     prediction: { canPredict: true, nextStart: '2027-01-05', rangeStart: '2027-01-03', rangeEnd: '2027-01-07' }
   }), {
     status: 'before-window', text: '预计 2027年1月5⁠日 开始', countdownText: '还有 35 天', tone: 'default'
   })
-  assert.deepEqual(cycle.buildHomeStatusLine(predictable, { today: '2026-08-10' }), {
+  assert.deepEqual(cycle.buildHomeStatusLine([], {
+    today: '2026-12-01',
+    selectedDate: '2026-11-15',
+    prediction: { canPredict: true, nextStart: '2027-01-05', rangeStart: '2027-01-03', rangeEnd: '2027-01-07' }
+  }), {
+    status: 'before-window', text: '预计 2027年1月5⁠日 开始', countdownText: '距今约 35 天', tone: 'default'
+  })
+  assert.deepEqual(cycle.buildHomeStatusLine(predictable, { today: '2026-08-10', selectedDate: '2026-08-01' }), {
     status: 'in-window', text: '这几天可能开始', countdownText: '', tone: 'default'
   })
 
   // 预计 8月10⁠日，窗口到 8月11⁠日：窗口后第 1 / 7 天仍数晚几天，第 8 天改为上次记录。
-  assert.deepEqual(cycle.buildHomeStatusLine(predictable, { today: '2026-08-12' }), {
+  assert.deepEqual(cycle.buildHomeStatusLine(predictable, { today: '2026-08-12', selectedDate: '2026-08-01' }), {
     status: 'late', text: '比预计晚 2 天', countdownText: '', tone: 'neutral'
   })
   assert.deepEqual(cycle.buildHomeStatusLine(predictable, { today: '2026-08-18' }), {

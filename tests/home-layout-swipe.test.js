@@ -114,3 +114,77 @@ test('Rapid month reversal keeps the latest entrance until its own frame and hid
   assert.ok(layers().every(layer => layer.transform === 'translateX(0px)' && layer.transition === 'none'))
   assert.equal(data().selectedDate, '2026-07-22')
 })
+
+test('Touch replay covers continuous multi-month swipes, short-drag cancel, long-to-short-to-long target day, no mis-tap and reduced-motion no drag-follow', async t => {
+  const surface = await dateDialSurface({ now: '2026-01-31' })
+  const { app, home, data } = surface
+  t.after(() => app.teardown())
+  const send = (event, ...points) => {
+    const key = event === 'Start' || event === 'Move' ? 'touches' : 'changedTouches'
+    app.dispatch(home, `monthSwipe.touch${event}`, {
+      currentTarget: { dataset: { reducedMotion: data().calendarReducedMotion } },
+      [key]: points.map(([pageX, pageY = 200, identifier = 1]) => ({ pageX, pageY, identifier }))
+    })
+  }
+  const grid = () => app.viewStyle(home, '.calendar-days')
+  const title = () => app.viewStyle(home, '.month-caption')
+
+  // Short-drag cancel (|dx| = 30 <= 48): follows horizontally, rebounds cleanly, stays on 2026-01-31, opens no sheet.
+  assert.equal(data().selectedDate, '2026-01-31')
+  send('Start', [150])
+  send('Move', [120])
+  assert.equal(grid().transform, 'translateX(-8.4px)')
+  assert.equal(title().transform, 'translateX(-4.2px)')
+  send('End', [120])
+  await app.settle()
+  assert.equal(data().selectedDate, '2026-01-31')
+  assert.equal(data().dayActionsMounted, false)
+  assert.equal(grid().transform, 'translateX(0px)')
+  assert.match(grid().transition, /var\(--duration-state\)/)
+
+  // Continuous touch swipe: Jan 31 -> Feb 28 (short month clamp) -> Mar 31 (target day 31 preserved), no day sheet mis-tap.
+  send('Start', [200])
+  send('Move', [120])
+  send('End', [120])
+  await app.settle()
+  assert.equal(data().selectedDate, '2026-02-28')
+  assert.equal(data().dayActionsMounted, false)
+
+  // Immediately swipe again mid-entrance (interruption / continuous flip) -> Mar 31.
+  await app.advance(40)
+  send('Start', [200])
+  send('Move', [110])
+  send('End', [110])
+  await app.settle()
+  assert.equal(data().selectedDate, '2026-03-31')
+  assert.equal(data().dayActionsMounted, false)
+
+  // Immediately reverse swipe back to Feb 28 mid-entrance.
+  await app.advance(40)
+  send('Start', [100])
+  send('Move', [190])
+  send('End', [190])
+  await app.settle()
+  assert.equal(data().selectedDate, '2026-02-28')
+
+  // Reduced motion: horizontal drag never shifts grid or month caption, yet release still turns the month cleanly.
+  const reduced = await dateDialSurface({ now: '2026-06-22', reducedMotion: true })
+  t.after(() => reduced.app.teardown())
+  const sendReduced = (event, x) => {
+    const key = event === 'Start' || event === 'Move' ? 'touches' : 'changedTouches'
+    reduced.app.dispatch(reduced.home, `monthSwipe.touch${event}`, {
+      currentTarget: { dataset: { reducedMotion: true } },
+      [key]: [{ pageX: x, pageY: 200, identifier: 1 }]
+    })
+  }
+  sendReduced('Start', 200)
+  sendReduced('Move', 110)
+  assert.deepEqual(reduced.app.viewStyle(reduced.home, '.calendar-days'), {})
+  assert.deepEqual(reduced.app.viewStyle(reduced.home, '.month-caption'), {})
+  sendReduced('End', 110)
+  await reduced.app.settle()
+  assert.equal(reduced.data().selectedDate, '2026-07-22')
+  assert.equal(reduced.data().homeStatus.countdownText, '距今约 7 天')
+  assert.equal(reduced.app.viewStyle(reduced.home, '.calendar-days').transition, 'none')
+  assert.equal(reduced.data().dayActionsMounted, false)
+})

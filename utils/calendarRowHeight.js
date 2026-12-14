@@ -7,11 +7,15 @@
 const ROW_CAP_RPX = { full: 160, compact: 156 }
 const ROW_FLOOR_PX = 44
 const DIAL_FLOOR_PX = 128
+const STICKY_NAV_CHROME_RPX = 42
+const STICKY_CONTROL_RPX = 88
+const STICKY_CONTROL_FLOOR_PX = 44
 
 // 首屏文档流：吸顶区占位、可缩圆盘（另以 px 计算）、选日摘要、可选的欢迎/邀请与行内重试、周头、网格上下内边距、记录入口。
-// 月份固定占位 130，摘要后的状态行自占 88，滚动时一起留在顶栏下；内嵌「今」不占独立行。
+// 月份固定占位 42rpx + max(88rpx, 44px)（375px 及以上为 130rpx），摘要后的状态行自占 max(88rpx, 44px)，
+// 滚动时一起留在顶栏下；内嵌「今」不占独立行（issue #336）。
 const FIRST_SCREEN_RPX = {
-  stickySpacer: 218,
+  stickySpacer: STICKY_NAV_CHROME_RPX + 2 * STICKY_CONTROL_RPX,
   daySummary: 88,
   // 一次性配对欢迎条与等待邀请条共用：上下外边距 8 + 8，caption 26rpx × 1.4 的两行，加内边距 13.2 + 17.2
   partnerWelcome: 119.2,
@@ -148,11 +152,13 @@ function computeCalendarRowHeight({
   }
 
   const pxPerRpx = width / 750
-  const chromeRpx = FIRST_SCREEN_RPX.stickySpacer + FIRST_SCREEN_RPX.daySummary + FIRST_SCREEN_RPX.weekHeader +
+  const stickyControlPx = Math.max(STICKY_CONTROL_RPX * pxPerRpx, STICKY_CONTROL_FLOOR_PX)
+  const stickyChromePx = STICKY_NAV_CHROME_RPX * pxPerRpx + 2 * stickyControlPx
+  const nonStickyChromeRpx = FIRST_SCREEN_RPX.daySummary + FIRST_SCREEN_RPX.weekHeader +
     FIRST_SCREEN_RPX.gridPadding + FIRST_SCREEN_RPX.quickActions +
     (showPartnerWelcome ? FIRST_SCREEN_RPX.partnerWelcome : 0) +
     (showRefreshRetry ? FIRST_SCREEN_RPX.refreshRetry : 0)
-  const chromePx = chromeRpx * pxPerRpx + FIRST_SCREEN_BORDER_PX
+  const chromePx = stickyChromePx + nonStickyChromeRpx * pxPerRpx + FIRST_SCREEN_BORDER_PX
   const capPx = floor2(ROW_CAP_RPX[layout] * pxPerRpx)
   // 圆盘上方只用余量留白；先收完留白，再缩盘至 128px，最后才压行高、尝试合并或滚动。
   const availablePx = pageHeight - nav - chromePx
@@ -188,6 +194,9 @@ module.exports = {
   // 同一份账本，供样式测试逐项核对 CSS
   CALENDAR_LEDGER: {
     firstScreenRpx: FIRST_SCREEN_RPX,
+    stickyNavChromeRpx: STICKY_NAV_CHROME_RPX,
+    stickyControlRpx: STICKY_CONTROL_RPX,
+    stickyControlFloorPx: STICKY_CONTROL_FLOOR_PX,
     firstScreenBorderPx: FIRST_SCREEN_BORDER_PX,
     cellRpx: CELL_RPX,
     predictMarkRpx: PREDICT_MARK_RPX,

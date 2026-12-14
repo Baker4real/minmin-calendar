@@ -199,9 +199,9 @@ module.exports = {
     <!-- 骨架复用真实页边距、吸顶占位、周头和网格；唯一动画挂在整个父容器上（issue #239） -->
     <view class="home-sticky skeleton-sticky" aria-hidden="true">
       <view class="month-nav skeleton-month-bar">
-        <view class="nav-btn skeleton-control"></view>
+        <view class="nav-btn skeleton-control"><view class="nav-btn-surface"></view></view>
         <view class="skeleton-month-title"></view>
-        <view class="nav-btn skeleton-control"></view>
+        <view class="nav-btn skeleton-control"><view class="nav-btn-surface"></view></view>
       </view>
     </view>
     <view class="skeleton-sticky-spacer home-sticky-spacer" style="margin-bottom:{{dialGapPx}}px"></view>
@@ -228,7 +228,9 @@ module.exports = {
     <view class="home-sticky">
       <view class="month-nav">
         <view class="nav-btn {{prevMonthDisabled ? 'disabled' : ''}}" hover-start-time="20" hover-stay-time="70" hover-class="nav-btn-hover" bindtap="prevMonth" aria-role="button" aria-label="上一个月" aria-disabled="{{prevMonthDisabled}}">
-          <view class="ui-icon ui-icon-left ui-icon-36 ui-icon-circle" aria-hidden="true"></view>
+          <view class="nav-btn-surface">
+            <view class="ui-icon ui-icon-left ui-icon-36 ui-icon-circle" aria-hidden="true"></view>
+          </view>
         </view>
         <view
           class="month-title month-title-trigger"
@@ -249,7 +251,9 @@ module.exports = {
           aria-label="回到今天"
         ><view class="back-today-inline-surface">今</view></view>
         <view class="nav-btn {{nextMonthDisabled ? 'disabled' : ''}}" hover-start-time="20" hover-stay-time="70" hover-class="nav-btn-hover" bindtap="nextMonth" aria-role="button" aria-label="下一个月" aria-disabled="{{nextMonthDisabled}}">
-          <view class="ui-icon ui-icon-right ui-icon-36 ui-icon-circle" aria-hidden="true"></view>
+          <view class="nav-btn-surface">
+            <view class="ui-icon ui-icon-right ui-icon-36 ui-icon-circle" aria-hidden="true"></view>
+          </view>
         </view>
       </view>
     </view>

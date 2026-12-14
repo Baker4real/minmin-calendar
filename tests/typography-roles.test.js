@@ -180,6 +180,7 @@ const TEXT_WEIGHT_ROLES = [
   ['pages/index/index.wxss', '.day-cell.today .day-num', 'title'],
   ['pages/index/index.wxss', '.day-lunar', 'assist'],
   ['pages/index/index.wxss', '.day-tag', 'assist'],
+  ['pages/index/index.wxss', '.holiday-tag', 'body'],
   ['pages/index/index.wxss', '.predict-mark', 'assist'],
   ['pages/index/index.wxss', '.week-cell', 'assist'],
   ['pages/shared/nav-bar.wxss', '.sync-text', 'assist'],

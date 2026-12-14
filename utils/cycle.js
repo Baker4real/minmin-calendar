@@ -323,10 +323,13 @@ function buildHomeStatusLine(periods, options = {}) {
   if (isDateString(prediction.rangeStart) && today < prediction.rangeStart) {
     const days = util.daysBetween(util.parseDate(today), util.parseDate(prediction.nextStart))
     const dateText = util.formatDisplayDate(prediction.nextStart, { today })
+    const browsingOtherDay = typeof options.browsingOtherDay === 'boolean'
+      ? options.browsingOtherDay
+      : (isDateString(options.selectedDate) && options.selectedDate !== today)
     return {
       status: 'before-window',
       text: `预计 ${dateText} 开始`,
-      countdownText: `还有 ${util.formatQuantity(days, '天')}`,
+      countdownText: `${browsingOtherDay ? '距今约' : '还有'} ${util.formatQuantity(days, '天')}`,
       tone: 'default'
     }
   }

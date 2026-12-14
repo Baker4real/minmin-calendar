@@ -389,6 +389,54 @@ test('homeCalendarState projects every status sentence with its accessible name 
   }
 })
 
+test('home status switches countdown wording between 还有 and 距今约 when browsing another day', () => {
+  const example = require('./fixtures/jade-calendar.cjs')()
+  const onToday = buildHomeCalendarState({ ...example, year: 2026, month: 5 })
+  assert.equal(onToday.selectedDate, '2026-06-22')
+  assert.equal(onToday.homeStatus.status, 'before-window')
+  assert.equal(onToday.homeStatus.text, '预计 6月29⁠日 开始')
+  assert.equal(onToday.homeStatus.countdownText, '还有 7 天')
+  assert.equal(onToday.homeStatus.ariaLabel, '预计 6月29⁠日 开始，还有 7 天，点按查看预测说明')
+
+  for (const date of ['2026-06-03', '2026-06-12', '2026-06-16', '2026-06-28']) {
+    const sel = buildDaySelection(date, onToday.dayDetailsByDate, example.today, onToday.reviewDates, {
+      periods: example.periods,
+      periodsSynced: true
+    })
+    assert.equal(sel.homeStatus.status, 'before-window', date)
+    assert.equal(sel.homeStatus.text, '预计 6月29⁠日 开始', date)
+    assert.equal(sel.homeStatus.countdownText, '距今约 7 天', date)
+    assert.equal(sel.homeStatus.ariaLabel, '预计 6月29⁠日 开始，距今约 7 天，点按查看预测说明', date)
+
+    const projected = buildHomeCalendarState({ ...example, year: 2026, month: 5, targetDay: Number(date.slice(-2)) })
+    assert.equal(projected.homeStatus.countdownText, '距今约 7 天', date)
+    assert.equal(projected.homeStatus.ariaLabel, '预计 6月29⁠日 开始，距今约 7 天，点按查看预测说明', date)
+  }
+
+  const pastMonth = buildHomeCalendarState({ ...example, year: 2026, month: 4, targetDay: 22 })
+  assert.equal(pastMonth.selectedDate, '2026-05-22')
+  assert.equal(pastMonth.homeStatus.countdownText, '距今约 7 天')
+
+  const backToToday = buildDaySelection('2026-06-22', onToday.dayDetailsByDate, example.today, onToday.reviewDates, {
+    periods: example.periods,
+    periodsSynced: true
+  })
+  assert.equal(backToToday.homeStatus.countdownText, '还有 7 天')
+  assert.equal(backToToday.homeStatus.ariaLabel, '预计 6月29⁠日 开始，还有 7 天，点按查看预测说明')
+
+  const unsynced = buildHomeCalendarState({ ...example, year: 2026, month: 5, targetDay: 12, periodsSynced: false })
+  assert.equal(unsynced.homeStatus.status, 'unsynced')
+  assert.equal(unsynced.homeStatus.text, '经期未同步，暂不预测')
+  assert.equal(unsynced.homeStatus.countdownText, '')
+  const unsyncedTap = buildDaySelection('2026-06-12', unsynced.dayDetailsByDate, example.today, unsynced.reviewDates, {
+    periods: example.periods,
+    periodsSynced: false
+  })
+  assert.equal(unsyncedTap.homeStatus.status, 'unsynced')
+  assert.equal(unsyncedTap.homeStatus.text, '经期未同步，暂不预测')
+  assert.equal(unsyncedTap.homeStatus.countdownText, '')
+})
+
 test('home status visual segments preserve every sentence and emphasize only its primary fact', () => {
   const predictable = [
     period('2026-05-18', '2026-05-22'),

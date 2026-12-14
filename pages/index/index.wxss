@@ -395,7 +395,7 @@ button.home-share-invite {
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 12rpx 24rpx;
+  padding: 12rpx 0rpx;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -406,10 +406,10 @@ button.home-share-invite {
   top: 12rpx;
 }
 .month-nav > .nav-btn:first-child {
-  left: 24rpx;
+  left: 0;
 }
 .month-nav > .nav-btn:last-child {
-  right: 24rpx;
+  right: 0;
 }
 .month-title {
   font-size: var(--font-size-month-title);
@@ -431,8 +431,8 @@ button.home-share-invite {
 }
 /* 最小宽度兜住最坏文案「2026年12月」：1 位数和 2 位数月份同宽，切月时胶囊不变宽、不挪位（issue #164） */
 .month-title-trigger {
-  /* 固定为导航账本的 88rpx，避免两条 1px 描边在窄屏撑高居中的文字行。 */
-  height: 88rpx;
+  /* 窄屏 320px 下 88rpx 不足 44px，由 max(88rpx, 44px) 守住实际 44px 触控高度（issue #336）。 */
+  height: max(88rpx, 44px);
   min-height: 88rpx;
   width: 300rpx;
   min-width: 300rpx;
@@ -459,9 +459,12 @@ button.home-share-invite {
   color: var(--aurora-pink);
   transform: translateY(-2rpx);
 }
+/* 透明外层热区在 320px 下扩展至 44px 高度，内层 .nav-btn-surface 保持 88×88rpx 正圆（issue #336）。 */
 .nav-btn {
   width: 88rpx;
-  height: 88rpx;
+  height: max(88rpx, 44px);
+  min-height: 44px;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -469,14 +472,28 @@ button.home-share-invite {
   line-height: 1;
   text-align: center;
   color: rgba(255,255,255,0.92);
+  background: transparent;
+  border: 0;
+  position: relative;
+  z-index: 1;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+.nav-btn-surface {
+  width: 88rpx;
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   border-radius: var(--radius-circle);
   background: var(--glass-fallback);
   border: 1px solid rgba(255,255,255,0.2);
   position: relative;
-  z-index: 1;
-  transition: border-color var(--duration-press) ease, transform var(--duration-press) var(--ease-out);
+  z-index: 0;
+  pointer-events: none;
+  transition: border-color var(--duration-press) ease;
 }
-.nav-btn::before {
+.nav-btn-surface::before {
   content: '';
   position: absolute;
   top: 0;
@@ -493,11 +510,15 @@ button.home-share-invite {
 .nav-btn:active,
 .nav-btn.nav-btn-hover {
   transform: scale(0.96);
-  border-color: rgba(255,255,255,0.3);
-  transition: border-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
+  transition: transform var(--duration-press-in) var(--ease-out);
 }
-.nav-btn:active::before,
-.nav-btn.nav-btn-hover::before {
+.nav-btn:active .nav-btn-surface,
+.nav-btn.nav-btn-hover .nav-btn-surface {
+  border-color: rgba(255,255,255,0.3);
+  transition: border-color var(--duration-press-in) ease;
+}
+.nav-btn:active .nav-btn-surface::before,
+.nav-btn.nav-btn-hover .nav-btn-surface::before {
   background-color: rgba(255,255,255,0.2);
   transition: background-color var(--duration-press-in) ease;
 }
@@ -508,11 +529,16 @@ button.home-share-invite {
 .nav-btn:active.disabled,
 .nav-btn.nav-btn-hover.disabled {
   transform: none;
-  border-color: rgba(255,255,255,0.2);
 }
-.nav-btn:active.disabled::before,
-.nav-btn.nav-btn-hover.disabled::before {
+.nav-btn:active.disabled .nav-btn-surface,
+.nav-btn.nav-btn-hover.disabled .nav-btn-surface {
+  border-color: rgba(255,255,255,0.2);
+  transition: border-color var(--duration-press-in) ease;
+}
+.nav-btn:active.disabled .nav-btn-surface::before,
+.nav-btn.nav-btn-hover.disabled .nav-btn-surface::before {
   background-color: rgba(255,255,255,0.1);
+  transition: background-color var(--duration-press-in) ease;
 }
 
 /* 顶栏图例入口的样式在 pages/shared/nav-bar.wxss。 */
@@ -533,14 +559,14 @@ button.home-share-invite {
   -webkit-backdrop-filter: blur(6px);
   border-bottom: 1px solid rgba(255,255,255,0.08);
 }
-/* 状态行在正文中自占 88rpx，月份只占 130rpx 和一条分隔线。 */
+/* 状态行在正文中自占 max(88rpx, 44px)，月份占 42rpx + max(88rpx, 44px) 和一条 1px 分隔线（issue #336）。 */
 .home-sticky-spacer {
-  height: calc(130rpx + 1px);
+  height: calc(42rpx + max(88rpx, 44px) + 1px);
   flex-shrink: 0;
 }
 .home-sticky.status-dock {
   position: sticky;
-  top: calc(var(--nav-bar-height) + 130rpx + 1px);
+  top: calc(var(--nav-bar-height) + 42rpx + max(88rpx, 44px) + 1px);
   left: auto;
   right: auto;
   z-index: 7;
@@ -550,10 +576,11 @@ button.home-share-invite {
 .back-today-inline {
   position: absolute;
   top: 12rpx;
-  right: 112rpx;
+  right: 100rpx;
   z-index: 2;
   width: 88rpx;
-  height: 88rpx;
+  height: max(88rpx, 44px);
+  min-height: 44px;
   padding: 0;
   display: flex;
   align-items: center;
@@ -586,7 +613,8 @@ button.home-share-invite {
   transition: transform var(--duration-press-in) var(--ease-out), background-color var(--duration-press-in) ease, border-color var(--duration-press-in) ease;
 }
 .home-status {
-  height: 88rpx;
+  height: max(88rpx, 44px);
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 4rpx;
@@ -921,6 +949,7 @@ button.home-share-invite {
 }
 .holiday-tag {
   color: var(--aurora-gold);
+  font-weight: var(--font-weight-body);
 }
 .calendar-density-full .holiday-tag {
   padding: 0 6rpx;
@@ -2056,6 +2085,7 @@ button.home-share-invite {
   animation: skeletonPulse 2.4s ease-in-out infinite;
 }
 .skeleton-month-title {
+  height: max(88rpx, 44px);
   min-height: 88rpx;
   width: 300rpx;
   min-width: 300rpx;
@@ -2068,7 +2098,8 @@ button.home-share-invite {
   border: 1px solid rgba(255,255,255,0.08);
 }
 .skeleton-status-bar {
-  height: 88rpx;
+  height: max(88rpx, 44px);
+  min-height: 44px;
 }
 .skeleton-day-summary {
   height: 88rpx;
@@ -2111,10 +2142,13 @@ button.home-share-invite {
 }
 /* 翻月圆钮不再叠加真实按钮的玻璃底与平涂层，和其他骨架块保持同一弱白亮度。 */
 .nav-btn.skeleton-control {
+  background: transparent;
+}
+.nav-btn.skeleton-control .nav-btn-surface {
   background: rgba(255,255,255,0.08);
   border-color: rgba(255,255,255,0.08);
 }
-.nav-btn.skeleton-control::before {
+.nav-btn.skeleton-control .nav-btn-surface::before {
   background-color: transparent;
 }
 .skeleton-cell.skeleton-cell-empty {
@@ -2141,7 +2175,8 @@ button.home-share-invite {
   .content.home-content-reveal,
   .month-title-trigger,
   .nav-btn,
-  .nav-btn::before,
+  .nav-btn-surface,
+  .nav-btn-surface::before,
   .jump-option,
   .jump-option::after,
   .jump-year-step,
@@ -2178,12 +2213,16 @@ button.home-share-invite {
   .month-title-trigger.month-title-trigger-hover,
   .nav-btn:active,
   .nav-btn.nav-btn-hover,
-  .nav-btn:active::before,
-  .nav-btn.nav-btn-hover::before,
+  .nav-btn:active .nav-btn-surface,
+  .nav-btn.nav-btn-hover .nav-btn-surface,
+  .nav-btn:active .nav-btn-surface::before,
+  .nav-btn.nav-btn-hover .nav-btn-surface::before,
   .nav-btn:active.disabled,
   .nav-btn.nav-btn-hover.disabled,
-  .nav-btn:active.disabled::before,
-  .nav-btn.nav-btn-hover.disabled::before,
+  .nav-btn:active.disabled .nav-btn-surface,
+  .nav-btn.nav-btn-hover.disabled .nav-btn-surface,
+  .nav-btn:active.disabled .nav-btn-surface::before,
+  .nav-btn.nav-btn-hover.disabled .nav-btn-surface::before,
   .back-today-inline:active .back-today-inline-surface,
   .back-today-inline.back-today-inline-hover .back-today-inline-surface,
   .review-entry:active,

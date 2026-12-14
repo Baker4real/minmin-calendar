@@ -115,10 +115,8 @@ function buildHomeCalendarState({
     prediction,
     today
   })
-  let homeStatus = withHomeStatusAria(cycle.buildHomeStatusLine(periods, { today, prediction }))
   let predictionExplanation = calendarInsights.buildPredictionExplanation(prediction, periods, { today })
   if (!periodsSynced) {
-    homeStatus = withHomeStatusAria({ status: 'unsynced', text: UNSYNCED_PERIODS_TEXT, countdownText: '', tone: 'neutral' })
     const lines = ['经期同步后再按记录估算']
     predictionExplanation = {
       available: false,
@@ -128,7 +126,6 @@ function buildHomeCalendarState({
       lineItems: [{ key: 'prediction:0', text: lines[0] }]
     }
   }
-  homeStatus = { ...homeStatus, segments: cycle.buildHomeStatusSegments(homeStatus) }
 
   const feedbackChanges = newRecordIds.map(({ collection, id }) => ({
     collection,
@@ -147,7 +144,7 @@ function buildHomeCalendarState({
   const reviewDates = reviewReady ? buildReviewDates(periodRanges, memories, today) : []
   return {
     hasRecords: periods.length > 0 || memories.length > 0 || !reviewReady,
-    ...buildDaySelection(selectedDate, dayDetailsByDate, today, reviewDates, { periods, periodsSynced, roomPaired }),
+    ...buildDaySelection(selectedDate, dayDetailsByDate, today, reviewDates, { periods, periodsSynced, roomPaired, prediction }),
     reviewDates,
     reviewSyncHint: reviewReady ? '' : '同步后可回顾',
     periodQuickAction: quickEntries.periodQuickAction,
@@ -155,7 +152,6 @@ function buildHomeCalendarState({
     legendItems: CALENDAR_LEGEND_ITEMS,
     periodBandSample: PERIOD_BAND_SAMPLE,
     predictionExplanation,
-    homeStatus,
     monthSummaryLine: monthlyRecap.summaryLine,
     monthSummaryCaption: monthlyRecap.summaryCaption,
     monthlyRecap,
@@ -223,6 +219,13 @@ function buildDaySelection(date, dayDetailsByDate, today, reviewDates, quickCont
   const weekday = util.getChineseDateMeta(date).weekday
   const summaryState = resolveDaySelectionSummary(date, detail, today)
   const quickEntries = buildHomeQuickEntries({ ...quickContext, today, selectedDate: date })
+  const homeStatus = buildHomeStatus({
+    periods: quickContext.periods,
+    periodsSynced: quickContext.periodsSynced,
+    today,
+    prediction: quickContext.prediction,
+    selectedDate: date
+  })
   return {
     selectedDate: date,
     adjacentRecords: adjacentRecords(date, reviewDates),
@@ -235,12 +238,20 @@ function buildDaySelection(date, dayDetailsByDate, today, reviewDates, quickCont
     selectedDaySummary: summaryState.summary,
     selectedDayActionLabel: summaryState.actionLabel,
     selectedDayAriaLabel: summaryState.ariaLabel,
+    homeStatus,
     periodQuickLabel: quickEntries.periodQuickLabel,
     periodQuickAriaLabel: quickEntries.periodQuickAriaLabel,
     memoryQuickLabel: quickEntries.memoryQuickLabel,
     memoryQuickAriaLabel: quickEntries.memoryQuickAriaLabel,
     showBackToToday: date !== today
   }
+}
+
+function buildHomeStatus({ periods = [], periodsSynced = true, today, prediction, selectedDate = today } = {}) {
+  const base = !periodsSynced
+    ? withHomeStatusAria({ status: 'unsynced', text: UNSYNCED_PERIODS_TEXT, countdownText: '', tone: 'neutral' })
+    : withHomeStatusAria(cycle.buildHomeStatusLine(periods, { today, prediction, selectedDate }))
+  return { ...base, segments: cycle.buildHomeStatusSegments(base) }
 }
 
 function withHomeStatusAria(homeStatus) {
