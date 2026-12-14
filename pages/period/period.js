@@ -14,7 +14,7 @@ const { syncPill } = require('../../utils/syncPill')
 const { withPageVisibility } = require('../../utils/pageVisibility')
 
 Page(withPageVisibility({
-  data: { safeTop: safeArea.getSafeTop(), safeBottom: safeArea.getSafeBottom(), navBarHeight: safeArea.getNavBarHeight(), capsuleRight: safeArea.getCapsuleRightInset(), ...safeArea.getNavTitlePadding('placeholder'), segment: 'period', segmentMotion: 'a', keepPeriodPanel: false, keepMemoryPanel: false, periodCount: 0, periodGroups: [], periodQuickLabel: '记经期', periodQuickMode: 'add', periodQuickAriaLabel: '记经期', predictionThresholdText: '记两次经期后就能估下次', avgCycle: null, avgDuration: null, loading: true, refreshing: false, loadFailed: false, hasLoaded: false, memoryCount: 0, memoryYearCount: 0, memoryGroups: [], memoryContentMounts: {}, periodContentMounts: {}, memoryLoading: true, memoryLoadFailed: false, memoryHasLoaded: false, syncStatusVisible: false, syncStatusText: '', syncStatusMounted: false, syncStatusPhase: 'closed' },
+  data: { safeTop: safeArea.getSafeTop(), safeBottom: safeArea.getSafeBottom(), navBarHeight: safeArea.getNavBarHeight(), capsuleRight: safeArea.getCapsuleRightInset(), ...safeArea.getNavTitlePadding('placeholder'), segment: 'period', segmentMotion: 'a', keepPeriodPanel: false, keepMemoryPanel: false, periodCount: 0, periodGroups: [], periodQuickLabel: '记经期', periodQuickMode: 'add', periodQuickAriaLabel: '记经期', predictionThresholdText: '记两次经期后就能估下次', avgCycle: null, avgDuration: null, durationLabel: '平均持续', loading: true, refreshing: false, loadFailed: false, hasLoaded: false, memoryCount: 0, memoryYearCount: 0, memoryGroups: [], memoryContentMounts: {}, periodContentMounts: {}, memoryLoading: true, memoryLoadFailed: false, memoryHasLoaded: false, syncStatusVisible: false, syncStatusText: '', syncStatusMounted: false, syncStatusPhase: 'closed' },
 
   // 欢乐时光月份卡的展开选择（issue #109）：页面内存按月份键记「用户点过卡头」的月份，
   // 值为 memoryMonthGroups.EXPANDED / COLLAPSED；尚无选择时仅首月默认展开。
@@ -360,17 +360,17 @@ function segmentState(state, collection, keys) {
   }
 }
 
-// 周期概览只按已同步的经期计算：未同步时平均值留空，模板显示占位（--）
+// 周期概览只按已同步的经期计算：未同步时平均值留空，模板显示占位（--）。
+// 按最近最多 6 次已完成时长中位数取值时标题为「通常持续」，回退已完成记录算术均值或无可靠统计时为「平均持续」。
 function periodStats({ records, synced }) {
-  if (!synced) return { avgCycle: null, avgDuration: null }
+  if (!synced) return { avgCycle: null, avgDuration: null, durationLabel: '平均持续' }
   const prediction = cycle.predictNextPeriod(records)
   // 预测持续时长落在五天默认档时不冒充已知统计，只退回已完成记录的平均
-  const predictedDuration = prediction.canPredict && prediction.durationSource !== 'default'
-    ? prediction.avgDuration
-    : null
+  const usesTypicalDuration = prediction.canPredict && prediction.durationSource !== 'default' && prediction.avgDuration > 0
   return {
     avgCycle: prediction.canPredict ? prediction.avgCycle : null,
-    avgDuration: predictedDuration || calculateAverageDuration(records)
+    avgDuration: usesTypicalDuration ? prediction.avgDuration : calculateAverageDuration(records),
+    durationLabel: usesTypicalDuration ? '通常持续' : '平均持续'
   }
 }
 

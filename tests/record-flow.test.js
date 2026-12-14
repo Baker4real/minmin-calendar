@@ -47,7 +47,7 @@ test('record list pages show load-failed retry copy and reserve period stats whi
   assert.match(periodWxml, /wx:elif="\{\{!loading\}\}"[^>]*class="cycle-num">--</)
   assert.match(periodWxml, /class="cycle-label">平均周期</)
   assert.match(periodWxml, /<block wx:if="\{\{!loading && avgCycle\}\}">\s*<text class="cycle-num">\{\{avgCycle\}\}<\/text>\s*<text class="cycle-unit">天<\/text>\s*<\/block>/)
-  assert.match(periodWxml, /class="cycle-label">平均持续</)
+  assert.match(periodWxml, /class="cycle-label">\{\{durationLabel\}\}</)
   assert.match(periodWxml, /<block wx:if="\{\{!loading && avgDuration\}\}">\s*<text class="cycle-num">\{\{avgDuration\}\}<\/text>\s*<text class="cycle-unit">天<\/text>\s*<\/block>/)
   assert.equal((periodWxml.match(/class="cycle-num cycle-num-placeholder"/g) || []).length, 3,
     'all three number slots keep a loading placeholder')

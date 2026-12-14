@@ -133,10 +133,11 @@ async function replay(browser, width, height) {
       const stats = await panel.locator('.cycle-item').evaluateAll(items => items.map(item => {
         const number = item.querySelector('.cycle-num')
         const label = item.querySelector('.cycle-label')
-        return { value: number.textContent, bottom: number.getBoundingClientRect().bottom, top: label.getBoundingClientRect().top,
+        return { label: label.textContent.trim(), value: number.textContent, bottom: number.getBoundingClientRect().bottom, top: label.getBoundingClientRect().top,
           ratio: parseFloat(getComputedStyle(number).fontSize) / parseFloat(getComputedStyle(label).fontSize) }
       }))
       assert.deepEqual(stats.map(item => item.value), segment === 'period' ? ['2', '28', '5'] : ['2', '2'])
+      assert.deepEqual(stats.map(item => item.label), segment === 'period' ? ['总记录', '平均周期', '通常持续'] : ['总记录', '本年'])
       for (const item of stats) {
         assert.ok(item.bottom <= item.top && item.ratio >= 2, 'large figures precede their captions: ' + JSON.stringify(item))
       }

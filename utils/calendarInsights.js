@@ -199,13 +199,13 @@ function formatPredictionSummary(prediction) {
   return `下次预测 ${prediction.nextDisplay}，区间 ${prediction.rangeDisplay}，${spokenConfidence(prediction)}`
 }
 
-// 预测持续天数按来源措辞：已知历史才说「平均」，
+// 预测持续天数按来源措辞：已知历史按最近最多 6 次已完成记录中位数取「通常持续」，
 // 五天默认不冒充已知天数，写明是估计的兜底值
 function formatDurationLine(prediction) {
   if (prediction.durationSource === 'default') {
     return `平均周期 ${util.formatQuantity(prediction.avgCycle, '天')}，经期时长暂无已知记录，先按默认 ${util.formatQuantity(prediction.avgDuration, '天')}估`
   }
-  return `平均周期 ${util.formatQuantity(prediction.avgCycle, '天')}，平均持续 ${util.formatQuantity(prediction.avgDuration, '天')}`
+  return `平均周期 ${util.formatQuantity(prediction.avgCycle, '天')}，通常持续 ${util.formatQuantity(prediction.avgDuration, '天')}（按最近最多 ${util.formatQuantity(6, '次')}已完成记录中位数）`
 }
 
 function formatPeriodSummary(monthPeriods, periodDays, monthStart, monthEnd, today) {

@@ -58,7 +58,7 @@
             </view>
           </view>
           <view class="cycle-item">
-            <text class="cycle-label">平均持续</text>
+            <text class="cycle-label">{{durationLabel}}</text>
             <view class="cycle-value">
               <block wx:if="{{!loading && avgDuration}}">
                 <text class="cycle-num">{{avgDuration}}</text>
