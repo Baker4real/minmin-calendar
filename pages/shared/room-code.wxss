@@ -27,7 +27,7 @@
   margin-bottom: var(--space-page-gutter);
   padding: 20rpx 24rpx;
   border-radius: var(--radius-md);
-  background: rgba(21,20,26,0.52);
+  background: rgba(10,27,27,0.52);
   border: 1px solid rgba(255,171,159,0.20);
   box-shadow: inset 0 2rpx 6rpx rgba(0,0,0,0.28);
 }
