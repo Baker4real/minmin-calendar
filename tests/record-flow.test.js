@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 const { readSource } = require('./sourceFiles')
+const { contrastGrounds, contrastRatio } = require('./contrast')
 const { parseWxssRules } = require('./designTokens')
 const { wxmlOpeningTags, renderWxmlAttribute } = require('./wxmlTemplate')
 const { createMiniProgram } = require('./helpers/miniProgram')
@@ -693,6 +694,71 @@ test('both edit pages reuse the shared confirmation sheet, back guard and reduce
     assert.match(wxml, /class="btn-danger confirmation-action button-danger"[^>]*hover-class="btn-danger-hover"/)
     assert.match(wxml, /bindbeforeleave="onSheetSystemBack"/)
     assert.match(wxss, /\.confirmation-panel\s*\{/, `${kind} must import the shared confirmation styles`)
+  }
+})
+
+test('period ruler empty ticks use low-luminance neutral gray-green instead of mint', () => {
+  const periodWxml = readPageFile('pages/period/period.wxml')
+  const periodWxss = readPageFile('pages/period/period.wxss')
+  const rules = parseWxssRules(periodWxss)
+  const declsOf = selector => Object.assign({}, ...rules.filter(rule => rule.selectors.includes(selector)).map(rule => rule.decls))
+
+  assert.match(periodWxml, /<view wx:if="\{\{item\.ruler\}\}" class="period-ruler" aria-hidden="true" style="--month-days: \{\{group\.days\}\}; --first-day: \{\{item\.ruler\.first\}\}; --last-day: \{\{item\.ruler\.last\}\}"><\/view>/)
+  const ruler = declsOf('.period-ruler')
+  assert.equal(ruler['--day-width'], 'calc(100% / var(--month-days))')
+  assert.equal(ruler['pointer-events'], 'none')
+
+  const emptyTicks = declsOf('.period-ruler::before')
+  assert.equal(emptyTicks.background, 'var(--text-secondary)', 'empty ruler ticks must use neutral gray-green, not mint --color-memory')
+  assert.equal(emptyTicks.inset, '3rpx 0')
+  const opacity = Number.parseFloat(emptyTicks.opacity)
+  assert.ok(opacity > 0 && opacity <= 0.35, `empty ruler ticks should stay low luminance, got ${emptyTicks.opacity}`)
+
+  const coveredTicks = declsOf('.period-ruler::after')
+  assert.equal(coveredTicks.background, 'var(--aurora-pink)')
+  assert.equal(coveredTicks.top, '0')
+  assert.equal(coveredTicks.bottom, '0')
+})
+
+test('period status emphasis reserves solid coral pill for ongoing and renders unknown-end as plain neutral text', () => {
+  const periodWxml = readPageFile('pages/period/period.wxml')
+  const periodWxss = readPageFile('pages/period/period.wxss')
+  const appWxss = readPageFile('app.wxss')
+  const rules = parseWxssRules(periodWxss)
+  const declsOf = selector => Object.assign({}, ...rules.filter(rule => rule.selectors.includes(selector)).map(rule => rule.decls))
+
+  assert.match(periodWxml, /wx:if="\{\{item\.status === 'known-end'\}\}" class="item-duration">\{\{item\.durationText\}\}<\/text>/)
+  assert.match(periodWxml, /wx:elif="\{\{item\.status === 'ongoing'\}\}" class="item-duration ongoing">\{\{item\.durationText\}\}<\/text>/)
+  assert.match(periodWxml, /wx:else class="item-duration unknown-end">\{\{item\.durationText\}\}<\/text>/)
+
+  const knownEnd = declsOf('.item-duration')
+  assert.equal(knownEnd.color, 'var(--aurora-pink)')
+  assert.equal(knownEnd.background, undefined)
+  assert.equal(knownEnd['background-color'], undefined)
+  assert.equal(knownEnd.padding, undefined)
+  assert.equal(knownEnd['border-radius'], undefined)
+
+  const ongoing = declsOf('.item-duration.ongoing')
+  assert.equal(ongoing.color, 'var(--text-on-accent)')
+  assert.equal(ongoing.background, 'rgba(255,171,159,0.92)')
+  assert.equal(ongoing.padding, 'var(--space-xs) var(--space-sm)')
+  assert.equal(ongoing['border-radius'], 'var(--radius-full)')
+
+  const unknownEnd = declsOf('.item-duration.unknown-end')
+  assert.equal(unknownEnd.color, 'var(--text-secondary)', 'unknown-end must use neutral secondary text')
+  assert.equal(unknownEnd.background, undefined, 'unknown-end must not render a glass pill background')
+  assert.equal(unknownEnd['background-color'], undefined, 'unknown-end must not render a pill background-color')
+  assert.equal(unknownEnd.padding, undefined, 'unknown-end must not carry pill padding')
+  assert.equal(unknownEnd['border-radius'], undefined, 'unknown-end must not carry pill border-radius')
+
+  const secondaryHex = /--text-secondary:\s*(#[0-9a-f]{6})/i.exec(appWxss)?.[1]
+  const pinkHex = /--aurora-pink:\s*(#[0-9a-f]{6})/i.exec(appWxss)?.[1]
+  assert.ok(secondaryHex && pinkHex)
+  for (const [stopName, ground] of contrastGrounds(appWxss)) {
+    const unknownRatio = contrastRatio(secondaryHex, ground)
+    assert.ok(unknownRatio >= 4.5, `unknown-end text ${secondaryHex} on ${stopName} (${ground}) = ${unknownRatio.toFixed(2)}:1 < 4.5:1`)
+    const knownRatio = contrastRatio(pinkHex, ground)
+    assert.ok(knownRatio >= 4.5, `known-end text ${pinkHex} on ${stopName} (${ground}) = ${knownRatio.toFixed(2)}:1 < 4.5:1`)
   }
 })
 
