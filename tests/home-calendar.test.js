@@ -1398,10 +1398,10 @@ test('settings density changes resize a real six-row calendar on return before c
   }
   assert.ok(classes('calendar-grid', app.rendered(home)).includes('calendar-info-merged'))
   assert.equal(app.rendered(home).partnerInvite, true, 'the waiting invitation keeps using the shared slot during the density change')
-  assert.equal(attr('calendar-grid', 'style', app.rendered(home)), '--calendar-row-height: 54px')
+  assert.equal(attr('calendar-grid', 'style', app.rendered(home)), '--calendar-row-height: 58px')
   pending.resolve(success([]))
   await app.settle()
-  assert.equal(attr('calendar-grid', 'style', app.rendered(home)), '--calendar-row-height: 54px')
+  assert.equal(attr('calendar-grid', 'style', app.rendered(home)), '--calendar-row-height: 58px')
   app.wx.setStorageSync('calendarDensity', 'invalid')
   app.hide(); app.show(); await app.settle()
   assert.ok(classes('calendar-grid', app.rendered(home)).includes('calendar-density-compact'))

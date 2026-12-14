@@ -204,50 +204,43 @@ test('home status text, countdown and arrow clear 4.5:1 at both sticky stops wit
   }
 })
 
-test('period band stays a translucent rose and lunar text on it clears 4.5:1', () => {
-  const band = declarationOf('pages/index/index.wxss', '.period-band', 'background')
-  const parsed = /^rgba\(\s*255\s*,\s*171\s*,\s*159\s*,\s*(0\.\d+)\s*\)$/.exec(band)
-  assert.ok(parsed, `period band must be rose at 18\u201324% opacity, got ${band}`)
-  const alpha = Number(parsed[1])
-  assert.ok(alpha >= 0.18 && alpha <= 0.24, `period band alpha ${alpha} is outside 0.18\u20130.24`)
-
+test('period silk uses a transparent slot with clean jade center so lunar text clears 4.5:1', () => {
   const file = 'pages/index/index.wxss'
+  assert.equal(exactDeclaration(file, '.period-band', 'background'), 'transparent')
   const wash = layerPaint(exactDeclaration(file, '.day-cell.workday', 'background'))
   for (const grid of stackSurfaces([[file, '.calendar-swipe']])) {
     for (const surface of [grid, composite(grid, wash, wash.a)]) {
-      const bandOnGrid = composite(surface, layerPaint(band), alpha)
       for (const selector of ['.day-lunar', '.day-cell.holiday .day-lunar']) {
         const lunar = exactDeclaration(file, selector, 'color')
-        assert.ok(meetsContrast(paint(lunar, bandOnGrid), toHex(bandOnGrid)), `${selector} stays readable on ${toHex(bandOnGrid)}`)
+        assert.ok(meetsContrast(paint(lunar, surface), toHex(surface)), `${selector} stays readable on ${toHex(surface)}`)
       }
     }
   }
 })
 
-test('full density period band draws 1px rose edges at least 3:1 against the grid', () => {
+test('period silk SVGs stay strictly off honey-gold and their coral contour clears 3:1 in both densities', () => {
   const file = 'pages/index/index.wxss'
-  const selector = '.calendar-density-full .period-band'
   const grid = gridSurface()
-  for (const side of ['top', 'bottom']) {
-    const declared = exactDeclaration(file, selector, `border-${side}`)
-    assert.match(declared, /^1px solid\s+/)
-    const stroke = strokeColor(declared)
-    assert.deepEqual([stroke.r, stroke.g, stroke.b].map(channel => Math.round(channel * 255)), [255, 171, 159])
-    assert.ok(stroke.a >= 0.58 && stroke.a <= 0.62, `full ${side} edge alpha ${stroke.a} is not about 60%`)
-    const edge = composite(grid, stroke, stroke.a)
-    const ratio = contrastRatio(toHex(edge), toHex(grid))
-    assert.ok(ratio >= 3, `full ${side} edge on the grid is ${ratio.toFixed(2)}:1`)
-  }
-})
+  const wash = layerPaint(exactDeclaration(file, '.day-cell.workday', 'background'))
+  const surfaces = [grid, composite(grid, wash, wash.a)]
 
-test('compact density period band uses about 60% rose and clears 3:1 on the grid', () => {
-  const fill = cssColor(declarationOf('pages/index/index.wxss', '.calendar-density-compact .period-band', 'background'))
-  assert.deepEqual([fill.r, fill.g, fill.b].map(channel => Math.round(channel * 255)), [255, 171, 159])
-  assert.ok(fill.a >= 0.58 && fill.a <= 0.62, `compact band alpha ${fill.a} is not about 60%`)
-  const grid = gridSurface()
-  const painted = composite(grid, fill, fill.a)
-  const ratio = contrastRatio(toHex(painted), toHex(grid))
-  assert.ok(ratio >= 3, `compact band on the grid is ${ratio.toFixed(2)}:1, need ≥3:1`)
+  for (const [density, selector] of [
+    ['full', '.period-slot .period-band::before'],
+    ['compact', '.calendar-density-compact .period-slot .period-band::before']
+  ]) {
+    const bgImage = exactDeclaration(file, selector, 'background-image')
+    assert.match(bgImage, /^url\("data:image\/svg\+xml,/, `${density} silk uses inline SVG`)
+    assert.doesNotMatch(bgImage, /%23f4c57c|#f4c57c/i, `${density} silk must never introduce honey-gold`)
+    const coralStops = [...bgImage.matchAll(/stop-color='%23FFAB9F'\s+stop-opacity='([0-9.]+)'/gi)].map(m => Number(m[1]))
+    assert.ok(coralStops.length >= 2, `${density} silk defines a coral gradient`)
+    const peakAlpha = Math.max(...coralStops)
+    const coral = cssColor('rgba(255, 171, 159, 1)')
+    for (const surface of surfaces) {
+      const painted = composite(surface, coral, peakAlpha)
+      const ratio = contrastRatio(toHex(painted), toHex(surface))
+      assert.ok(ratio >= 3, `${density} silk peak coral (${peakAlpha}) on ${toHex(surface)} is ${ratio.toFixed(2)}:1, need >=3:1`)
+    }
+  }
 })
 
 test('quick period sample keeps its navy disc and warm rose band distinguishable in both densities', () => {

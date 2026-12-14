@@ -1,10 +1,10 @@
 // 首页日历几何账本（issue #153）：行高、格内内容最小高度、清爽密度是否合并信息行、记录入口是否在首屏，
 // 由同一组输入一次算出。这里的数字都对应 pages/index/index.wxss 里的实际槽位，CSS 仍负责真实尺寸；
 // tests/narrow-screen-geometry.test.js 与 tests/calendar-micro-labels.test.js 逐项核对两边一致。
-// 换算口径：750rpx = 视口宽。清爽色带加厚后行高上限同步增加8rpx，下限是44px触控高度；
+// 换算口径：750rpx = 视口宽。流光丝缎将清爽槽位升至 20rpx 后行高上限同步增加 8rpx，下限是 44px 触控高度；
 // 格内内容放不下时行高停在内容最小高度，不裁切、不缩字，记录入口改由页面自然滚动触达。
 
-const ROW_CAP_RPX = { full: 160, compact: 148 }
+const ROW_CAP_RPX = { full: 160, compact: 156 }
 const ROW_FLOOR_PX = 44
 const DIAL_FLOOR_PX = 128
 
@@ -46,7 +46,7 @@ const CELL_RPX = {
     paddingBottom: 12,
     stack: [
       { gap: 0, height: 38 },
-      { gap: 2, height: 12 },
+      { gap: 2, height: 20 },
       { gap: 2, height: 34 },
       { gap: 6, height: 30 }
     ]
@@ -57,7 +57,7 @@ const CELL_RPX = {
     paddingBottom: 4,
     stack: [
       { gap: 0, height: 38 },
-      { gap: 2, height: 12 },
+      { gap: 2, height: 20 },
       { gap: 2, height: 42 }
     ]
   }
