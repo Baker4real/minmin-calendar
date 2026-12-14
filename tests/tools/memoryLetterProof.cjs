@@ -37,7 +37,7 @@ function render(data) {
   return header + '<view class="content"' + letter.replace(/<textarea\b[^>]*\/>/, tag => tag.slice(0, -2) + '></textarea>') + '</view>'
 }
 
-function measure({ keyboard, note, noteMinHeightPx }) {
+function measure({ keyboard, note, noteMinHeightPx, focused }) {
   function prune(parent) {
     let taken = false
     for (const node of Array.from(parent.children)) {
@@ -61,6 +61,10 @@ function measure({ keyboard, note, noteMinHeightPx }) {
   if (input.getAttribute('disabled') === 'false') input.removeAttribute('disabled')
   input.value = input.getAttribute('value')
   check(input.value === note && input.hasAttribute('auto-height'), 'wrong note or fixed height')
+  check(input.getAttribute('placeholder') === '记下想留住的小事…', 'wrong placeholder: ' + input.getAttribute('placeholder'))
+  if (focused) {
+    check(getComputedStyle(input).backgroundColor === 'rgba(10, 27, 27, 0.12)', 'focused well must use jade tint: ' + getComputedStyle(input).backgroundColor)
+  }
   input.style.height = input.scrollHeight + 2 + 'px'
   scrollTo(0, 0)
   const counter = el('.note-count')
@@ -68,6 +72,7 @@ function measure({ keyboard, note, noteMinHeightPx }) {
   check(document.documentElement.scrollWidth <= innerWidth && input.scrollHeight <= input.clientHeight, 'clipped content')
   const date = bounds('.memory-date-letter')
   const title = el('.nav-title-text')
+  check(title.textContent === '补记欢乐时光', 'wrong backfill title: ' + title.textContent)
   check(title.getClientRects().length === 1 && bounds('.nav-title-text').bottom <= bounds('.nav-bar').bottom, 'wrapped navbar title at ' + innerWidth)
   check(date.bottom < bounds('textarea').top, 'header overlaps note')
   for (const selector of ['.brand-ribbon', '.memory-date-value', '.memory-date-action']) {
@@ -75,6 +80,9 @@ function measure({ keyboard, note, noteMinHeightPx }) {
     const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
     check(rect.width && hit?.closest('[bindtap=openMemoryDatePicker]'), 'missed date: ' + selector + ' at y=' + rect.y)
   }
+  const threads = el('.memory-letter-threads')
+  check(threads.getAttribute('aria-hidden') === 'true', 'threads must stay aria-hidden')
+  check(getComputedStyle(threads).pointerEvents === 'none', 'threads must not intercept pointer events')
   const footer = bounds('.memory-letter-threads')
   const body = bounds('textarea')
   if (!note) {
@@ -83,11 +91,13 @@ function measure({ keyboard, note, noteMinHeightPx }) {
   }
   check(footer.width >= innerWidth - 1 && footer.height > innerWidth * 0.2, 'letter needs a full-width ribbon below the note')
   check(date.height > innerWidth * 0.21 && bounds('.brand-ribbon').width > innerWidth * 0.2, 'letter needs a large pair mark')
-  check(el('.memory-date-copy').innerText.includes('2026') && el('.memory-date-copy').innerText.includes('周五'), 'year and weekday missing from letter')
+  const dateCopy = el('.memory-date-copy').innerText
+  check(dateCopy.includes('2026') && dateCopy.includes('周五') && dateCopy.includes('6 月 12 日'), 'year, month/day, or weekday missing from letter')
   check(footer.top > body.bottom && (!counter || (bounds('.note-count').top >= body.bottom && bounds('.note-count').bottom < footer.top)), 'writing over threads')
   const bar = bounds('.record-actions-fixed')
   check(Math.abs(innerHeight - keyboard - bar.bottom) < 1, 'save bar behind keyboard')
   if (keyboard) {
+    check(getComputedStyle(el('.content')).getPropertyValue('--safe-bottom').trim() === '0px', 'keyboard avoidance double-counted safe-bottom')
     const space = Number(input.getAttribute('cursor-spacing'))
     check(space > bar.height && input.getAttribute('adjust-position') === 'true', 'caret clearance')
     scrollTo(0, body.bottom + space - bar.bottom)
@@ -96,6 +106,9 @@ function measure({ keyboard, note, noteMinHeightPx }) {
   if (!keyboard) {
     const end = bounds('.memory-letter-threads')
     check(end.bottom < bar.top && end.top > bounds('.nav-bar').bottom, 'footer behind save or header')
+    check(bounds('textarea').bottom < bar.top, 'last line behind save bar after keyboard dismiss')
+    const hitFooter = document.elementFromPoint(end.x + end.width / 2, end.y + end.height / 2)
+    check(hitFooter !== threads, 'footer threads intercepted pointer hit')
   }
   const button = bounds('[bindtap=save]')
   check(document.elementFromPoint(innerWidth / 2, button.y + button.height / 2)?.closest('[bindtap=save]'), 'save unreachable')
@@ -103,8 +116,9 @@ function measure({ keyboard, note, noteMinHeightPx }) {
 }
 
 async function replay(browser, width, height) {
+  const safeBottom = width >= 390 ? 34 : 0
   const windowInfo = { windowWidth: width, windowHeight: height, screenWidth: width, screenHeight: height,
-    safeArea: { top: 44, bottom: height - (width >= 390 ? 34 : 0) } }
+    safeArea: { top: 44, bottom: height - safeBottom } }
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
   const app = createMiniProgram({ now: '2026-06-22T12:00:00+08:00', windowInfo })
   try {
@@ -112,17 +126,27 @@ async function replay(browser, width, height) {
     const capsule = app.wx.getMenuButtonBoundingClientRect()
     app.wx.getMenuButtonBoundingClientRect = () => ({ ...capsule, left: width - 10 - capsule.width, right: width - 10 })
     const editor = app.launch('/' + route + '?date=2026-06-12')
+    const opacityMatch = /%3Cg opacity='([.\d]+)'%3E/.exec(css)
+    assert.ok(opacityMatch, 'footer silk ribbon SVG declares group opacity')
+    const ribbonOpacity = Number(opacityMatch[1])
+    assert.ok(ribbonOpacity >= 0.3 && ribbonOpacity <= 0.4, `footer ribbon opacity ${ribbonOpacity} outside toned-down range 0.30-0.40`)
     const style = css.replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
     const long = '傍晚的风吹过河岸。\n'.repeat(50)
     const results = {}
-    for (const [name, note, keyboard = 0] of [['empty', ''], ['short', '我们沿着河堤散步。'],
-      ['349', long.slice(0, 349)], ['350', long.slice(0, 350)], ['500', long], ['keyboard', long, 260]]) {
+    for (const [name, note, keyboard = 0, blur = false] of [
+      ['empty', ''], ['short', '我们沿着河堤散步。'],
+      ['349', long.slice(0, 349)], ['350', long.slice(0, 350)], ['500', long],
+      ['keyboard', long, 260], ['blurred', long, 0, true]
+    ]) {
       if (keyboard) await app.dispatch(editor, 'onNoteFocus', { detail: { height: keyboard } })
+      else if (blur) await app.dispatch(editor, 'onNoteBlur')
       await app.dispatch(editor, 'onNoteInput', { detail: { value: note } })
       await app.settle()
       const html = render(app.rendered(editor)).replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
       await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}textarea{font-family:inherit;resize:none}textarea::placeholder{color:var(--text-placeholder)}' + style + '</style>' + html)
-      results[name] = await page.evaluate(measure, { keyboard, note, noteMinHeightPx: app.rendered(editor).noteMinHeightPx })
+      results[name] = await page.evaluate(measure, {
+        keyboard, note, noteMinHeightPx: app.rendered(editor).noteMinHeightPx, focused: Boolean(keyboard)
+      })
       if (!note) {
         const ratios = []
         for (const selector of ['.memory-date-year', '.memory-date-value', '.memory-date-action', '[bindtap=save]']) {
@@ -132,17 +156,27 @@ async function replay(browser, width, height) {
         const { Jimp } = workspaceRequire(root)('jimp-modern')
         const { bitmap } = await Jimp.read(await page.locator('.memory-letter-threads').screenshot())
         // An empty middle leaves two disconnected strips instead of a woven footer.
+        // At toned-down opacity (~.36 vs legacy .58), green > 35 (bg #0A1B1B G=27 + 8) tracks the same weave edges.
         const lit = []
+        const lit40 = []
+        let maxG = 0
         for (let y = 0; y < bitmap.height; y++) {
           const i = (y * bitmap.width + Math.floor(bitmap.width / 2)) * 4
-          if (bitmap.data[i + 1] > 40) lit.push(y)
+          const g = bitmap.data[i + 1]
+          if (g > maxG) maxG = g
+          if (g > 35) lit.push(y)
+          if (g > 40) lit40.push(y)
         }
         assert.ok(lit.length > bitmap.height * .32, `${width}px: middle of the weave only covers ${lit.length}/${bitmap.height}`)
+        assert.ok(maxG >= 70 && maxG <= 92, `${width}px: toned-down ribbon peak green ${maxG} outside 70..92`)
+        results.empty.weave = `${lit.length}/${bitmap.height} (${(100 * lit.length / bitmap.height).toFixed(1)}%, >40:${lit40.length}/${bitmap.height}, maxG=${maxG})`
       }
       await page.screenshot({ path: path.join(out, name + '-' + width + '.png'), clip: { x: 0, y: 0, width, height: height - keyboard } })
     }
     assert.equal(results.empty.footer, results.short.footer)
     assert.ok(results['349'].footer > results.short.footer && results['500'].footer > results['350'].footer)
+    assert.ok(Math.abs((results['500'].bar - results.keyboard.bar) - safeBottom) <= 1, `${width}px: save bar safe-area shift mismatch`)
+    assert.equal(results.blurred.bar, results['500'].bar, `${width}px: save bar did not restore after blur`)
     console.log(width, height, results)
   } finally {
     app.teardown()

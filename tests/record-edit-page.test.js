@@ -2066,6 +2066,159 @@ test('memory: note focus only toggles the focused class and never hides the fixe
   })
 })
 
+test('memory letter backfills a past empty day in a prior month, respects wheel inertia and cancel, and returns with heart feedback', async (t) => {
+  const app = setup(t)
+  const memory = records[1]
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'prevMonth')
+  await app.settle()
+  assert.equal(app.rendered(home).year, 2026)
+  assert.equal(app.rendered(home).month, 7)
+
+  await app.dispatch(home, 'onDayTap', dataset({ date: '2026-08-12' }))
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  await app.dispatch(home, 'onDayActionTap', dataset({ action: 'memory' }))
+  await app.advance(200)
+  const editor = app.currentPage
+  assert.equal(editor.route, 'pages/memory/edit/edit')
+  assert.equal(editor.data.pageTitle, '补记欢乐时光')
+  assert.equal(editor.data.date, '2026-08-12')
+  assert.equal(editor.data.dateJournalLabel, '8月12⁠日 星期三')
+  const headerField = sharedTemplateData(memory, 'sharedDateField', 'tapHandler', 'openMemoryDatePicker', editor.data)
+  assert.equal(headerField.value, '2026-08-12')
+  assert.equal(headerField.displayValue, '8月12⁠日 星期三')
+
+  await app.dispatch(editor, 'openMemoryDatePicker')
+  await app.settle()
+  const targetDay = [...editor.data.datePickerValue]
+  targetDay[2] += 3
+  await app.dispatch(editor, 'onDatePickerPickStart')
+  assert.equal(editor.data.datePickerPicking, true)
+  await app.dispatch(editor, 'onDatePickerConfirm')
+  assert.equal(editor.data.datePickerPhase, 'open')
+  assert.equal(editor.data.date, '2026-08-12')
+
+  await app.dispatch(editor, 'onDatePickerChange', value(targetDay))
+  await app.dispatch(editor, 'onDatePickerPickEnd')
+  await app.settle()
+  assert.equal(editor.data.datePickerDraft, '2026-08-15')
+  await app.dispatch(editor, 'onDatePickerMask')
+  await app.advance(200)
+  assert.equal(editor.data.datePickerMounted, false)
+  assert.equal(editor.data.date, '2026-08-12')
+  assert.equal(editor.data.dateJournalLabel, '8月12⁠日 星期三')
+
+  await app.dispatch(editor, 'openMemoryDatePicker')
+  await app.settle()
+  await app.dispatch(editor, 'onDatePickerPickStart')
+  await app.dispatch(editor, 'onDatePickerChange', value(targetDay))
+  await app.dispatch(editor, 'onDatePickerPickEnd')
+  await app.settle()
+  await app.dispatch(editor, 'onDatePickerConfirm')
+  await app.advance(200)
+  assert.equal(editor.data.date, '2026-08-15')
+  assert.equal(editor.data.dateJournalLabel, '8月15⁠日 星期六')
+
+  await app.dispatch(editor, 'onNoteInput', value('夏夜散步'))
+  const pending = cloudRoute(app, memory, 'add').defer()
+  const saving = app.dispatch(editor, 'save')
+  await app.settle()
+  await app.dispatch(editor, 'save')
+  assert.equal(writes(app).length, 1)
+  assert.deepEqual(writes(app)[0].data, { date: '2026-08-15', note: '夏夜散步' })
+  const saved = { _id: 'aug-15', date: '2026-08-15', note: '夏夜散步', createdByMe: true }
+  pending.resolve({ code: 0, record: saved })
+  await saving
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: [saved] })
+  await app.advance(1000)
+  assert.equal(app.currentPage, home)
+  assert.equal(app.rendered(home).year, 2026)
+  assert.equal(app.rendered(home).month, 7)
+  assert.equal(cell(home, '2026-08-15').isMemory, true)
+  assert.deepEqual(app.rendered(home).recordFeedback, { '2026-08-15': 'memory' })
+})
+
+test('memory letter isolates two same-day edits and another day new draft across leave, re-entry, and discard', async (t) => {
+  const app = setup(t)
+  const memory = records[1]
+  const sameDay = '2026-09-19'
+  const originals = [
+    { _id: 'm-am', date: sameDay, note: '早晨豆浆' },
+    { _id: 'm-pm', date: sameDay, note: '傍晚落日' }
+  ]
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: originals })
+  const tab = app.launch(tabRoute)
+  await app.flush()
+  await app.dispatch(tab, 'selectSegment', dataset({ segment: 'memory' }))
+
+  async function openExisting(id) {
+    await app.dispatch(tab, 'editMemory', dataset({ id }))
+    await app.settle()
+    return app.currentPage
+  }
+  async function openNewFor(date) {
+    app.wx.navigateTo({ url: editUrl(memory, { date }) })
+    await app.settle()
+    return app.currentPage
+  }
+
+  const amEdit = await openExisting('m-am')
+  await app.dispatch(amEdit, 'onNoteInput', value('上午草稿'))
+  await app.dispatch(amEdit, 'goBack')
+  await app.flush()
+
+  const pmEdit = await openExisting('m-pm')
+  await app.dispatch(pmEdit, 'onNoteInput', value('晚上草稿'))
+  await app.dispatch(pmEdit, 'goBack')
+  await app.flush()
+
+  const otherDayNew = await openNewFor('2026-09-15')
+  await app.dispatch(otherDayNew, 'onNoteInput', value('异日新增草稿'))
+  await app.dispatch(otherDayNew, 'goBack')
+  await app.flush()
+
+  const unrelatedDay = await openNewFor('2026-09-16')
+  assert.equal(unrelatedDay.data.draftRestored, false)
+  assert.equal(unrelatedDay.data.note, '')
+  await app.dispatch(unrelatedDay, 'goBack')
+  await app.flush()
+
+  const amReopened = await openExisting('m-am')
+  assert.equal(amReopened.data.draftRestored, true)
+  assert.equal(amReopened.data.note, '上午草稿')
+  await app.dispatch(amReopened, 'discardDraft')
+  assert.equal(amReopened.data.draftRestored, false)
+  assert.equal(amReopened.data.note, '早晨豆浆')
+  await app.dispatch(amReopened, 'goBack')
+  await app.flush()
+
+  const pmReopened = await openExisting('m-pm')
+  assert.equal(pmReopened.data.draftRestored, true)
+  assert.equal(pmReopened.data.note, '晚上草稿')
+  await app.dispatch(pmReopened, 'discardDraft')
+  assert.equal(pmReopened.data.draftRestored, false)
+  assert.equal(pmReopened.data.note, '傍晚落日')
+  await app.dispatch(pmReopened, 'goBack')
+  await app.flush()
+
+  const otherDayReopened = await openNewFor('2026-09-15')
+  assert.equal(otherDayReopened.data.draftRestored, true)
+  assert.equal(otherDayReopened.data.note, '异日新增草稿')
+  await app.dispatch(otherDayReopened, 'discardDraft')
+  assert.equal(otherDayReopened.data.draftRestored, false)
+  assert.equal(otherDayReopened.data.note, '')
+  assert.equal(otherDayReopened.data.date, '2026-09-15')
+  await app.dispatch(otherDayReopened, 'goBack')
+  await app.flush()
+
+  assert.equal(app.storage[draftKey(memory, 'm-am')], undefined)
+  assert.equal(app.storage[draftKey(memory, 'm-pm')], undefined)
+  assert.equal(app.storage[draftKey(memory)], undefined)
+  assert.deepEqual(writes(app), [])
+})
+
 test('existing records with baseline fields save as unchanged without any record side effects', async (t) => {
   for (const spec of records) {
     await t.test(spec.kind, async (t) => {

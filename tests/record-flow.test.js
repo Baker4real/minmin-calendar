@@ -371,7 +371,8 @@ test('memory editor uses a clickable journal date letter and a 280rpx placeholde
   assert.match(wxml, /class="brand-ribbon" aria-hidden="true"/)
   assert.match(wxml, /class="memory-date-value">\{\{value \? letter\.monthDay\(value\) : placeholder\}\}<\/text>/)
   assert.match(wxml, /class="memory-date-action">改日期<\/text>/)
-  assert.match(wxml, /placeholder="记下今天想留住的小事…"/)
+  assert.match(wxml, /placeholder="记下想留住的小事…"/)
+  assert.doesNotMatch(wxml, /记下今天想留住的小事/)
   const diary = /\.memory-note-input\s*\{([^}]*)\}/.exec(wxss)
   assert.ok(diary, 'the writing well keeps its own minimum height')
   assert.match(diary[1], /min-height:\s*280rpx/)
@@ -421,8 +422,16 @@ test('memory letter feedback lights rose without restoring nested wells', () => 
   const rules = parseWxssRules(readRawPageFile('pages/memory/edit/edit.wxss'))
   const focused = rules.find(rule => rule.selectors.includes('.form-control.form-control-focused'))
   assert.ok(focused, 'memory reuses the registered local focus selector')
-  assert.equal(focused.decls.background, 'rgba(21,20,26,0.12)', 'focus adds only a faint deep writing surface')
+  assert.equal(focused.decls.background, 'rgba(10,27,27,0.12)', 'focus adds only a faint jade writing surface')
   assert.equal(focused.decls['box-shadow'], '0 0 0 4rpx rgba(255,171,159,0.14)', 'focus keeps the soft outer rose glow without an inset shadow')
+
+  const threads = rules.find(rule => rule.selectors.includes('.memory-letter-threads'))
+  assert.ok(threads, 'memory letter keeps its footer silk threads rule')
+  assert.equal(threads.decls['pointer-events'], 'none')
+  const opacityMatch = /%3Cg opacity='([.\d]+)'%3E/.exec(threads.decls.background || '')
+  assert.ok(opacityMatch, 'footer silk threads SVG declares a group opacity')
+  const opacity = Number(opacityMatch[1])
+  assert.ok(opacity >= 0.3 && opacity <= 0.4, `footer silk ribbon opacity ${opacity} should be toned down into 0.30-0.40`)
 
   for (const selector of ['.memory-date-letter.memory-date-letter-hover', '.memory-date-letter.form-control-focused']) {
     const letterFeedback = rules.find(rule => rule.selectors.includes(selector))
