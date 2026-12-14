@@ -690,6 +690,8 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     // #306：只有选中日期在浅色珠母贝上绘制反光。
     ['pages/index/index.wxss', '.day-cell.selected .day-num::before'],
     ['pages/index/index.wxss', '.period-slot .period-band::before'],
+    // #332：点选经期单折的一次性 600ms 局部扫光层（只动位移与透明度，减弱动效下关闭）。
+    ['pages/index/index.wxss', '.period-slot .period-band::after'],
     // #255：吸顶海军渐变与首页轻玻璃横幅；均不是 CTA 填充。
     ['pages/index/index.wxss', '.home-sticky'],
     ['pages/index/index.wxss', '.partner-welcome'],

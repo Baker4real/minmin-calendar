@@ -323,6 +323,7 @@ const ONE_SHOT_ANIMATIONS = {
   calendarHaloB: { duration: 'var(--duration-emphasis)', easing: 'var(--ease-out)', reducedMotion: 'stays' },
   recordBloom: { duration: 'var(--duration-emphasis)', easing: 'var(--ease-out)', delay: RETURN_DELAY, reducedMotion: 'fades' },
   recordAppear: { duration: 'var(--duration-emphasis)', easing: 'var(--ease-out)', delay: RETURN_DELAY, reducedMotion: 'stays' },
+  periodSilkSheen: { duration: 'var(--duration-emphasis)', easing: 'var(--ease-out)' },
   segmentPanelIn: { duration: 'var(--duration-enter)', easing: 'var(--ease-out)' }
 }
 
@@ -830,6 +831,52 @@ test('month picker selected glow uses pseudo-element opacity and becomes instant
   assert.equal(declsOf(file, '.jump-option.active::after').opacity, '1')
   assert.equal(declsOf(file, '.jump-option.active')['box-shadow'], undefined)
   assert.equal(declsOf(file, '.jump-option::after', { reduced: true }).transition, 'none')
+})
+
+test('period silk selection sheen sweeps transform and opacity on the selected period fold only and stops under reduced motion', () => {
+  const file = analyzeFile(readRepo('pages/index/index.wxss'))
+  assert.equal(declsOf(file, '.period-band').overflow, 'hidden')
+  const baseSheen = declsOf(file, '.period-slot .period-band::after')
+  assert.equal(baseSheen.content, undefined, 'idle period cells and legend samples do not mount a sheen pseudo-element')
+  assert.equal(baseSheen.opacity, '0')
+  assert.equal(baseSheen['pointer-events'], 'none')
+  assert.match(baseSheen['background-image'] || '', /linear-gradient\(/i)
+  assert.doesNotMatch(baseSheen['background-image'] || '', /#f4c57c|244\s*,\s*197\s*,\s*124/i, 'sheen stays off honey-gold')
+
+  for (const token of ['a', 'b']) {
+    const selector = `.calendar-days.calendar-emphasis-sheen-${token} .day-cell.selected.period .period-slot .period-band::after`
+    const active = declsOf(file, selector)
+    assert.equal(active.content, "''")
+    assert.equal(active.animation, 'periodSilkSheen var(--duration-emphasis) var(--ease-out) both')
+    assert.equal(declsOf(file, selector, { reduced: true }).animation, 'none')
+  }
+
+  assert.ok(file.keyframes.periodSilkSheen, 'expected @keyframes periodSilkSheen')
+  assert.deepEqual([...file.keyframes.periodSilkSheen].sort(), ['opacity', 'transform'])
+  for (const rule of file.rules) {
+    if (rule.selectors.some(selector => selector.includes('.action-sample'))) {
+      assert.deepEqual(ruleAnimations(rule), [], `${rule.selectors.join(', ')} thumbnails must remain static`)
+    }
+  }
+})
+
+test('period silk selection sheen clears when its --duration-emphasis animation ends', async (t) => {
+  const emphasisMs = appTokenMs('--duration-emphasis')
+  const app = createMiniProgram({ storage: { roomCode: 'ROOM01' }, now: '2026-06-22T12:00:00+08:00' })
+  t.after(() => app.teardown())
+  app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'periods' } })
+    .reply({ code: 0, data: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05', status: 'known-end' }], roomStatus: 'paired' })
+  app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } })
+    .reply({ code: 0, data: [], roomStatus: 'paired' })
+  const home = app.launch('/pages/index/index')
+  await app.settle()
+  await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: '2026-06-03' } } })
+  await app.settle()
+  assert.equal(home.data.periodSheenDate, '2026-06-03')
+  await app.advance(emphasisMs - 1)
+  assert.equal(home.data.periodSheenDate, '2026-06-03', 'sheen stays active until --duration-emphasis ends')
+  await app.advance(1)
+  assert.equal(home.data.periodSheenDate, '', 'sheen clears right when --duration-emphasis completes')
 })
 
 // 微信逻辑层没有 matchMedia：有弹层的页面放一个探针，减弱动效下它变宽，tabBar 的隐藏和恢复据此不播动画

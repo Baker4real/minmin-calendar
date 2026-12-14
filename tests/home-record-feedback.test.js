@@ -254,3 +254,66 @@ test('changing Room before return discards the confirmed heart and the late part
   assert.deepEqual(app.rendered(home).recordFeedback, {})
   assert.equal(home.setDataCalls.slice(start).some(patch => Object.keys(patch.recordFeedback || {}).length), false)
 })
+
+test('browsing sheen performs zero writes while confirmed period saves fade in all visible folds, memory saves bloom one heart, and failed or cancelled saves stay quiet', async t => {
+  const existing = { _id: 'p-live', startDate: '2026-06-01', endDate: '', status: 'ongoing', createdByMe: true }
+  const { app, home, p, m } = await launch(t, [existing])
+  const baseCalls = app.cloud.calls.length
+  const baseStorage = structuredClone(app.storage)
+
+  // launch() tapped 2026-06-01 (period start); tapping today switches local sheen cleanly with zero writes or save feedback
+  assert.equal(app.rendered(home).periodSheenDate, '2026-06-01')
+  assert.equal(app.rendered(home).calendarEmphasis, 'sheen-a')
+  await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: today } } })
+  await app.settle()
+  assert.equal(app.rendered(home).periodSheenDate, today)
+  assert.equal(app.rendered(home).calendarEmphasis, 'sheen-b')
+  assert.deepEqual(app.rendered(home).recordFeedback, {})
+  assert.equal(app.cloud.calls.length, baseCalls, 'sheen triggers zero cloud calls')
+  assert.deepEqual(app.storage, baseStorage, 'sheen triggers zero storage writes')
+
+  // Cancelled edit produces zero save feedback and never replays tap sheen on return
+  await app.dispatch(home, 'quickMemory')
+  await app.settle()
+  assert.equal(app.rendered(home).periodSheenDate, '')
+  app.wx.navigateBack()
+  await app.settle()
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(app.rendered(home).recordFeedback, {})
+  assert.equal(app.rendered(home).periodSheenDate, '')
+  assert.equal(app.rendered(home).calendarEmphasis, '')
+
+  // Failed save produces zero save feedback and never replays sheen
+  await app.dispatch(home, 'quickMemory')
+  await app.settle()
+  const memEdit = app.currentPage
+  await app.dispatch(memEdit, 'onNoteInput', { detail: { value: 'will-fail' } })
+  const addMem = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
+  addMem.replyOnce({ code: -9, msg: '保存失败，请稍后重试' }).reply({ code: 0, id: local._id, record: local })
+  await app.dispatch(memEdit, 'save')
+  await app.settle()
+  assert.deepEqual(app.rendered(home).recordFeedback, {})
+
+  // Confirmed new memory blooms only that day's heart
+  m.reply(listed([local], 'paired'))
+  await app.dispatch(memEdit, 'save')
+  await app.advance(1000)
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(app.rendered(home).recordFeedback, { [today]: 'memory' })
+  assert.equal(app.rendered(home).periodSheenDate, '')
+
+  // Completing the ongoing period fades in all visible covered folds together and clears any tap sheen
+  const completed = { ...existing, endDate: today, status: 'known-end' }
+  await app.dispatch(home, 'quickPeriod')
+  await app.settle()
+  const periodEdit = app.currentPage
+  app.cloud.when({ name: 'dataOp', data: { action: 'update', collection: 'periods', id: existing._id } })
+    .reply({ code: 0, record: completed })
+  p.reply(listed([completed], 'paired'))
+  await app.dispatch(periodEdit, 'save')
+  await app.advance(1000)
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(app.rendered(home).recordFeedback, { '2026-06-01': 'period', [today]: 'period' })
+  assert.equal(app.rendered(home).periodSheenDate, '')
+  assert.equal(app.rendered(home).calendarEmphasis, '')
+})
