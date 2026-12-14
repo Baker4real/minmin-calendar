@@ -295,7 +295,7 @@ function recordFeedbackKind(collection, previous, saved, mode) {
 }
 
 function buildHomeCalendarDays({ year, month, periods, memories, predictionWindow, today, periodsSynced }) {
-  const periodDates = periodCoverage.getMonthCoverage(periods, year, month, today).dates
+  const periodRuns = periodCoverage.buildMergedPeriodRuns(periods, today)
   const memoryDates = new Set(memories
     .map(memory => memory.date)
     .filter(isDateString))
@@ -303,7 +303,7 @@ function buildHomeCalendarDays({ year, month, periods, memories, predictionWindo
 
   const days = util.buildCalendarDays({ year, month }).map(day => {
     if (!day || day.isEmpty) return { ...day, ariaLabel: '' }
-    const isPeriod = periodDates.has(day.date)
+    const isPeriod = Boolean(periodCoverage.getPeriodRunDay(periodRuns, day.date))
     const owner = isPeriod ? periodCoverage.getPeriodOnDate(periods, day.date, today) : null
     const marked = {
       ...day,
@@ -319,44 +319,24 @@ function buildHomeCalendarDays({ year, month, periods, memories, predictionWindo
     }
     return { ...marked, ariaLabel: buildDayAriaLabel(marked, today) }
   })
-  return applyPeriodSegments(days, today, {
-    covered: date => Boolean(periodCoverage.getPeriodOnDate(periods, date, today)),
-    monthStartIndex: util.getFirstDayOfMonth(year, month),
-    previousDate: util.formatDate(new Date(year, month, 0)),
-    nextDate: util.formatDate(new Date(year, month + 1, 1))
+  return applyPeriodSegments(days, periodRuns, {
+    monthStartIndex: util.getFirstDayOfMonth(year, month)
   })
 }
 
-// 同一行里相邻的经期日连成一段；换行处不跨行相连，行首行尾因此收口。
-// 折纹的上下朝向从连续覆盖并集起点逐日交替，跨周、跨月保持连贯。
-// 开放端只打在进行中经期投影到今天的那一格。
-function precedingCoveredRunLength(previousDate, covered) {
-  let count = 0
-  const cursor = util.parseDate(previousDate)
-  while (covered(util.formatDate(cursor))) {
-    count++
-    cursor.setDate(cursor.getDate() - 1)
-    if (count > 400) break
-  }
-  return count
-}
-
-function applyPeriodSegments(days, today, { covered, monthStartIndex, previousDate, nextDate }) {
-  let runOffset = -1
+// 同一行里相邻的经期日连成一段；换行和月界处平接，行首行尾因此不跨行相连。
+// 折纹的上下朝向从全局连续覆盖并集起点逐日交替，跨周、跨月、跨年保持连贯。
+// 开放端只打在进行中并集右端（今天）；结束日期不详端只打在全员为结束日期不详的并集右端。
+function applyPeriodSegments(days, periodRuns, { monthStartIndex }) {
   return days.map((day, index) => {
     if (!day || day.isEmpty || !day.isPeriod) {
-      if (day && !day.isEmpty) runOffset = -1
-      return { ...day, periodSegment: 'none', periodFold: '', periodOpenEnd: false }
+      return { ...day, periodSegment: 'none', periodFold: '', periodOpenEnd: false, periodUnknownEnd: false }
     }
-    const prevCovered = index === monthStartIndex ? covered(previousDate) : !!days[index - 1].isPeriod
-    const nextCovered = index === days.length - 1 ? covered(nextDate) : !!days[index + 1].isPeriod
+    const runDay = periodCoverage.getPeriodRunDay(periodRuns, day.date)
+    const prevCovered = Boolean(runDay && runDay.hasPrevious)
+    const nextCovered = Boolean(runDay && runDay.hasNext)
     const prevContinues = prevCovered && index !== monthStartIndex && index % 7 !== 0
     const nextContinues = nextCovered && index !== days.length - 1 && index % 7 !== 6
-    if (index === monthStartIndex) {
-      runOffset = prevCovered ? precedingCoveredRunLength(previousDate, covered) : 0
-    } else {
-      runOffset = prevCovered && runOffset >= 0 ? runOffset + 1 : 0
-    }
     let periodSegment = 'single'
     if (prevContinues && nextContinues) periodSegment = 'middle'
     else if (nextContinues) periodSegment = 'start'
@@ -364,10 +344,11 @@ function applyPeriodSegments(days, today, { covered, monthStartIndex, previousDa
     return {
       ...day,
       periodSegment,
-      periodFold: runOffset % 2 === 0 ? 'even' : 'odd',
+      periodFold: runDay && runDay.offset % 2 === 1 ? 'odd' : 'even',
       periodWrapIn: prevCovered && !prevContinues,
       periodWrapOut: nextCovered && !nextContinues,
-      periodOpenEnd: Boolean(day.isOngoingPeriod && day.date === today)
+      periodOpenEnd: Boolean(runDay && runDay.isOpenEnd),
+      periodUnknownEnd: Boolean(runDay && runDay.isUnknownEnd)
     }
   })
 }

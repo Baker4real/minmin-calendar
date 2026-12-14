@@ -478,6 +478,7 @@ test('whole-month commits include only fields referenced by the day-cell templat
   assert.ok(templateStart >= 0 && templateEnd > templateStart)
   const templateFields = new Set([...wxml.slice(templateStart, templateEnd).matchAll(/\bitem\.([A-Za-z][A-Za-z0-9]*)/g)].map(match => match[1]))
   assert.ok(templateFields.has('periodOpenEnd'))
+  assert.ok(templateFields.has('periodUnknownEnd'))
 
   function assertTemplateOnly(days) {
     assert.ok(days.some(day => !day.isEmpty))
@@ -2654,4 +2655,63 @@ test('room loss clears calendar feedback, flip and emphasis before a recovered c
   assert.equal(app.rendered(home).noRoom, false)
   assert.equal(calendarAnimation(app, home, 'flip'), '')
   assert.equal(calendarAnimation(app, home, 'emphasis'), '')
+})
+
+test('home advances ongoing silk strictly with today, tapers unknown-end until endDate is filled, and keeps overlapping details', async t => {
+  const unk = period('unk', '2026-06-08', '', 'unknown-end')
+  const closed = period('closed', '2026-06-14', '2026-06-18')
+  const overlap = period('overlap', '2026-06-16', '2026-06-19')
+  const live = period('live', '2026-06-22', '', 'ongoing')
+  const records = [unk, closed, overlap, live]
+  const app = homeApp(t, { now: '2026-06-24T12:00:00+08:00', periods: records })
+  const home = await launch(app)
+  const cell = date => app.rendered(home).days.find(item => item.date === date)
+
+  // Isolated unknown-end starts with periodUnknownEnd: true and omits exact duration in detail
+  assert.equal(cell('2026-06-08').periodSegment, 'single')
+  assert.equal(cell('2026-06-08').periodUnknownEnd, true)
+  assert.equal(cell('2026-06-08').periodOpenEnd, false)
+  assert.equal(cell('2026-06-09').isPeriod, false)
+  await day(app, home, '2026-06-08')
+  assert.equal(app.rendered(home).selectedDayDetail.periods[0].range, '6月8⁠日（结束日期不详）')
+  assert.doesNotMatch(app.rendered(home).selectedDayDetail.periods[0].range, /\d+\s*天/)
+  await closeSheet(app, home, 'dayActions')
+
+  // Ongoing stops at today (06-24) with periodOpenEnd: true; tomorrow (06-25) has no silk
+  assert.equal(cell('2026-06-24').periodOpenEnd, true)
+  assert.equal(cell('2026-06-25').isPeriod, false)
+
+  // Advance today +1 day -> ongoing extends strictly to 06-25 with open right end; 06-26 stays uncovered
+  app.hide()
+  await app.advance(24 * 60 * 60 * 1000)
+  app.show()
+  await app.settle()
+  assert.equal(cell('2026-06-24').periodOpenEnd, false)
+  assert.equal(cell('2026-06-25').isPeriod, true)
+  assert.equal(cell('2026-06-25').periodOpenEnd, true)
+  assert.equal(cell('2026-06-26').isPeriod, false)
+  await day(app, home, '2026-06-25')
+  assert.equal(app.rendered(home).selectedDayDetail.periods[0].range, '6月22⁠日–6月25⁠日（进行中）')
+  assert.doesNotMatch(app.rendered(home).selectedDayDetail.periods[0].range, /\d+\s*天/)
+  await closeSheet(app, home, 'dayActions')
+
+  // Save endDate on that same unknown-end record -> switches cleanly to closed boundary
+  const closedUnk = period('unk', '2026-06-08', '2026-06-08', 'known-end')
+  listRoute(app, 'periods').reply(success([closedUnk, closed, overlap, live]))
+  await confirmInEditor(app, { collection: 'periods', mode: 'update', before: unk, record: closedUnk })
+  await returnHome(app)
+  assert.equal(cell('2026-06-08').periodSegment, 'single')
+  assert.equal(cell('2026-06-08').periodUnknownEnd, false)
+  await day(app, home, '2026-06-08')
+  assert.equal(app.rendered(home).selectedDayDetail.periods[0].range, '6月8⁠日–6月8⁠日')
+  await closeSheet(app, home, 'dayActions')
+
+  // Overlapping periods render one covered day while detail preserves both records
+  assert.equal(cell('2026-06-17').isPeriod, true)
+  assert.equal(cell('2026-06-17').periodSegment, 'middle')
+  await day(app, home, '2026-06-17')
+  assert.deepEqual(
+    app.rendered(home).selectedDayDetail.periods.map(row => row.recordId).sort(),
+    ['closed', 'overlap']
+  )
 })

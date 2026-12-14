@@ -33,13 +33,16 @@ async function checkDense(page, width, density, css, dense) {
   const august = calendar(2026, 7, '2026-08-20', [
     { startDate: '2026-06-15', endDate: '2026-06-19' }, { startDate: '2026-07-13', endDate: '2026-08-10' }
   ], [{ date: '2026-08-10' }, { date: '2026-08-11' }])
+  const crossYearRecords = [{ startDate: '2025-12-30', endDate: '2026-01-02', status: 'known-end' }]
+  const dec2025 = calendar(2025, 11, '2026-01-15', crossYearRecords)
+  const jan2026 = calendar(2026, 0, '2026-01-15', crossYearRecords)
   const special = [
     calendar(2020, 9, '2020-10-01', [], [{ date: '2020-10-01' }]),
     calendar(2015, 8, '2015-09-03', [], [{ date: '2015-09-03' }])
   ]
   const render = state => grid(state, density, width, 932)
   await page.setContent(`<style>${css}body{margin:0} .calendar-swipe+.calendar-swipe{margin-top:16px}</style>` +
-    `<div class="page"><div class="content">${[dense, august, ...special].map(render).join('')}</div></div>`)
+    `<div class="page"><div class="content">${[dense, august, dec2025, jan2026, ...special].map(render).join('')}</div></div>`)
   await page.evaluate(() => document.fonts.ready)
   const geometry = await page.evaluate(dates => {
     const scope = document.querySelector('.calendar-swipe')
@@ -96,7 +99,13 @@ async function checkDense(page, width, density, css, dense) {
   assert.equal(await page.locator(cell('2026-08-11') + ' .predict-mark').textContent(), '预')
   assert.equal(await page.locator(cell('2020-10-01') + ' .holiday-tag').textContent(), '双节')
   assert.equal(await page.locator(cell('2015-09-03') + ' .holiday-tag').textContent(), '胜利日')
+  assert.equal(await page.locator('.calendar-swipe:nth-child(4) .day-cell.empty .period-band').count(), 0,
+    'Jan 2026 empty leading slots never render period silk')
+  assert.equal(await page.locator(cell(mayPrefix + '18') + ' .period-band').count(), 1,
+    'multi-period overlap renders strictly one .period-band node')
+  await page.locator('.calendar-swipe').nth(0).screenshot({ path: path.join(out, `${width}-${density}-boundaries.png`) })
   await page.locator('.calendar-swipe').nth(1).screenshot({ path: path.join(out, `${width}-${density}-prediction.png`) })
+  await page.locator('.calendar-swipe').nth(3).screenshot({ path: path.join(out, `${width}-${density}-crossyear-jan.png`) })
   const ends = await page.evaluate(selectors => {
     const band = selector => document.querySelector(selector + ' .period-band')
     const edge = selector => {
@@ -113,38 +122,62 @@ async function checkDense(page, width, density, css, dense) {
         roundLeft: css.borderTopLeftRadius,
         roundRight: css.borderTopRightRadius,
         layers: (before.backgroundImage.match(/url\("data:/g) || []).length,
+        backgroundImage: before.backgroundImage,
+        opacity: css.opacity + '/' + before.opacity,
+        filter: css.filter + '/' + before.filter,
         transform: before.transform
       }
     }
     return Object.fromEntries(Object.entries(selectors).map(([key, selector]) => [key, edge(selector)]))
   }, { start: cell(mayPrefix + '01'), foldOut: cell(mayPrefix + '02'), foldIn: cell(mayPrefix + '03'),
     oddMid: cell(mayPrefix + '04'), evenMid: cell(mayPrefix + '05'),
-    ongoing: cell(mayPrefix + '09'), single: cell(mayPrefix + '13'), closed: cell(mayPrefix + '21') })
+    ongoing: cell(mayPrefix + '09'), unknownEnd: cell(mayPrefix + '13'), single: cell(mayPrefix + '15'),
+    overlapOdd: cell(mayPrefix + '18'), singleOdd: cell(mayPrefix + '20'), closed: cell(mayPrefix + '21'),
+    yearStart: cell('2025-12-30'), yearWrapOut: cell('2025-12-31'),
+    yearWrapIn: cell('2026-01-01'), yearEnd: cell('2026-01-02') })
   assert.ok(ends.foldIn.row > ends.foldOut.row, 'the silk closes the preceding row independently')
   assert.equal(ends.foldOut.right, 0)
   assert.equal(ends.foldIn.left, 0)
   assert.equal(ends.ongoing.right, 0)
+  assert.equal(ends.yearWrapOut.right, 0)
+  assert.equal(ends.yearWrapIn.left, 0)
   for (const [name, item] of Object.entries(ends)) {
     assert.equal(item.bg, 'rgba(0, 0, 0, 0)', `${name}: no solid backing bar`)
     assert.equal(item.roundLeft, '0px', `${name}: no left pill/corner cap`)
     assert.equal(item.roundRight, '0px', `${name}: no right pill/corner cap`)
   }
-  assert.ok(ends.single.left > 0 && ends.single.right > 0, 'single-day fold is shortened inside its cell')
-  // True visible endpoints carry 4-point star layers; wraps, middles, and open ongoing end carry none.
+  assert.ok(ends.single.left > 0 && ends.single.right > 0, 'closed single-day fold is shortened inside its cell')
+  assert.ok(ends.unknownEnd.left > 0 && ends.unknownEnd.right > 0, 'isolated unknown-end fold is shortened inside its cell')
+  // True visible endpoints carry 4-point star layers; wraps, middles, and open ongoing end carry none; unknown-end carries start star only.
   assert.equal(ends.start.layers, 2, 'true start has 1 left star + 1 fold')
   assert.equal(ends.closed.layers, 2, 'true closed end has 1 right star + 1 fold')
   assert.equal(ends.single.layers, 3, 'closed single day has 2 stars + 1 fold')
+  assert.equal(ends.unknownEnd.layers, 2, 'isolated unknown-end has 1 left start star + 1 tapered fold (no right star)')
   assert.equal(ends.foldOut.layers, 1, 'row wrap-out has no pseudo-star')
   assert.equal(ends.foldIn.layers, 1, 'row wrap-in has no pseudo-star')
   assert.equal(ends.oddMid.layers, 1, 'interior odd fold has no star')
   assert.equal(ends.evenMid.layers, 1, 'interior even fold has no star')
   assert.equal(ends.ongoing.layers, 1, 'open ongoing end has no closing star')
-  // Alternating parity preserves flip across row break: May 1 even -> May 2 odd -> May 3 even -> May 4 odd -> May 5 even.
+  assert.equal(ends.yearStart.layers, 2, 'Dec 30 true start has left star + fold')
+  assert.equal(ends.yearWrapOut.layers, 1, 'Dec 31 month/year wrap-out has flat cut, no end star')
+  assert.equal(ends.yearWrapIn.layers, 1, 'Jan 1 month/year wrap-in has flat cut, no start star')
+  assert.equal(ends.yearEnd.layers, 2, 'Jan 2 true closed end has right star + fold')
+  // Alternating parity preserves flip across row break and year boundary.
   assert.equal(ends.start.transform, 'none')
   assert.equal(ends.foldOut.transform, 'matrix(1, 0, 0, -1, 0, 0)')
   assert.equal(ends.foldIn.transform, 'none')
   assert.equal(ends.oddMid.transform, 'matrix(1, 0, 0, -1, 0, 0)')
   assert.equal(ends.evenMid.transform, 'none')
+  assert.equal(ends.yearStart.transform, 'none')
+  assert.equal(ends.yearWrapOut.transform, 'matrix(1, 0, 0, -1, 0, 0)')
+  assert.equal(ends.yearWrapIn.transform, 'none')
+  assert.equal(ends.yearEnd.transform, 'matrix(1, 0, 0, -1, 0, 0)')
+  assert.equal(ends.overlapOdd.transform, ends.singleOdd.transform)
+  assert.equal(ends.overlapOdd.layers, 1)
+  assert.equal(ends.overlapOdd.backgroundImage, ends.singleOdd.backgroundImage, 'overlap paints identical single fold artwork')
+  assert.equal(ends.overlapOdd.opacity, ends.singleOdd.opacity, 'overlap adds zero opacity')
+  assert.equal(ends.overlapOdd.filter, ends.singleOdd.filter, 'overlap adds zero brightness filter')
+  for (const item of Object.values(ends)) delete item.backgroundImage
   return { geometry, ends, paint: await checkPaint(page, width, density) }
 }
 
@@ -165,6 +198,10 @@ async function checkPaint(page, width, density) {
       band: box(today.querySelector('.period-band')),
       evenBand: box(select('[data-date="2026-05-07"] .period-band')),
       oddBand: box(select('[data-date="2026-05-08"] .period-band')),
+      unknownBand: box(select('[data-date="2026-05-13"] .period-band')),
+      singleClosedBand: box(select('[data-date="2026-05-15"] .period-band')),
+      overlapBand: box(select('[data-date="2026-05-18"] .period-band')),
+      singleOddBand: box(select('[data-date="2026-05-20"] .period-band')),
       heart: box(today.querySelector('.memory-mark')),
       lens: { x: bounds.left + bounds.width / 2, y: bounds.top + parseFloat(lens.top), height: parseFloat(lens.height),
         width: parseFloat(lens.width) }
@@ -191,7 +228,7 @@ async function checkPaint(page, width, density) {
   const paint = await Jimp.read(await page.screenshot({ fullPage: true }))
   const text = Object.fromEntries(probes.map(({ key, x, y }) => [key, contrastRatio(point(ink, x, y), point(paint, x, y))]))
   for (const [key, ratio] of Object.entries(text)) assert.ok(ratio >= 4.5, `${width} ${density} ${key}: ${ratio.toFixed(2)}:1`)
-  const { band, evenBand, oddBand, heart, lens } = shapes
+  const { band, evenBand, oddBand, unknownBand, singleClosedBand, overlapBand, singleOddBand, heart, lens } = shapes
   await page.addStyleTag({ content: '.period-band,.memory-mark{visibility:hidden}.today .day-num::before{visibility:hidden}' })
   const ground = await Jimp.read(await page.screenshot({ fullPage: true }))
   const againstGround = (x, y) => contrastRatio(point(paint, x, y), point(ground, x, y))
@@ -223,6 +260,34 @@ async function checkPaint(page, width, density) {
       interiorMin: Math.min(...ratios.slice(mid0, mid1))
     }
   }
+  const regionPeak = (box, xStartFrac, xEndFrac) => {
+    const x0 = Math.floor(box.x + box.width * xStartFrac)
+    const x1 = Math.max(x0 + 1, Math.ceil(box.x + box.width * xEndFrac))
+    const y0 = Math.floor(box.y)
+    const y1 = Math.ceil(box.y + box.height)
+    let peak = 1
+    for (let x = x0; x < x1; x++) {
+      for (let y = y0; y < y1; y++) peak = Math.max(peak, againstGround(x, y))
+    }
+    return peak
+  }
+  const regionMean = (box, ranges) => {
+    const y0 = Math.floor(box.y)
+    const y1 = Math.ceil(box.y + box.height)
+    let sum = 0
+    let count = 0
+    for (const [xStartFrac, xEndFrac] of ranges) {
+      const x0 = Math.floor(box.x + box.width * xStartFrac)
+      const x1 = Math.max(x0 + 1, Math.ceil(box.x + box.width * xEndFrac))
+      for (let x = x0; x < x1; x++) {
+        for (let y = y0; y < y1; y++) {
+          sum += againstGround(x, y)
+          count++
+        }
+      }
+    }
+    return sum / count
+  }
   const evenFold = scanFold(evenBand)
   const oddFold = scanFold(oddBand)
   // Both even and odd folds expose dark jade inside the eye and flip their main coral belly top <-> bottom.
@@ -232,6 +297,22 @@ async function checkPaint(page, width, density) {
     `${width} ${density}: even fold belly should bow downward (${evenFold.lowerSum.toFixed(2)} vs ${evenFold.upperSum.toFixed(2)})`)
   assert.ok(oddFold.upperSum > oddFold.lowerSum,
     `${width} ${density}: odd fold belly should arch upward (${oddFold.upperSum.toFixed(2)} vs ${oddFold.lowerSum.toFixed(2)})`)
+  // Isolated unknown-end starts with a bright left start star/fold and tapers to transparent on the right (no end star);
+  // closed single-day (positive control) keeps bright star endpoints on BOTH left and right.
+  const unknownLeftPeak = regionPeak(unknownBand, 0.02, 0.45)
+  const unknownRightEdgePeak = regionPeak(unknownBand, 0.90, 1.0)
+  const closedSingleLeftPeak = regionPeak(singleClosedBand, 0.0, 0.16)
+  const closedSingleRightPeak = regionPeak(singleClosedBand, 0.84, 1.0)
+  assert.ok(unknownLeftPeak >= 3, `${width} ${density}: unknown-end left start/fold contrast ${unknownLeftPeak.toFixed(2)} < 3:1`)
+  assert.ok(unknownRightEdgePeak <= 1.12, `${width} ${density}: unknown-end right edge did not taper clear (${unknownRightEdgePeak.toFixed(2)}:1)`)
+  assert.ok(closedSingleLeftPeak >= 3 && closedSingleRightPeak >= 3,
+    `${width} ${density}: closed single day must keep both endpoint stars (left=${closedSingleLeftPeak.toFixed(2)}, right=${closedSingleRightPeak.toFixed(2)})`)
+  // Multi-period overlap (May 18) matches single-period fold (May 20) in average luminance with zero brightness doubling.
+  const parityRanges = density === 'compact' ? [[0.05, 0.95]] : [[0.04, 0.22], [0.78, 0.96]]
+  const overlapMean = regionMean(overlapBand, parityRanges)
+  const singleOddMean = regionMean(singleOddBand, parityRanges)
+  assert.ok(Math.abs(overlapMean - singleOddMean) <= 0.15,
+    `${width} ${density}: overlap brightened fold (mean ${overlapMean.toFixed(2)} vs ${singleOddMean.toFixed(2)})`)
   const light = againstGround(lens.x, lens.y + lens.height / 2)
   const y = lens.y + lens.height / 2
   const shell = []
@@ -262,7 +343,12 @@ async function checkPaint(page, width, density) {
     todaySilk: Math.max(todayBand.topPeak, todayBand.bottomPeak)
   }
   for (const [key, ratio] of Object.entries(marks)) assert.ok(ratio >= 3, `${width} ${density} ${key}: ${ratio.toFixed(2)}:1`)
-  return { text, marks, minSeamContrast: Math.min(...seamMins), evenFold, oddFold }
+  return {
+    text, marks, minSeamContrast: Math.min(...seamMins), evenFold, oddFold,
+    unknownTaper: { leftPeak: unknownLeftPeak, rightEdgePeak: unknownRightEdgePeak },
+    closedSingleStars: { leftPeak: closedSingleLeftPeak, rightPeak: closedSingleRightPeak },
+    overlapParity: { overlapMean, singleOddMean }
+  }
 }
 
 async function checkLegend(page, width, density, css) {
@@ -323,7 +409,9 @@ async function checkJadeCalendar(page, width, css) {
     { startDate: mayPrefix + '04', endDate: mayPrefix + '07', flow: 'heavy' },
     { startDate: mayPrefix + '08', status: 'ongoing', flow: 'normal' },
     { startDate: mayPrefix + '13', status: 'unknown-end' },
-    { startDate: mayPrefix + '19', endDate: mayPrefix + '21' }
+    { startDate: mayPrefix + '15', endDate: mayPrefix + '15', status: 'known-end' },
+    { startDate: mayPrefix + '17', endDate: mayPrefix + '21', status: 'known-end' },
+    { startDate: mayPrefix + '18', endDate: mayPrefix + '18', status: 'known-end' }
   ], rowDates.map(date => ({ date })))
   const measures = {}
   for (const density of ['compact', 'full']) {

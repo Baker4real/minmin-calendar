@@ -226,7 +226,13 @@ test('period silk SVGs stay strictly off honey-gold and their coral contour clea
 
   for (const [density, selector] of [
     ['full', '.period-slot .period-band::before'],
-    ['compact', '.calendar-density-compact .period-slot .period-band::before']
+    ['full-open', '.day-cell.period-open .period-slot .period-band::before'],
+    ['full-unknown-end', '.day-cell.period-unknown-end .period-slot .period-band::before'],
+    ['full-single-unknown-end', '.day-cell.period-single.period-unknown-end:not(.period-wrap-in) .period-slot .period-band::before'],
+    ['compact', '.calendar-density-compact .period-slot .period-band::before'],
+    ['compact-open', '.calendar-density-compact .day-cell.period-open .period-slot .period-band::before'],
+    ['compact-unknown-end', '.calendar-density-compact .day-cell.period-unknown-end .period-slot .period-band::before'],
+    ['compact-single-unknown-end', '.calendar-density-compact .day-cell.period-single.period-unknown-end:not(.period-wrap-in) .period-slot .period-band::before']
   ]) {
     const bgImage = exactDeclaration(file, selector, 'background-image')
     assert.match(bgImage, /^url\("data:image\/svg\+xml,/, `${density} silk uses inline SVG`)

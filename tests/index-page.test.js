@@ -122,7 +122,7 @@ test('day-cell template reads only its render fields, not projection-only metada
   const fields = [...new Set([...wxml.slice(start, end).matchAll(/\bitem\.([A-Za-z][A-Za-z0-9]*)/g)].map(match => match[1]))].sort()
   assert.deepEqual(fields, [
     'ariaLabel', 'date', 'day', 'holidayName', 'holidayShortName', 'isEmpty', 'isHoliday', 'isMemory', 'isPeriod',
-    'isPredict', 'isToday', 'isWorkday', 'lunarCellText', 'periodFold', 'periodOpenEnd', 'periodSegment', 'periodWrapIn', 'periodWrapOut'
+    'isPredict', 'isToday', 'isWorkday', 'lunarCellText', 'periodFold', 'periodOpenEnd', 'periodSegment', 'periodUnknownEnd', 'periodWrapIn', 'periodWrapOut'
   ])
 })
 

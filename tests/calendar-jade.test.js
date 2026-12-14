@@ -114,12 +114,13 @@ test('Jade distinguishes today from the selection and leaves non-month slots out
   assert.equal(placeholder.attrs['aria-role'], undefined)
 })
 
-test('Jade ribbon weaves the union by week, closes unknown starts and opens only ongoing today regardless of flow', () => {
+test('Jade ribbon weaves the union by week, tapers unknown starts, closes known single days, and opens only ongoing today regardless of flow', () => {
   const records = [
     { startDate: '2026-05-01', status: 'unknown-end' },
     { startDate: '2026-05-04', endDate: '2026-05-08' },
     { startDate: '2026-05-06', endDate: '2026-05-10' },
-    { startDate: '2026-05-09', status: 'ongoing' }
+    { startDate: '2026-05-09', status: 'ongoing' },
+    { startDate: '2026-05-15', endDate: '2026-05-15', status: 'known-end' }
   ]
   for (const flow of ['light', 'normal', 'heavy']) {
     const state = buildHomeCalendarState({ year: 2026, month: 4, today: '2026-05-11',
@@ -129,12 +130,13 @@ test('Jade ribbon weaves the union by week, closes unknown starts and opens only
         const { marks } = square(state, item.day, density)
         assert.equal(marks.filter(name => name === 'period-band').length, 1)
         assert.equal(marks.some(name => name.includes(flow)), false)
-        return [item.day, ...marks.filter(name => /^period-(start|middle|end|single|open|wrap-in|wrap-out)$/.test(name))]
+        return [item.day, ...marks.filter(name => /^period-(start|middle|end|single|open|unknown-end|wrap-in|wrap-out)$/.test(name))]
       })
       assert.deepEqual(rows, [
-        [1, 'period-single'], [4, 'period-start'], [5, 'period-middle'], [6, 'period-middle'],
+        [1, 'period-single', 'period-unknown-end'], [4, 'period-start'], [5, 'period-middle'], [6, 'period-middle'],
         [7, 'period-middle'], [8, 'period-middle'], [9, 'period-end', 'period-wrap-out'],
-        [10, 'period-start', 'period-wrap-in'], [11, 'period-end', 'period-open']
+        [10, 'period-start', 'period-wrap-in'], [11, 'period-end', 'period-open'],
+        [15, 'period-single']
       ])
       assert.match(square(state, 1, density).label, /结束日期不详/)
       assert.match(square(state, 11, density).label, /今天.*进行中/)
@@ -143,6 +145,53 @@ test('Jade ribbon weaves the union by week, closes unknown starts and opens only
   const css = readSource('pages/index/index.wxss')
   assert.match(css, /\.period-slot \.period-band::before\s*\{[^}]+background-image:/)
   assert.match(css, /\.day-cell\.period-single \.period-slot \.period-band\s*\{[^}]+left:\s*[1-9]\d*rpx;[^}]+right:\s*[1-9]\d*rpx;/)
+  assert.match(css, /\.day-cell\.period-single\.period-unknown-end:not\(\.period-wrap-in\) \.period-slot \.period-band::before\s*\{/)
+  assert.match(css, /\.calendar-density-compact \.day-cell\.period-single\.period-unknown-end:not\(\.period-wrap-in\) \.period-slot \.period-band::before\s*\{/)
+  assert.match(css, /\.day-cell\.period-single:not\(\.period-wrap-in\):not\(\.period-wrap-out\):not\(\.period-open\):not\(\.period-unknown-end\)/)
+})
+
+test('Jade silk keeps cross-year flat wraps, advancing ongoing open end, unknown-end closure transition, and single-fold overlap', () => {
+  const crossYear = [{ _id: 'yr', startDate: '2025-12-30', endDate: '2026-01-02', status: 'known-end' }]
+  const dec = buildHomeCalendarState({ year: 2025, month: 11, today: '2026-01-15', periods: crossYear })
+  const jan = buildHomeCalendarState({ year: 2026, month: 0, today: '2026-01-15', periods: crossYear })
+  const pickClasses = (state, day, density) =>
+    square(state, day, density).marks.filter(name => /^period-(start|middle|end|single|fold-even|fold-odd|open|unknown-end|wrap-in|wrap-out)$/.test(name)).sort()
+
+  for (const density of ['compact', 'full']) {
+    assert.deepEqual(pickClasses(dec, 30, density), ['period-fold-even', 'period-start'])
+    assert.deepEqual(pickClasses(dec, 31, density), ['period-end', 'period-fold-odd', 'period-wrap-out'])
+    assert.deepEqual(pickClasses(jan, 1, density), ['period-fold-even', 'period-start', 'period-wrap-in'])
+    assert.deepEqual(pickClasses(jan, 2, density), ['period-end', 'period-fold-odd'])
+  }
+  const janMarkup = gridMarkup({ ...jan, calendarDensity: 'compact', calendarRowHeightPx: 80 })
+  assert.equal((janMarkup.match(/day-cell empty/g) || []).length, 4)
+  assert.equal((janMarkup.match(/class="period-band"/g) || []).length, 2, 'non-month empty cells never render period silk')
+
+  // Advancing today +1 day moves period-open strictly to the new today across a week break
+  const live = [{ _id: 'live', startDate: '2026-05-08', status: 'ongoing' }]
+  const may9 = buildHomeCalendarState({ year: 2026, month: 4, today: '2026-05-09', periods: live })
+  const may10 = buildHomeCalendarState({ year: 2026, month: 4, today: '2026-05-10', periods: live })
+  for (const density of ['compact', 'full']) {
+    assert.deepEqual(pickClasses(may9, 9, density), ['period-end', 'period-fold-odd', 'period-open'])
+    assert.deepEqual(pickClasses(may9, 10, density), [])
+    assert.deepEqual(pickClasses(may10, 9, density), ['period-end', 'period-fold-odd', 'period-wrap-out'])
+    assert.deepEqual(pickClasses(may10, 10, density), ['period-fold-even', 'period-open', 'period-single', 'period-wrap-in'])
+    assert.deepEqual(pickClasses(may10, 11, density), [])
+  }
+
+  // Completing an unknown-end record clears period-unknown-end into a closed boundary
+  const beforeClose = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-20',
+    periods: [{ _id: 'unk', startDate: '2026-05-13', status: 'unknown-end' }]
+  })
+  const afterClose = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-20',
+    periods: [{ _id: 'unk', startDate: '2026-05-13', endDate: '2026-05-13', status: 'known-end' }]
+  })
+  for (const density of ['compact', 'full']) {
+    assert.deepEqual(pickClasses(beforeClose, 13, density), ['period-fold-even', 'period-single', 'period-unknown-end'])
+    assert.deepEqual(pickClasses(afterClose, 13, density), ['period-fold-even', 'period-single'])
+  }
 })
 
 test('Jade silk alternates fold parity across June 1-5 and across week/month boundaries regardless of flow', () => {
