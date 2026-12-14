@@ -73,7 +73,7 @@ test('card and canvas segmented containers share 4rpx concentric tracks and reta
       )
       assert.equal(box.border, '1px solid rgba(255,255,255,0.11)')
     } else {
-      assert.equal(box.background, 'rgba(21,20,26,0.45)')
+      assert.equal(box.background, 'rgba(10,27,27,0.45)')
       assert.equal(box.border, '1px solid rgba(255,255,255,0.07)')
     }
 

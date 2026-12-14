@@ -16,12 +16,12 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-/* 卡内变体：绑定与设置共用内凹深色轻玻璃轨道。 */
+/* 卡内变体：绑定与设置共用内凹墨玉轻玻璃轨道。 */
 .density-control,
 .tab-bar {
   padding: 4rpx;
   border-radius: var(--radius-card);
-  background: rgba(21,20,26,0.45);
+  background: rgba(10,27,27,0.45);
   border: 1px solid rgba(255,255,255,0.07);
 }
 
