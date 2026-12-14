@@ -92,6 +92,7 @@ test('a confirmed local memory can still be opened and edited before either list
   await app.dispatch(home, 'onDayTap', cell)
   await app.settle()
   assert.equal(app.rendered(home).selectedDaySummary, '经期未同步 · 欢乐时光未同步')
+  assert.equal(app.rendered(home).selectedDayActionLabel, '详情与补记')
   await app.dispatch(home, 'onDayTap', cell)
   await app.settle()
   const { memories, revision } = app.rendered(home).selectedDayDetail

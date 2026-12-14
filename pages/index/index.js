@@ -177,6 +177,8 @@ const homePage = withPageVisibility({
     selectedDate: '',
     selectedDateLabel: '',
     selectedDaySummary: '',
+    selectedDayActionLabel: '',
+    selectedDayAriaLabel: '',
     selectedDateSubtitle: '',
     selectedDateIsFuture: false,
     selectedDayDetail: null,

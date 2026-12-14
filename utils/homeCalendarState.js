@@ -223,6 +223,7 @@ function buildDaySelection(date, dayDetailsByDate, today, reviewDates) {
   const month = selected.getMonth()
   const day = selected.getDate()
   const weekday = util.getChineseDateMeta(date).weekday
+  const summaryState = resolveDaySelectionSummary(date, detail, today)
   return {
     selectedDate: date,
     adjacentRecords: adjacentRecords(date, reviewDates),
@@ -232,7 +233,9 @@ function buildDaySelection(date, dayDetailsByDate, today, reviewDates) {
       monthLength: util.getDaysInMonth(year, month),
       label: year + '年' + (month + 1) + '月' + day + '日 ' + weekday
     },
-    selectedDaySummary: detail.summary,
+    selectedDaySummary: summaryState.summary,
+    selectedDayActionLabel: summaryState.actionLabel,
+    selectedDayAriaLabel: summaryState.ariaLabel,
     showBackToToday: date !== today
   }
 }
@@ -369,6 +372,103 @@ function isDateString(value) {
   return util.isValidDateString(value)
 }
 
+function hasAddRecordAction(actions) {
+  return Array.isArray(actions) && actions.some(action => action && (action.key === 'period' || action.key === 'memory'))
+}
+
+// 选日摘要与动作的唯一投影（#334）：
+// 优先级：未来日期说明 > 任一集合未同步（不推断空日）> 今日/历史按记录与可补记动作分支。
+// 摘要与读屏只含日期、类别条数、同步状态与动作名，不含作者、经量、症状或正文。
+function buildSelectedDaySummary({
+  date,
+  today,
+  title,
+  periodCount = 0,
+  memoryCount = 0,
+  periodsSynced = true,
+  memoriesSynced = true,
+  actions = []
+}) {
+  const shortDate = util.formatDisplayDate(date, { today })
+  const isFuture = date > today
+  const isToday = date === today
+  const isPast = date < today
+  const hasRecords = periodCount > 0 || memoryCount > 0
+  const hasAddAction = hasAddRecordAction(actions)
+
+  if (isFuture) {
+    const actionLabel = '查看日期说明'
+    return {
+      summary: shortDate,
+      actionLabel,
+      ariaLabel: joinAriaParts([title, actionLabel])
+    }
+  }
+
+  if (!periodsSynced || !memoriesSynced) {
+    const summary = [
+      dayRecordCount('经期', periodCount, periodsSynced),
+      dayRecordCount('欢乐时光', memoryCount, memoriesSynced)
+    ].filter(Boolean).join(' · ')
+    const actionLabel = isPast && hasRecords && hasAddAction ? '详情与补记' : '查看详情'
+    return {
+      summary,
+      actionLabel,
+      ariaLabel: joinAriaParts([title, summary, actionLabel])
+    }
+  }
+
+  if (!hasRecords) {
+    const actionLabel = !hasAddAction ? '查看详情' : isToday ? '记一条' : '补记这一天'
+    return {
+      summary: shortDate,
+      actionLabel,
+      ariaLabel: joinAriaParts([title, '无记录', actionLabel])
+    }
+  }
+
+  const summary = [
+    dayRecordCount('经期', periodCount, true),
+    dayRecordCount('欢乐时光', memoryCount, true)
+  ].filter(Boolean).join(' · ')
+  const actionLabel = isPast && hasAddAction ? '详情与补记' : '查看详情'
+  return {
+    summary,
+    actionLabel,
+    ariaLabel: joinAriaParts([title, summary, actionLabel])
+  }
+}
+
+function resolveDaySelectionSummary(date, detail, today) {
+  if (detail && detail.actionLabel && detail.ariaLabel) {
+    if (date > today || hasAddRecordAction(detail.actions) || detail.actionLabel === '查看详情') {
+      return {
+        summary: detail.summary,
+        actionLabel: detail.actionLabel,
+        ariaLabel: detail.ariaLabel
+      }
+    }
+    const shortDate = util.formatDisplayDate(date, { today })
+    const isEmptySynced = detail.summary === shortDate
+    const actionLabel = '查看详情'
+    return {
+      summary: detail.summary,
+      actionLabel,
+      ariaLabel: joinAriaParts([detail.title, isEmptySynced ? '无记录' : detail.summary, actionLabel])
+    }
+  }
+  return buildSelectedDaySummary({
+    date,
+    today,
+    title: detail.title,
+    periodCount: (detail.periods || []).length,
+    memoryCount: (detail.memories || []).length,
+    periodsSynced: detail.periodsSynced !== false,
+    memoriesSynced: detail.memoriesSynced !== false,
+    actions: detail.actions
+  })
+}
+
 function dayRecordCount(label, count, synced) {
   if (!synced) return label + '未同步'
   return count ? label + ' ' + util.formatQuantity(count, '条') : ''
@@ -425,13 +525,24 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
     const meanings = buildDayMeanings(day).filter(isDayDetailSentence)
 
     const isFuture = day.date > today
+    const title = util.formatDisplayDate(day.date, { today, withWeekday: true })
+    const actions = buildDayRecordActions(day, today, day.isPeriod)
+    const summaryState = buildSelectedDaySummary({
+      date: day.date,
+      today,
+      title,
+      periodCount: periodDetails.length,
+      memoryCount: memoryDetails.length,
+      periodsSynced,
+      memoriesSynced,
+      actions
+    })
     const periodAction = isFuture ? null : buildPeriodEntry(periods, day.date, today, { completeOngoing: true, roomPaired })
     details[day.date] = {
-      title: util.formatDisplayDate(day.date, { today, withWeekday: true }),
-      summary: [
-        dayRecordCount('经期', periodDetails.length, periodsSynced),
-        dayRecordCount('欢乐时光', memoryDetails.length, memoriesSynced)
-      ].filter(Boolean).join(' · ') || '无记录',
+      title,
+      summary: summaryState.summary,
+      actionLabel: summaryState.actionLabel,
+      ariaLabel: summaryState.ariaLabel,
       subtitle: [day.lunarText, day.holidayName].filter(Boolean).join(' · '),
       isFuture,
       periodAction,
@@ -439,7 +550,7 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
       meanings,
       periods: periodDetails,
       memories: memoryDetails,
-      actions: buildDayRecordActions(day, today, day.isPeriod),
+      actions,
       futureNotice: buildFutureDayNotice(day, today)
     }
   })

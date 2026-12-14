@@ -108,7 +108,7 @@ test('Jade suppresses the selected overlap in cell, summary and detail speech wh
   assert.match(label('day-cell', overlap), /^已选中，.*经期第 26 天.*欢乐时光/)
   assert.doesNotMatch(label('day-cell', overlap), /预|可能开始/)
   assert.equal(data.selectedDaySummary, '经期 1 条 · 欢乐时光 1 条')
-  assert.equal(label('day-summary'), '6月26⁠日 周五，经期 1 条 · 欢乐时光 1 条，查看详情')
+  assert.equal(label('day-summary'), '6月26⁠日 周五，经期 1 条 · 欢乐时光 1 条，详情与补记')
   assert.equal(next.isPredict, true)
   assert.match(label('day-cell', next), /下次可能开始的日子/)
   assert.equal(data.homeStatus.text, '这几天可能开始')

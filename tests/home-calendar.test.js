@@ -304,11 +304,13 @@ test('Jade date marker, weekday and accessible count summary follow the last tap
   const app = jadeApp(t)
   const home = await launch(app)
   const initial = app.rendered(home)
-  for (const [date, label, summary] of [
-    ['2026-06-22', '6月22⁠日 周一', '无记录'],
-    ['2026-06-03', '6月3⁠日 周三', '经期 1 条 · 欢乐时光 1 条'],
-    ['2026-06-12', '6月12⁠日 周五', '欢乐时光 2 条'],
-    ['2026-06-20', '6月20⁠日 周六', '欢乐时光 1 条']
+  for (const [date, label, summary, action, aria] of [
+    ['2026-06-22', '6月22⁠日 周一', '6月22⁠日', '记一条', '6月22⁠日 周一，无记录，记一条'],
+    ['2026-06-03', '6月3⁠日 周三', '经期 1 条 · 欢乐时光 1 条', '详情与补记', '6月3⁠日 周三，经期 1 条 · 欢乐时光 1 条，详情与补记'],
+    ['2026-06-12', '6月12⁠日 周五', '欢乐时光 2 条', '详情与补记', '6月12⁠日 周五，欢乐时光 2 条，详情与补记'],
+    ['2026-06-16', '6月16⁠日 周二', '6月16⁠日', '补记这一天', '6月16⁠日 周二，无记录，补记这一天'],
+    ['2026-06-20', '6月20⁠日 周六', '欢乐时光 1 条', '详情与补记', '6月20⁠日 周六，欢乐时光 1 条，详情与补记'],
+    ['2026-06-28', '6月28⁠日 周日', '6月28⁠日', '查看日期说明', '6月28⁠日 周日，查看日期说明']
   ]) {
     if (date !== '2026-06-22') await tap(app, home, 'onDayTap', { date })
     const data = app.rendered(home)
@@ -320,8 +322,8 @@ test('Jade date marker, weekday and accessible count summary follow the last tap
     assert.equal(text('dial-weekday', data), label.slice(-2))
     assert.equal(text('dial-number', data), date.slice(-2))
     assert.equal(text('day-summary-count', data), summary)
-    assert.equal(text('day-summary-link', data), '查看详情')
-    assert.equal(attr('day-summary', 'aria-label', data), label + '，' + summary + '，查看详情')
+    assert.equal(text('day-summary-link', data), action)
+    assert.equal(attr('day-summary', 'aria-label', data), aria)
     assert.deepEqual(data.homeStatus, initial.homeStatus)
     assert.equal(data.periodQuickLabel, initial.periodQuickLabel)
     assert.equal(data.dayActionsMounted, false)
@@ -334,9 +336,9 @@ test('Jade native dial announces the actual date and opens the latest selection 
   const app = jadeApp(t)
   const home = await launch(app)
   assert.equal(tagWith('date-dial').tag, 'button')
-  for (const [digits, weekday, length, angle] of [
-    ['22', '周一', 30, 264], ['03', '周三', 30, 36], ['12', '周五', 30, 144],
-    ['20', '周六', 30, 240], ['20', '周一', 31, 232.25806451612902]
+  for (const [digits, weekday, length, angle, action] of [
+    ['22', '周一', 30, 264, '记一条'], ['03', '周三', 30, 36, '详情与补记'], ['12', '周五', 30, 144, '详情与补记'],
+    ['20', '周六', 30, 240, '详情与补记'], ['20', '周一', 31, 232.25806451612902, '查看日期说明']
   ]) {
     if (length === 31) await tap(app, home, 'nextMonth')
     else if (digits !== '22') await tap(app, home, 'onDayTap', { date: '2026-06-' + digits })
@@ -345,7 +347,7 @@ test('Jade native dial announces the actual date and opens the latest selection 
     assert.equal(text('dial-number', data), digits)
     assert.equal(text('dial-weekday', data), weekday)
     const label = '2026年' + (length === 30 ? '6' : '7') + '月' + Number(digits) + '日 ' + weekday
-    assert.equal(attr('date-dial', 'aria-label', data), label + '，查看详情')
+    assert.equal(attr('date-dial', 'aria-label', data), label + '，' + action)
     assert.equal(attr('date-dial', 'aria-role', data), 'button')
     assert.ok(Math.abs(parseFloat(attr('dial-light', 'style', data).split('rotate(')[1]) - angle) < 0.001)
     assert.equal(data.dayActionsMounted, false)
@@ -357,6 +359,107 @@ test('Jade native dial announces the actual date and opens the latest selection 
   await closeSheet(app, home, 'dayActions')
   assert.equal(text('dial-number', app.rendered(home)), '12')
   assert.equal(app.cloud.calls.length, 2)
+})
+
+test('Jade day summary routes past backfill, same-day twin memories, today with records and future notice accurately', async t => {
+  const example = jadeCalendar()
+  example.memories[3].note = '午后公园散步'
+  example.memories[4].note = '晚上一起吃西瓜'
+  const app = jadeApp(t, example)
+  const home = await launch(app)
+
+  // Past empty day 16: untimed second tap, summary tap and dial tap open the same backfill sheet; backfill enters 16's form
+  await tap(app, home, 'onDayTap', { date: '2026-06-16' })
+  assert.equal(text('day-summary-count', app.rendered(home)), '6月16⁠日')
+  assert.equal(text('day-summary-link', app.rendered(home)), '补记这一天')
+  assert.equal(sheet(app, home, 'dayActions').mounted, false)
+  await app.advance(60000)
+  await tap(app, home, 'onDayTap', { date: '2026-06-16' })
+  assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['补记经期', '补记欢乐时光'])
+  await closeSheet(app, home, 'dayActions')
+  assert.equal(app.rendered(home).selectedDate, '2026-06-16')
+  assert.equal(app.rendered(home).selectedDayDetail, null)
+
+  await tap(app, home, tagWith('day-summary').attrs.bindtap)
+  const periodRev = app.rendered(home).selectedDayDetail.revision
+  await tap(app, home, 'onDayActionTap', { action: 'period', revision: periodRev })
+  assert.equal(navigation(app).at(-1), '/pages/period/edit/edit?startDate=2026-06-16')
+  assert.equal(app.rendered(app.currentPage).startDate, '2026-06-16')
+  await tap(app, app.currentPage, 'goBack')
+  await app.advance(200)
+  assert.equal(app.rendered(home).selectedDate, '2026-06-16')
+
+  await tap(app, home, tagWith('date-dial').attrs.bindtap)
+  const memoryRev = app.rendered(home).selectedDayDetail.revision
+  await tap(app, home, 'onDayActionTap', { action: 'memory', revision: memoryRev })
+  assert.equal(navigation(app).at(-1), '/pages/memory/edit/edit?date=2026-06-16')
+  assert.equal(app.rendered(app.currentPage).date, '2026-06-16')
+  await tap(app, app.currentPage, 'goBack')
+  await app.advance(200)
+  assert.equal(app.rendered(home).selectedDate, '2026-06-16')
+
+  // Past day 12 with two memories: each row opens its own record; closing keeps position and purges plaintext
+  await tap(app, home, 'onDayTap', { date: '2026-06-12' })
+  assert.equal(text('day-summary-count', app.rendered(home)), '欢乐时光 2 条')
+  assert.equal(text('day-summary-link', app.rendered(home)), '详情与补记')
+  assert.doesNotMatch(JSON.stringify(app.rendered(home)), /午后公园散步|晚上一起吃西瓜/)
+  for (const [entry, id, note] of [
+    [tagWith('day-summary').attrs.bindtap, 'example-3', '午后公园散步'],
+    [tagWith('date-dial').attrs.bindtap, 'example-4', '晚上一起吃西瓜']
+  ]) {
+    await tap(app, home, entry)
+    const detail = app.rendered(home).selectedDayDetail
+    assert.deepEqual(detail.memories.map(item => item.recordId), ['example-3', 'example-4'])
+    await tap(app, home, 'onDayRecordTap', { kind: 'memory', id, revision: detail.revision })
+    assert.equal(app.currentPage.route, 'pages/memory/edit/edit')
+    assert.equal(app.rendered(app.currentPage).id, id)
+    assert.equal(app.rendered(app.currentPage).note, note)
+    await tap(app, app.currentPage, 'goBack')
+    await app.advance(200)
+    assert.equal(app.rendered(home).selectedDate, '2026-06-12')
+    assert.equal(app.rendered(home).selectedDayDetail, null)
+    assert.doesNotMatch(JSON.stringify(app.rendered(home)), /午后公园散步|晚上一起吃西瓜/)
+  }
+
+  // Future day 28: date explanation only, zero add/edit actions, no navigation
+  await tap(app, home, 'onDayTap', { date: '2026-06-28' })
+  assert.equal(text('day-summary-count', app.rendered(home)), '6月28⁠日')
+  assert.equal(text('day-summary-link', app.rendered(home)), '查看日期说明')
+  await tap(app, home, 'onDayTap', { date: '2026-06-28' })
+  const futureDetail = app.rendered(home).selectedDayDetail
+  assert.equal(futureDetail.isFuture, true)
+  assert.deepEqual(futureDetail.actions, [])
+  assert.deepEqual(futureDetail.periods, [])
+  assert.deepEqual(futureDetail.memories, [])
+  assert.equal(futureDetail.futureNotice.title, '未来日期不能新增记录')
+  assert.ok(futureDetail.meanings.some(item => item.key === 'predict'))
+  const navCount = navigation(app).length
+  await tap(app, home, 'onDayActionTap', { action: 'period', revision: futureDetail.revision })
+  await tap(app, home, 'onDayActionTap', { action: 'memory', revision: futureDetail.revision })
+  assert.equal(navigation(app).length, navCount)
+  await closeSheet(app, home, 'dayActions')
+  assert.equal(app.rendered(home).selectedDate, '2026-06-28')
+  assert.equal(app.rendered(home).selectedDayDetail, null)
+
+  // Today with records (no backfill): summary shows counts and '查看详情'; re-entry keeps privacy
+  const withToday = jadeCalendar()
+  withToday.memories.push({ _id: 'today-m', date: '2026-06-22', note: '今天私密备注', createdByMe: true })
+  const todayApp = jadeApp(t, withToday)
+  const todayHome = await launch(todayApp)
+  const todayData = todayApp.rendered(todayHome)
+  assert.equal(text('day-summary-count', todayData), '欢乐时光 1 条')
+  assert.equal(text('day-summary-link', todayData), '查看详情')
+  assert.equal(attr('day-summary', 'aria-label', todayData), '6月22⁠日 周一，欢乐时光 1 条，查看详情')
+  assert.equal(attr('date-dial', 'aria-label', todayData), '2026年6月22日 周一，查看详情')
+  todayApp.hide()
+  todayApp.show()
+  await todayApp.settle()
+  const reentered = todayApp.rendered(todayHome)
+  assert.equal(reentered.selectedDayDetail, null)
+  assert.doesNotMatch(JSON.stringify(reentered), /今天私密备注|我记的|createdByMe/)
+  assert.doesNotMatch(attr('day-summary', 'aria-label', reentered), /今天私密备注|我记的/)
+  assert.doesNotMatch(attr('date-dial', 'aria-label', reentered), /今天私密备注|我记的/)
 })
 
 test('Jade reduced motion keeps all native month divisions and an operable leap day', async t => {
@@ -396,6 +499,7 @@ test('Jade keeps private text out of home and hidden panels until explicitly ope
     assert.doesNotMatch(JSON.stringify(data), privateText, 'even data for hidden previews must be safe')
     for (const item of data.days) assert.doesNotMatch(attr('day-cell', 'aria-label', { ...data, item }), privateText)
     assert.doesNotMatch(attr('day-summary', 'aria-label', data), privateText)
+    assert.doesNotMatch(attr('date-dial', 'aria-label', data), privateText)
     assert.equal(sheet(app, home, 'dayActions').mounted, false)
     assert.equal(sheet(app, home, 'infoSheet').mounted, false)
     assert.equal(data.selectedDayDetail, null)

@@ -3,7 +3,7 @@ const test = require('node:test')
 
 const cycle = require('../utils/cycle')
 const insights = require('../utils/calendarInsights')
-const { buildHomeCalendarState } = require('../utils/homeCalendarState')
+const { buildHomeCalendarState, buildDaySelection } = require('../utils/homeCalendarState')
 
 test('Jade calendar example keeps the full prediction window and counts notes separately from hearts', () => {
   const example = require('./fixtures/jade-calendar.cjs')
@@ -96,9 +96,17 @@ test('Jade day summaries count covering records, omit zero categories and never 
   const summaries = overrides => buildHomeCalendarState({ ...example, year: 2026, month: 5, ...overrides }).dayDetailsByDate
   const june = summaries()
   assert.equal(june['2026-06-03'].summary, '经期 1 条 · 欢乐时光 1 条')
+  assert.equal(june['2026-06-03'].actionLabel, '详情与补记')
   assert.equal(june['2026-06-12'].summary, '欢乐时光 2 条')
-  assert.equal(june['2026-06-22'].summary, '无记录')
-  assert.equal(june['2026-06-29'].summary, '无记录', 'prediction is not a record')
+  assert.equal(june['2026-06-12'].actionLabel, '详情与补记')
+  assert.equal(june['2026-06-16'].summary, '6月16⁠日')
+  assert.equal(june['2026-06-16'].actionLabel, '补记这一天')
+  assert.equal(june['2026-06-22'].summary, '6月22⁠日')
+  assert.equal(june['2026-06-22'].actionLabel, '记一条')
+  assert.equal(june['2026-06-28'].summary, '6月28⁠日')
+  assert.equal(june['2026-06-28'].actionLabel, '查看日期说明')
+  assert.equal(june['2026-06-29'].summary, '6月29⁠日', 'prediction is not a record')
+  assert.equal(june['2026-06-29'].actionLabel, '查看日期说明')
   const overlap = summaries({ periods: [...example.periods, { _id: 'other', startDate: '2026-06-03', endDate: '2026-06-06' }] })
   assert.equal(overlap['2026-06-02'].summary, '经期 1 条')
   assert.equal(overlap['2026-06-03'].summary, '经期 2 条 · 欢乐时光 1 条')
@@ -111,7 +119,114 @@ test('Jade day summaries count covering records, omit zero categories and never 
   ]) {
     const partial = summaries({ periodsSynced, memoriesSynced })
     assert.equal(partial['2026-06-03'].summary, covered)
+    assert.equal(partial['2026-06-03'].actionLabel, '详情与补记')
+    assert.equal(partial['2026-06-16'].summary, blank)
+    assert.equal(partial['2026-06-16'].actionLabel, '查看详情', 'unsynced past day never infers an empty backfill day')
     assert.equal(partial['2026-06-22'].summary, blank)
+    assert.equal(partial['2026-06-22'].actionLabel, '查看详情', 'unsynced today never infers an empty day')
+    assert.equal(partial['2026-06-28'].summary, '6月28⁠日', 'future restriction beats unsynced status')
+    assert.equal(partial['2026-06-28'].actionLabel, '查看日期说明')
+  }
+})
+
+test('buildDaySelection and buildHomeCalendarState project all 7 day summary states, priorities and privacy-safe ARIA', () => {
+  const example = require('./fixtures/jade-calendar.cjs')()
+  Object.assign(example.periods[1], { note: '私密经期备注', flow: 'heavy', symptoms: ['cramps'], createdByMe: true })
+  Object.assign(example.memories[2], { note: '私密散步正文', createdByMe: false })
+  const state = buildHomeCalendarState({ ...example, year: 2026, month: 5, roomPaired: true })
+
+  // 1. Future (highest priority over prediction, sync & legacy records)
+  const futureSel = buildDaySelection('2026-06-28', state.dayDetailsByDate, example.today, state.reviewDates)
+  assert.equal(futureSel.selectedDaySummary, '6月28⁠日')
+  assert.equal(futureSel.selectedDayActionLabel, '查看日期说明')
+  assert.equal(futureSel.selectedDayAriaLabel, '6月28⁠日 周日，查看日期说明')
+
+  const futureLegacy = buildHomeCalendarState({
+    year: 2026, month: 7, today: '2026-08-01', targetDay: 12,
+    periodsSynced: false, memoriesSynced: false,
+    periods: [{ _id: 'legacy-future', startDate: '2026-08-12', status: 'unknown-end', note: '私密未来' }],
+    memories: [{ _id: 'future-mem', date: '2026-08-12', note: '私密未来正文' }]
+  })
+  assert.equal(futureLegacy.selectedDaySummary, '8月12⁠日')
+  assert.equal(futureLegacy.selectedDayActionLabel, '查看日期说明')
+  assert.equal(futureLegacy.selectedDayAriaLabel, '8月12⁠日 周三，查看日期说明')
+
+  const crossYearFuture = buildHomeCalendarState({ year: 2027, month: 0, today: '2026-06-22', targetDay: 5 })
+  assert.equal(crossYearFuture.selectedDaySummary, '2027年1月5⁠日')
+  assert.equal(crossYearFuture.selectedDayActionLabel, '查看日期说明')
+  assert.equal(crossYearFuture.selectedDayAriaLabel, '2027年1月5⁠日 周二，查看日期说明')
+
+  // 2. Unsynced non-future: known records + unsynced part, never '无记录', never infer empty
+  const partialPeriods = buildHomeCalendarState({ ...example, year: 2026, month: 5, targetDay: 12, periodsSynced: false })
+  assert.equal(partialPeriods.selectedDaySummary, '经期未同步 · 欢乐时光 2 条')
+  assert.equal(partialPeriods.selectedDayActionLabel, '详情与补记')
+  assert.equal(partialPeriods.selectedDayAriaLabel, '6月12⁠日 周五，经期未同步 · 欢乐时光 2 条，详情与补记')
+
+  const partialPastEmpty = buildDaySelection('2026-06-16', partialPeriods.dayDetailsByDate, example.today, partialPeriods.reviewDates)
+  assert.equal(partialPastEmpty.selectedDaySummary, '经期未同步')
+  assert.equal(partialPastEmpty.selectedDayActionLabel, '查看详情')
+  assert.equal(partialPastEmpty.selectedDayAriaLabel, '6月16⁠日 周二，经期未同步，查看详情')
+  assert.doesNotMatch(partialPastEmpty.selectedDayAriaLabel, /无记录|补记这一天|记一条/)
+
+  const partialToday = buildDaySelection('2026-06-22', partialPeriods.dayDetailsByDate, example.today, partialPeriods.reviewDates)
+  assert.equal(partialToday.selectedDaySummary, '经期未同步')
+  assert.equal(partialToday.selectedDayActionLabel, '查看详情')
+  assert.equal(partialToday.selectedDayAriaLabel, '6月22⁠日 周一，经期未同步，查看详情')
+
+  const bothUnsyncedEmpty = buildHomeCalendarState({
+    year: 2026, month: 5, today: '2026-06-22', targetDay: 16,
+    periods: [], memories: [], periodsSynced: false, memoriesSynced: false
+  })
+  assert.equal(bothUnsyncedEmpty.selectedDaySummary, '经期未同步 · 欢乐时光未同步')
+  assert.equal(bothUnsyncedEmpty.selectedDayActionLabel, '查看详情')
+  assert.equal(bothUnsyncedEmpty.selectedDayAriaLabel, '6月16⁠日 周二，经期未同步 · 欢乐时光未同步，查看详情')
+
+  // 3. Today, no records (both synced)
+  assert.equal(state.selectedDate, '2026-06-22')
+  assert.equal(state.selectedDaySummary, '6月22⁠日')
+  assert.equal(state.selectedDayActionLabel, '记一条')
+  assert.equal(state.selectedDayAriaLabel, '6月22⁠日 周一，无记录，记一条')
+
+  // 4. Today, has records (both synced)
+  const todayWithRecords = buildHomeCalendarState({
+    ...example, year: 2026, month: 5,
+    periods: [...example.periods, { _id: 'today-p', startDate: '2026-06-22', status: 'ongoing' }],
+    memories: [...example.memories, { _id: 'today-m', date: '2026-06-22', note: '私密今天' }]
+  })
+  assert.equal(todayWithRecords.selectedDaySummary, '经期 1 条 · 欢乐时光 1 条')
+  assert.equal(todayWithRecords.selectedDayActionLabel, '查看详情')
+  assert.equal(todayWithRecords.selectedDayAriaLabel, '6月22⁠日 周一，经期 1 条 · 欢乐时光 1 条，查看详情')
+
+  // 5. Past, has records, backfill allowed
+  const june12 = buildDaySelection('2026-06-12', state.dayDetailsByDate, example.today, state.reviewDates)
+  assert.equal(june12.selectedDaySummary, '欢乐时光 2 条')
+  assert.equal(june12.selectedDayActionLabel, '详情与补记')
+  assert.equal(june12.selectedDayAriaLabel, '6月12⁠日 周五，欢乐时光 2 条，详情与补记')
+
+  const june03 = buildDaySelection('2026-06-03', state.dayDetailsByDate, example.today, state.reviewDates)
+  assert.equal(june03.selectedDaySummary, '经期 1 条 · 欢乐时光 1 条')
+  assert.equal(june03.selectedDayActionLabel, '详情与补记')
+  assert.equal(june03.selectedDayAriaLabel, '6月3⁠日 周三，经期 1 条 · 欢乐时光 1 条，详情与补记')
+
+  // 6. Past, no records, backfill allowed
+  const june16 = buildDaySelection('2026-06-16', state.dayDetailsByDate, example.today, state.reviewDates)
+  assert.equal(june16.selectedDaySummary, '6月16⁠日')
+  assert.equal(june16.selectedDayActionLabel, '补记这一天')
+  assert.equal(june16.selectedDayAriaLabel, '6月16⁠日 周二，无记录，补记这一天')
+
+  // 7. Has records, no backfill action
+  const noBackfillDetails = {
+    '2026-06-12': { ...state.dayDetailsByDate['2026-06-12'], actions: [] }
+  }
+  const noBackfill = buildDaySelection('2026-06-12', noBackfillDetails, example.today, state.reviewDates)
+  assert.equal(noBackfill.selectedDaySummary, '欢乐时光 2 条')
+  assert.equal(noBackfill.selectedDayActionLabel, '查看详情')
+  assert.equal(noBackfill.selectedDayAriaLabel, '6月12⁠日 周五，欢乐时光 2 条，查看详情')
+
+  // Privacy invariant: zero notes, authors, flow or symptoms in summary/action/ARIA
+  for (const selection of [futureSel, partialPeriods, partialPastEmpty, partialToday, state, todayWithRecords, june12, june03, june16, noBackfill]) {
+    const publicText = [selection.selectedDaySummary, selection.selectedDayActionLabel, selection.selectedDayAriaLabel].join(' ')
+    assert.doesNotMatch(publicText, /私密|heavy|cramps|我记的|TA 记的|经量|腹痛/)
   }
 })
 

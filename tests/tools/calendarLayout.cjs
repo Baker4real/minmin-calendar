@@ -25,7 +25,12 @@ function grids(width) {
   const end = wxml.indexOf('<view class="home-sticky status-dock"', start)
   assert.ok(start >= 0 && end > start, 'expected the day summary before the docking status')
   const summary = wxml.slice(start, end)
-  const header = renderWxmlAttribute(summary, { selectedDateLabel: selected.title, selectedDaySummary: selected.summary })
+  const header = renderWxmlAttribute(summary, {
+    selectedDateLabel: selected.title,
+    selectedDaySummary: selected.summary,
+    selectedDayActionLabel: selected.actionLabel,
+    selectedDayAriaLabel: selected.ariaLabel
+  })
     .replaceAll('<view', '<div').replaceAll('</view>', '</div>').replaceAll('<text', '<span').replaceAll('</text>', '</span>')
   const row = computeCalendarRowHeight({ viewportWidth: width, viewportHeight: 932, days })
   const data = { ...attrs, days, calendarRowHeightPx: row.heightPx, calendarInfoMerged: row.infoMerged }
@@ -94,10 +99,12 @@ async function checkCalendarLayout(page, width) {
       centered: Math.abs(count.getBoundingClientRect().left + row.lastElementChild.getBoundingClientRect().right - innerWidth) < 2 &&
         link.left - count.getBoundingClientRect().right <= innerWidth * .04 && count.getBoundingClientRect().width < innerWidth * .67,
       fits: count.scrollWidth <= count.clientWidth && count.getBoundingClientRect().right <= link.left,
-      selected: marker.textContent, fill: getComputedStyle(marker, '::before').backgroundColor
+      selected: marker.textContent, fill: getComputedStyle(marker, '::before').backgroundColor,
+      linkText: row.querySelector('.day-summary-link').textContent
     }
   })
   assert.equal(measured.selected, '20')
+  assert.equal(measured.linkText, '详情与补记')
   assert.notEqual(measured.fill, 'rgba(0, 0, 0, 0)', 'selection needs a visible fill')
   assert.ok(measured.centered, width + 'px: center the count and link below the dial')
   assert.ok(measured.fits && Math.abs(measured.height - 88 * width / 750) < 1, width + 'px: both categories fit the summary slot')

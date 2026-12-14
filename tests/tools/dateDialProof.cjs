@@ -10,11 +10,11 @@ const { Jimp } = requireLocal('jimp-modern')
 const output = path.join(root, '.scratch/date-dial')
 
 const dates = [
-  ['2026-06-03', '周三', 30, 36], ['2026-06-12', '周五', 30, 144], ['2026-06-20', '周六', 30, 240],
-  ['2026-07-20', '周一', 31, 232.258], ['2025-02-28', '周五', 28, 360], ['2024-02-29', '周四', 29, 360]
+  ['2026-06-03', '周三', 30, 36, '详情与补记'], ['2026-06-12', '周五', 30, 144, '详情与补记'], ['2026-06-20', '周六', 30, 240, '详情与补记'],
+  ['2026-07-20', '周一', 31, 232.258, '补记这一天'], ['2025-02-28', '周五', 28, 360, '查看日期说明'], ['2024-02-29', '周四', 29, 360, '查看日期说明']
 ]
 
-async function collect([date, weekday, length, degrees], options = {}) {
+async function collect([date, weekday, length, degrees, actionLabel], options = {}) {
   const first = date.slice(0, 8) + '22'
   const surface = await dateDialSurface({ ...options, now: first })
   try {
@@ -24,7 +24,7 @@ async function collect([date, weekday, length, degrees], options = {}) {
     assert.equal(data.selectedDate, date)
     const html = dialMarkup(data)
     assert.doesNotMatch(html, /合成私密标记|ROOM01|example-/)
-    const result = { html, date, weekday, length, degrees, size: surface.canvas.width, commands: surface.commands.slice() }
+    const result = { html, date, weekday, length, degrees, actionLabel, size: surface.canvas.width, commands: surface.commands.slice() }
     await surface.tap('date-dial')
     assert.equal(surface.data().dayActionsMounted, true)
     return result
@@ -147,7 +147,7 @@ async function proof(browser, name, cases, columns, options = {}) {
   for (const [i, shot] of shots.entries()) {
     const dial = page.locator('.date-dial').nth(i)
     const [year, month, day] = shot.date.split('-').map(Number)
-    assert.equal(await dial.getAttribute('aria-label'), year + '年' + month + '月' + day + '日 ' + shot.weekday + '，查看详情')
+    assert.equal(await dial.getAttribute('aria-label'), year + '年' + month + '月' + day + '日 ' + shot.weekday + '，' + shot.actionLabel)
     assert.equal(await dial.locator('.dial-weekday').innerText(), shot.weekday)
     const rect = await dial.boundingBox()
     const angle = checkRing(image, shot, rect)
@@ -172,7 +172,11 @@ async function main() {
     await proof(browser, 'native', dates, 3, { width: 320, height: 520, reducedMotion: true })
     const week = ['日', '一', '二', '三', '四', '五', '六']
     const figures = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30].map(day => [
-      '2026-06-' + String(day).padStart(2, '0'), '周' + week[day % 7], 30, day * 12
+      '2026-06-' + String(day).padStart(2, '0'),
+      '周' + week[day % 7],
+      30,
+      day * 12,
+      day > 22 ? '查看日期说明' : (day <= 5 || day === 20) ? '详情与补记' : '补记这一天'
     ])
     await proof(browser, 'digits', figures, 4, { width: 320, height: 520 })
   } finally { await browser.close() }
