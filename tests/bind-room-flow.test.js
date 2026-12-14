@@ -593,7 +593,7 @@ test('bind page exposes same-screen unbind for create and join refused by anothe
           await app.dispatch(page, action)
           assert.equal(page.data.errorMsg, displayed)
           assert.equal(page.data.needUnbind, true)
-          assert.match(readPageFile('pages/bind/bind.wxml'), /wx:if="\{\{needUnbind\}\}"[^>]*bindtap="unbind"/)
+          assert.match(readPageFile('pages/bind/bind.wxml'), /wx:elif="\{\{needUnbind\}\}"[^>]*bindtap="unbind"/)
         })
       }
     })
@@ -2038,7 +2038,7 @@ function boundCardActions(data) {
 
 function visibleJoinAction(data) {
   const wxml = readPageFile('pages/bind/bind.wxml')
-  const joinPanel = sliceBetween(wxml, 'data-flow="join"', 'wx:if="{{needUnbind}}"')
+  const joinPanel = sliceBetween(wxml, 'data-flow="join"', 'wx:if="{{needUnbind && unbinding}}"')
   const actions = wxmlOpeningTags(joinPanel).filter(tag => tag.classes.includes('btn-premium'))
   assert.equal(actions.length, 3, 'incomplete, loading and ready actions remain one conditional chain')
   let chainShown = false
@@ -2284,6 +2284,139 @@ test('join replay blocks under-six input, preserves code after wrong-code failur
   )
   assert.equal(homeJumps(app).length, 1)
   assert.equal(app.currentPage.route, 'pages/index/index')
+})
+
+test('same-screen unbind guards double-taps, shows a readable in-progress state, and allows retry after failure without false success', async (t) => {
+  const app = bindPlatform(t, { createRoom: { code: -5, msg: '你已加入其他房间，请先解除绑定后再创建新房间' } })
+  const page = app.launch('/pages/bind/bind')
+  await app.settle()
+  await app.dispatch(page, 'createRoom')
+  assert.equal(page.data.needUnbind, true)
+  assert.equal(page.data.unbinding, false)
+
+  const wxml = readPageFile('pages/bind/bind.wxml')
+  const unbindBranches = wxmlOpeningTags(wxml).filter(tag => tag.classes.includes('unbind-inline'))
+  assert.equal(unbindBranches.length, 2, 'bind page defines loading and idle inline unbind states')
+  assert.match(wxml, /<view wx:if="\{\{needUnbind && unbinding\}\}"[^>]*>正在解除绑定…<\/view>/)
+  const visibleUnbindAction = data => {
+    let chainShown = false
+    for (const branch of unbindBranches) {
+      const condition = branch.attrs['wx:if'] || branch.attrs['wx:elif']
+      const shown = !chainShown && Boolean(evaluateWxmlExpression(condition.slice(2, -2), data))
+      chainShown = chainShown || shown
+      if (shown) return branch
+    }
+    return null
+  }
+
+  const firstPending = app.cloud.when('leaveRoom').defer()
+  const firstAttempt = app.dispatch(page, 'unbind')
+  await app.settle()
+  assert.equal(page.data.confirmationPhase, 'open')
+  assert.equal(page.data.confirmationHasDanger, true)
+  assert.equal(page.data.pageObscured, true)
+
+  // Tapping unbind again while the confirmation sheet is open does not duplicate or reset it.
+  await app.dispatch(page, 'unbind')
+  assert.equal(page.data.confirmationPhase, 'open')
+  assert.equal(app.cloud.calls.filter(call => call.name === 'leaveRoom').length, 0)
+
+  // Rapid-tapping confirm in open and leaving phases submits only one leaveRoom request.
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
+  assert.equal(page.data.confirmationPhase, 'leaving')
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'cancel' } } })
+  await app.advance(200)
+  await app.settle()
+
+  assert.equal(app.cloud.calls.filter(call => call.name === 'leaveRoom').length, 1)
+  assert.equal(page.data.unbinding, true)
+  const inProgressAction = visibleUnbindAction(page.data)
+  assert.ok(inProgressAction && inProgressAction.classes.includes('loading'))
+  assert.equal(inProgressAction.attrs['aria-disabled'], 'true')
+  assert.equal(inProgressAction.attrs.bindtap, undefined)
+
+  // Concurrent taps while leaveRoom is in flight do not start another leave or room action.
+  const createCallsBefore = app.cloud.calls.filter(call => call.name === 'createRoom').length
+  await app.dispatch(page, 'unbind')
+  await app.dispatch(page, 'createRoom')
+  await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+  assert.equal(page.data.confirmationMounted, false)
+  assert.equal(app.cloud.calls.filter(call => call.name === 'leaveRoom').length, 1)
+  assert.equal(app.cloud.calls.filter(call => call.name === 'createRoom').length, createCallsBefore)
+
+  // Failure clears the in-progress lock, reports the failure without false success, and remains retryable.
+  firstPending.resolve({ code: -1, msg: '解除绑定失败，请稍后重试' })
+  await firstAttempt
+  await app.settle()
+  assert.equal(page.data.unbinding, false)
+  assert.equal(page.data.needUnbind, true)
+  assert.equal(page.data.errorMsg, '解除绑定失败，请稍后重试')
+  assert.equal(page.data.leaveRecoveryNotice, '')
+  assert.deepEqual(app.wx.toasts, [], 'failed same-screen unbind never shows a success toast')
+  const retryableAction = visibleUnbindAction(page.data)
+  assert.ok(retryableAction && !retryableAction.classes.includes('loading'))
+  assert.equal(retryableAction.attrs.bindtap, 'unbind')
+  assert.equal(retryableAction.attrs['aria-label'], '解除绑定')
+
+  // Retry succeeds cleanly with archived recovery explanation.
+  app.cloud.when('leaveRoom').reply({ code: 0, archivedCount: 1 })
+  const retryAttempt = app.dispatch(page, 'unbind')
+  await app.settle()
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
+  await app.advance(200)
+  await retryAttempt
+  await app.settle()
+  assert.equal(app.cloud.calls.filter(call => call.name === 'leaveRoom').length, 2)
+  assert.equal(page.data.unbinding, false)
+  assert.equal(page.data.needUnbind, false)
+  assert.equal(page.data.errorMsg, '')
+  assert.equal(page.data.leaveRecoveryNotice, '原来的房间已经存起来，点「我来建房间」就能恢复')
+})
+
+test('same-screen unbind cancel, close, mask, drag and system back exit only the sheet with zero cloud writes', async (t) => {
+  const closes = [
+    { name: 'cancel button', handler: 'onConfirmationAction', event: { currentTarget: { dataset: { action: 'cancel' } } } },
+    { name: 'close button', handler: 'onConfirmationClose' },
+    { name: 'mask', handler: 'onConfirmationMask' },
+    { name: 'drag' },
+    { name: 'system back', handler: 'onSheetSystemBack' }
+  ]
+  for (const close of closes) {
+    await t.test(close.name, async (t) => {
+      const app = bindPlatform(t, { createRoom: { code: -5, msg: '你已加入其他房间，请先解除绑定后再创建新房间' } })
+      const page = app.launch('/pages/bind/bind')
+      await app.settle()
+      await app.dispatch(page, 'createRoom')
+      const unbinding = app.dispatch(page, 'unbind')
+      await app.settle()
+      assert.equal(page.data.confirmationPhase, 'open')
+      assert.equal(page.data.pageObscured, true)
+      assert.equal(page.data.sheetExitGuard, true)
+      if (close.name === 'drag') {
+        const currentTarget = { dataset: { sheet: 'confirmation' } }
+        const touch = { identifier: 1, pageX: 100, pageY: 100 }
+        app.dispatch(page, 'sheetDrag.touchStart', { currentTarget, touches: [touch] })
+        app.dispatch(page, 'sheetDrag.touchMove', { currentTarget, touches: [{ ...touch, pageY: 200 }] })
+        await app.advance(60)
+        app.dispatch(page, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [{ ...touch, pageY: 200 }] })
+      } else {
+        await app.dispatch(page, close.handler, close.event)
+      }
+      assert.equal(page.data.confirmationPhase, 'leaving')
+      await app.advance(200)
+      await unbinding
+      assert.equal(page.data.confirmationMounted, false)
+      assert.equal(page.data.confirmationHasDanger, false)
+      assert.equal(page.data.pageObscured, false)
+      assert.equal(page.data.sheetExitGuard, false)
+      assert.equal(page.data.unbinding, false)
+      assert.equal(page.data.needUnbind, true)
+      assert.equal(app.cloud.calls.filter(call => call.name === 'leaveRoom').length, 0)
+      assert.equal(app.currentPage, page)
+    })
+  }
 })
 
 // Scenario data programs only cloud responses and platform state; all pages and modules are real.

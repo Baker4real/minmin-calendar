@@ -62,6 +62,7 @@ test('settings exports both cloud collections only after the shared-sheet explan
     { id: 'confirm', text: '开始导出', kind: 'primary' },
     { id: 'cancel', text: '取消', kind: 'secondary' }
   ])
+  assert.equal(page.data.confirmationHasDanger, false, 'export confirmation stays on the primary action palette')
   assert.deepEqual(app.wx.modals, [])
   assert.equal(app.cloud.calls.some(call => call.name === 'dataOp'), false)
   assert.equal(app.platformCalls.showLoading, undefined)
@@ -617,10 +618,12 @@ test('settings unbind panel uses the exact paired, waiting and unknown consequen
         { id: 'confirm', text: '解除绑定', kind: 'danger' },
         { id: 'cancel', text: '取消', kind: 'secondary' }
       ])
+      assert.equal(page.data.confirmationHasDanger, true, 'unbind confirmation marks the danger-sheet cancel palette')
       assert.deepEqual(app.wx.modals, [])
       assert.equal(app.cloud.calls.some(call => call.name === 'leaveRoom'), false)
       await chooseConfirmation(app, page, 'cancel')
       await unbinding
+      assert.equal(page.data.confirmationHasDanger, false, 'closing the danger sheet clears the danger flag')
       assert.equal(app.cloud.calls.some(call => call.name === 'leaveRoom'), false)
       assert.equal(app.storage.roomCode, 'ROOM01')
     })
@@ -629,6 +632,7 @@ test('settings unbind panel uses the exact paired, waiting and unknown consequen
 
 test('settings unbind mask, close, drag and system back all cancel without leaving', async (t) => {
   const closes = [
+    { name: 'cancel button', handler: 'onConfirmationAction', event: { currentTarget: { dataset: { action: 'cancel' } } } },
     { name: 'mask', handler: 'onConfirmationMask' },
     { name: 'close button', handler: 'onConfirmationClose' },
     { name: 'drag' },
@@ -642,6 +646,10 @@ test('settings unbind mask, close, drag and system back all cancel without leavi
       const unbinding = app.dispatch(page, 'unbind')
       await app.settle()
       assert.equal(page.data.confirmationPhase, 'open')
+      assert.equal(page.data.confirmationHasDanger, true)
+      assert.equal(page.data.pageObscured, true)
+      assert.equal(page.data.sheetExitGuard, true)
+      assert.equal(app.tabBar.visible, false)
       if (close.name === 'drag') {
         const currentTarget = { dataset: { sheet: 'confirmation' } }
         const touch = { identifier: 1, pageX: 100, pageY: 100 }
@@ -650,13 +658,16 @@ test('settings unbind mask, close, drag and system back all cancel without leavi
         await app.advance(60)
         app.dispatch(page, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [{ ...touch, pageY: 200 }] })
       } else {
-        await app.dispatch(page, close.handler)
+        await app.dispatch(page, close.handler, close.event)
       }
       assert.equal(page.data.confirmationPhase, 'leaving')
       await app.advance(200)
       await unbinding
       assert.equal(page.data.confirmationMounted, false)
+      assert.equal(page.data.confirmationHasDanger, false)
       assert.equal(page.data.pageObscured, false)
+      assert.equal(page.data.sheetExitGuard, false)
+      assert.equal(app.tabBar.visible, true)
       assert.equal(app.cloud.calls.some(call => call.name === 'leaveRoom'), false)
       assert.equal(app.storage.roomCode, 'ROOM01')
       assert.deepEqual(app.wx.modals, [])
@@ -1317,6 +1328,62 @@ test('settings help touchcancel resets the drag without closing', async (t) => {
   await app.advance(16)
   assert.equal(app.viewStyle(page, '.sheet-slide-help').transform, '')
   assert.equal(app.tabBar.visible, false)
+})
+
+test('settings unbind rapid-tapping confirm emits one leaveRoom, keeps progress readable, and allows retry after failure', async (t) => {
+  const app = settingsApp(t, { storage: { roomCode: 'ROOM01' } })
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+
+  const firstPending = app.cloud.when('leaveRoom').defer()
+  const firstAttempt = app.dispatch(page, 'unbind')
+  await app.settle()
+  assert.equal(page.data.confirmationHasDanger, true)
+  assert.equal(app.tabBar.visible, false)
+
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
+  assert.equal(page.data.confirmationPhase, 'leaving')
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'cancel' } } })
+  await app.advance(200)
+  await app.settle()
+
+  assert.equal(app.cloud.calls.filter(call => call.name === 'leaveRoom').length, 1)
+  assert.equal(page.data.roomLoading, true)
+  assert.equal(page.data.roomCodeDisplay, '正在解除绑定…')
+  assert.equal(page.data.pageObscured, false)
+  assert.equal(app.tabBar.visible, true)
+
+  // Tapping unbind or resync again while leaving is ignored.
+  await app.dispatch(page, 'unbind')
+  await app.dispatch(page, 'clearData')
+  assert.equal(page.data.confirmationMounted, false)
+  assert.equal(app.cloud.calls.filter(call => call.name === 'leaveRoom').length, 1)
+
+  // Failure restores the room state without false success and allows retry.
+  firstPending.reject(new Error('network down'))
+  await firstAttempt
+  assert.equal(page.data.roomLoading, false)
+  assert.equal(page.data.roomCode, 'ROOM01')
+  assert.equal(app.storage.roomCode, 'ROOM01')
+  assert.deepEqual(app.wx.toasts, [{ title: '网络不太稳定，请重试', icon: 'none' }])
+  assert.equal(app.currentPage, page)
+
+  app.cloud.when('leaveRoom').reply({ code: 0, archivedCount: 0 })
+  app.cloud.when('getMyRoom').reply({ code: 0, room: null })
+  const retryAttempt = app.dispatch(page, 'unbind')
+  await app.settle()
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
+  await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
+  await app.advance(200)
+  await retryAttempt
+  await app.settle()
+
+  assert.equal(app.cloud.calls.filter(call => call.name === 'leaveRoom').length, 2)
+  assert.equal(app.currentPage.route, 'pages/bind/bind')
+  assert.equal(app.currentPage.data.leaveRecoveryNotice, '想回原来的房间，用房间码 ROOM01 加入')
+  assert.equal(app.wx.toasts.at(-1).title, '已解除绑定')
 })
 
 function settingsInviteVisible(data) {

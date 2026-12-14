@@ -3,9 +3,10 @@ const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 
+const { contrastRatio } = require('./contrast')
 const { listWxmlFiles, parseWxssRules } = require('./designTokens')
 const { readRaw } = require('./sourceFiles')
-const { wxmlOpeningTags } = require('./wxmlTemplate')
+const { renderWxmlClasses, wxmlOpeningTags } = require('./wxmlTemplate')
 
 const repoRoot = path.join(__dirname, '..')
 const SHARED = 'pages/shared/glass-buttons.wxss'
@@ -184,4 +185,77 @@ test('secondary outline buttons share one flex base while ghost, confirmation an
     }
   }
   assertEveryInstanceHasBase('button-outline', ['btn-ghost', 'confirmation-secondary', 'room-action-btn'])
+})
+
+test('danger confirmation cancel uses pearl text on jade with a light border and clears 4.5:1 contrast in rest and pressed states', () => {
+  const sharedWxss = readRaw('pages/shared/confirmation-sheet.wxss')
+  const appTokens = Object.fromEntries(
+    [...readRaw('app.wxss').matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/gi)].map(match => [`--${match[1]}`, match[2].trim()])
+  )
+  const resolve = value => String(value).replace(/var\((--[a-z0-9-]+)\)/gi, (_, name) => appTokens[name])
+  const parseRgba = value => {
+    const hex = /^#([0-9a-f]{6})$/i.exec(value.trim())
+    if (hex) {
+      return {
+        r: Number.parseInt(hex[1].slice(0, 2), 16),
+        g: Number.parseInt(hex[1].slice(2, 4), 16),
+        b: Number.parseInt(hex[1].slice(4, 6), 16),
+        a: 1
+      }
+    }
+    const rgba = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i.exec(value.trim())
+    assert.ok(rgba, `expected hex or rgba color, got ${value}`)
+    return { r: Number(rgba[1]), g: Number(rgba[2]), b: Number(rgba[3]), a: Number(rgba[4]) }
+  }
+  const toHex = ({ r, g, b }) => '#' + [r, g, b].map(c => Math.round(c).toString(16).padStart(2, '0')).join('').toUpperCase()
+  const compositeOver = (fg, bg) => ({
+    r: fg.r * fg.a + bg.r * (1 - fg.a),
+    g: fg.g * fg.a + bg.g * (1 - fg.a),
+    b: fg.b * fg.a + bg.b * (1 - fg.a),
+    a: 1
+  })
+
+  const rest = rawDeclarations('pages/shared/confirmation-sheet.wxss', '.confirmation-danger-actions .confirmation-secondary')
+  assert.equal(rest.color, 'var(--text-primary)')
+  assert.equal(rest.background, 'var(--aurora-bg)')
+  assert.equal(rest.border, '1px solid var(--glass-border)')
+
+  const pressedRule = parseWxssRules(sharedWxss).find(rule =>
+    rule.selectors.includes('.confirmation-danger-actions .confirmation-secondary:active') &&
+    rule.selectors.includes('.confirmation-danger-actions .confirmation-secondary.confirmation-secondary-hover')
+  )
+  assert.ok(pressedRule, 'danger cancel pairs :active and .confirmation-secondary-hover in one rule')
+  assert.equal(pressedRule.decls['background-color'], 'rgba(227,243,235,0.08)')
+  assert.match(pressedRule.decls.transition || '', /background-color var\(--duration-press-in\) ease/)
+
+  const reduced = sharedWxss.slice(sharedWxss.indexOf('@media (prefers-reduced-motion: reduce)'))
+  assert.match(reduced, /\.confirmation-danger-actions \.confirmation-secondary:active,\s*\.confirmation-danger-actions \.confirmation-secondary\.confirmation-secondary-hover[\s\S]*?transition:\s*none/)
+
+  const labelHex = resolve(rest.color)
+  const restBgHex = resolve(rest.background)
+  const restRatio = contrastRatio(labelHex, restBgHex)
+  assert.ok(restRatio >= 4.5, `danger cancel resting contrast is ${restRatio.toFixed(2)}:1, below 4.5:1`)
+
+  const panelStops = [appTokens['--aurora-mid'], appTokens['--aurora-bg'], appTokens['--aurora-bg2']].map(parseRgba)
+  const pressedTint = parseRgba(pressedRule.decls['background-color'])
+  for (const stop of panelStops) {
+    const compositeHex = toHex(compositeOver(pressedTint, stop))
+    const pressedRatio = contrastRatio(labelHex, compositeHex)
+    assert.ok(pressedRatio >= 4.5, `danger cancel pressed contrast over ${toHex(stop)} (${compositeHex}) is ${pressedRatio.toFixed(2)}:1, below 4.5:1`)
+  }
+
+  const copyDecls = rawDeclarations('pages/shared/confirmation-sheet.wxss', '.confirmation-copy')
+  assert.equal(copyDecls['overflow-wrap'], 'break-word', 'long unbroken tokens in confirmation copy wrap safely on narrow screens')
+
+  const sharedWxml = readRaw('pages/shared/confirmation-sheet.wxml')
+  const actionsNode = wxmlOpeningTags(sharedWxml).find(tag => tag.classes.includes('confirmation-actions'))
+  assert.ok(actionsNode, 'expected .confirmation-actions in confirmationSheetBody')
+  assert.deepEqual(
+    renderWxmlClasses(actionsNode.attrs.class, { confirmationHasDanger: true }),
+    ['confirmation-actions', 'confirmation-danger-actions']
+  )
+  assert.deepEqual(
+    renderWxmlClasses(actionsNode.attrs.class, { confirmationHasDanger: false }),
+    ['confirmation-actions']
+  )
 })

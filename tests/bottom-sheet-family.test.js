@@ -318,10 +318,22 @@ test('shared bottom sheet calls keep template data flat for the WXML compiler', 
     'year', 'month', 'jumpYear', 'jumpMonth', 'jumpYearAtMin', 'jumpYearAtMax', 'jumpMonths',
     'selectedDayDetail', 'daySheetMode', 'dayDetailFade', 'periodBandSample', 'calendarDensity',
     'infoSheetMode', 'predictionExplanation', 'monthlyRecap', 'legendItems', 'helpTopics',
-    'confirmationDateText', 'confirmationContent', 'confirmationActions',
+    'confirmationDateText', 'confirmationContent', 'confirmationActions', 'confirmationHasDanger',
     'datePickerName', 'datePickerYears', 'datePickerMonths', 'datePickerDays', 'datePickerValue', 'datePickerPicking',
     'datePickerRowHeight', 'datePickerHeight', 'datePickerMaskHeight', 'datePickerIndicatorTop',
     'datePickerYearAria', 'datePickerMonthAria', 'datePickerDayAria', 'datePickerConfirmAria'
   ]
   for (const field of forwarded) assert.ok(shared.includes(`${field}: ${field}`), `${field} is forwarded to the selected body template`)
+
+  for (const file of ['pages/settings/settings.wxml', 'pages/period/edit/edit.wxml', 'pages/memory/edit/edit.wxml', 'pages/bind/bind.wxml']) {
+    const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+    const confirmationSheet = wxmlOpeningTags(raw).find(tag =>
+      tag.tag === 'template' && tag.attrs.is === 'sharedBottomSheet' && (tag.attrs.data || '').includes("sheetId: 'confirmation'")
+    )
+    assert.ok(confirmationSheet, `${file} renders the shared confirmation sheet`)
+    assert.ok(
+      confirmationSheet.attrs.data.includes('confirmationHasDanger: confirmationHasDanger'),
+      `${file} forwards confirmationHasDanger to sharedBottomSheet`
+    )
+  }
 })

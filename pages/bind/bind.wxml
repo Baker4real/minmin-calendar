@@ -81,9 +81,10 @@
         </view>
       </view>
 
-      <view wx:if="{{needUnbind}}" class="btn-danger unbind-inline button-danger" bindtap="unbind" aria-role="button" aria-label="解除绑定" hover-start-time="20" hover-stay-time="70" hover-class="btn-danger-hover">解除绑定</view>
+      <view wx:if="{{needUnbind && unbinding}}" class="btn-danger loading unbind-inline button-danger" aria-role="button" aria-disabled="true">正在解除绑定…</view>
+      <view wx:elif="{{needUnbind}}" class="btn-danger unbind-inline button-danger" bindtap="unbind" aria-role="button" aria-label="解除绑定" hover-start-time="20" hover-stay-time="70" hover-class="btn-danger-hover">解除绑定</view>
     </view>
     </view>
   </view>
-  <template is="sharedBottomSheet" data="{{sheetId: 'confirmation', sheetMounted: confirmationMounted, sheetPhase: confirmationPhase, sheetHostClass: '', sheetPanelClass: 'confirmation-panel', sheetName: confirmationName, sheetTitle: confirmationTitle, sheetSubtitle: '', maskHandler: 'onConfirmationMask', closeHandler: 'onConfirmationClose', bodyTemplate: 'confirmationSheetBody', sheetDragClear: confirmationDragClear, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions}}" />
+  <template is="sharedBottomSheet" data="{{sheetId: 'confirmation', sheetMounted: confirmationMounted, sheetPhase: confirmationPhase, sheetHostClass: '', sheetPanelClass: 'confirmation-panel', sheetName: confirmationName, sheetTitle: confirmationTitle, sheetSubtitle: '', maskHandler: 'onConfirmationMask', closeHandler: 'onConfirmationClose', bodyTemplate: 'confirmationSheetBody', sheetDragClear: confirmationDragClear, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions, confirmationHasDanger: confirmationHasDanger}}" />
 </view>
