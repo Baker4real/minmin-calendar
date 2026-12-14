@@ -43,6 +43,10 @@ async function check(page, html, width, blur) {
     const body = document.querySelector('.sheet-body')
     const chrome = document.querySelector('.sheet-drag-zone')
     const last = body.querySelector('.help-topic:last-child .help-copy:last-child')
+    const bodyText = body.textContent || ''
+    if (!bodyText.includes('补记过去的日子分两步') || !bodyText.includes('始终记录今天')) {
+      throw Error('missing two-step backfill or today quick-add help copy')
+    }
     const top = chrome.getBoundingClientRect().top
     const end = last.getBoundingClientRect().bottom
     body.scrollTop = body.scrollHeight
