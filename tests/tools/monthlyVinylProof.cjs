@@ -37,6 +37,7 @@ async function show(page, name, options) {
   if (options.failure || options.records?.periods === null) {
     await page.locator('.page').evaluate((el, html) => { el.innerHTML = html }, after)
     assert.equal(await canvas.count(), 0)
+    assert.doesNotMatch(await page.locator('.sheet-subtitle').textContent(), /点或拖刻度选日/)
     assert.match(await page.locator('.recap-main').innerText(), options.failure ? /5.天/ : /未同步/)
     assert.equal(await page.locator('.recap-highlight-memory').count(), 4)
     assert.ok(await page.locator('.copy-recap').isVisible())
@@ -44,6 +45,7 @@ async function show(page, name, options) {
     return
   }
   assert.equal(await canvas.count(), 1)
+  assert.doesNotMatch(await page.locator('.sheet-subtitle').textContent(), /点或拖刻度选日/)
   const box = await canvas.boundingBox()
   assert.ok(Math.abs(box.width * ratio - size) <= 1 && box.width === box.height)
   const transition = await page.evaluate(({ after, commands, size }) => {
@@ -55,13 +57,17 @@ async function show(page, name, options) {
       if (op === '=') ctx[args[0]] = args[1]
       else ctx[op](...args)
     }
-    const ready = new DOMParser().parseFromString(after, 'text/html').querySelector('.vinyl-frame')
-    frame.className = ready.className
+    const parsed = new DOMParser().parseFromString(after, 'text/html')
+    frame.className = parsed.querySelector('.vinyl-frame').className
+    const subtitle = document.querySelector('.sheet-subtitle')
+    const nextSubtitle = parsed.querySelector('.sheet-subtitle')
+    if (subtitle && nextSubtitle) subtitle.textContent = nextSubtitle.textContent
     return frame.getAnimations({ subtree: true }).map(anim => ({
       duration: anim.effect.getTiming().duration,
       transforms: anim.effect.getKeyframes().map(item => item.transform)
     }))
   }, { after, commands: surface.commands, size })
+  assert.match(await page.locator('.sheet-subtitle').textContent(), / · 点或拖刻度选日$/)
   await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)))
   const image = await Jimp.read(await page.screenshot({ path: path.join(output, `${name}-${width}.png`) }))
   const rect = await canvas.boundingBox()

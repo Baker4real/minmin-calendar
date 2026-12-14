@@ -3,6 +3,7 @@ const test = require('node:test')
 const jadeCalendar = require('./fixtures/jade-calendar.cjs')
 const selectors = { '.vinyl-frame': { left: 50, top: 140, width: 200, height: 200 } }
 const { renderWxmlAttribute } = require('./wxmlTemplate')
+const { markup } = require('./tools/monthlyRecapProof.cjs')
 const { vinylSurface, tag } = require('./tools/monthlyVinylSurface.cjs')
 
 function recapEntry(frame) {
@@ -61,10 +62,19 @@ function assertCurrent(data, expectedIndex, day) {
   const next = attributes('vinyl-next', data)
   const status = attributes('vinyl-status', data)
   const list = attributes('vinyl-details', data)
-  for (const [direction, button, disabled] of [['prev', prev, expectedIndex <= 0], ['next', next, expectedIndex === rows.length - 1]]) {
+  const expectedPrevText = expectedIndex === 0 ? '已是首条' : '上一条'
+  const expectedNextText = expectedIndex === rows.length - 1 ? '已是末条' : '下一条'
+  const rendered = markup(data)
+  for (const [direction, button, disabled, text] of [
+    ['prev', prev, expectedIndex <= 0, expectedPrevText],
+    ['next', next, expectedIndex === rows.length - 1, expectedNextText]
+  ]) {
     assert.equal(tag('vinyl-' + direction).tag, 'button')
+    assert.equal(button['wx:if'], 'true')
     assert.equal(button.disabled, String(disabled))
     assert.equal(button['aria-disabled'], String(disabled))
+    assert.equal(button['aria-label'], text)
+    assert.match(rendered, new RegExp(`class="[^"]*vinyl-${direction}[^"]*"[^>]*>${text}</button>`))
   }
   assert.equal(list['scroll-y'], 'true')
   assert.equal(tag('vinyl-details').tag, 'scroll-view')
@@ -327,7 +337,7 @@ for (const missing of ['periods', 'memories']) {
   })
 }
 
-test('a June without rows still names an empty tick when the Room has a May record', async t => {
+test('a June without rows still names an empty tick without rendering empty stepper buttons', async t => {
   const records = { ...jadeCalendar(), periods: [], memories: [{ _id: 'may', date: '2026-05-01', note: '五月散步' }] }
   const surface = await openRecap(t, { records, selectors })
   assert.equal(surface.data().monthlyRecap.subtitle, '2026年6月')
@@ -339,8 +349,75 @@ test('a June without rows still names an empty tick when the Room has a May reco
   const frame = surface.data()
   assert.equal(attributes('vinyl-nav', frame)['wx:if'], 'true')
   assert.equal(attributes('vinyl-status', frame)['aria-label'], '16日 · 无记录')
-  for (const name of ['vinyl-prev', 'vinyl-next']) assert.equal(attributes(name, frame).disabled, 'true')
+  for (const name of ['vinyl-prev', 'vinyl-next']) assert.equal(attributes(name, frame)['wx:if'], 'false')
+  assert.doesNotMatch(markup(frame), /class="[^"]*vinyl-step/)
   assert.deepEqual(frame.monthlyRecap.highlightItems, [])
+})
+
+test('a single-item month disables both steppers with 已是首条/已是末条 and recovers from an empty tick', async t => {
+  const records = { ...jadeCalendar(), periods: [], memories: [{ _id: 'only', date: '2026-06-12', note: '独一条记录' }] }
+  const surface = await openRecap(t, { records, selectors })
+  const { app, data } = surface
+  assertCurrent(data(), 0, 12)
+  await step(surface, 'prev')
+  assertCurrent(data(), 0, 12)
+  await step(surface, 'next')
+  assertCurrent(data(), 0, 12)
+  touch(surface, 'start', [150, 330])
+  touch(surface, 'end', [150, 330])
+  await app.settle()
+  const empty = data()
+  assert.equal(empty.monthlyRecap.cursor.index, -1)
+  assert.equal(attributes('vinyl-status', empty)['aria-label'], '16日 · 无记录')
+  assert.equal(attributes('vinyl-prev', empty).disabled, 'true')
+  assert.equal(attributes('vinyl-prev', empty)['aria-label'], '上一条')
+  assert.equal(attributes('vinyl-next', empty).disabled, 'false')
+  assert.equal(attributes('vinyl-next', empty)['aria-label'], '下一条')
+  await step(surface, 'next')
+  assertCurrent(data(), 0, 12)
+  assert.equal(data().selectedDate, records.today)
+})
+
+test('stepping across the five June items highlights two June 12 memories separately without moving the disc pointer', async t => {
+  const records = jadeCalendar()
+  records.memories[3].note = '一起做了手擀面'
+  records.memories[4].note = '饭后散步，遇到一只猫'
+  const surface = await openRecap(t, { records, selectors })
+  const { data } = surface
+  assert.equal(data().monthlyRecap.vinylReady, true)
+  assertCurrent(data(), 0, 1)
+  assert.equal(attributes('vinyl-pointer', data()).style, 'transform:rotate(0deg)')
+  await step(surface, 'prev')
+  assertCurrent(data(), 0, 1)
+  for (const [index, day, degrees] of [[1, 3, 24], [2, 12, 132], [3, 12, 132], [4, 20, 228]]) {
+    await step(surface, 'next')
+    assertCurrent(data(), index, day)
+    assert.equal(attributes('vinyl-pointer', data()).style, `transform:rotate(${degrees}deg)`)
+  }
+  await step(surface, 'next')
+  assertCurrent(data(), 4, 20)
+  assert.equal(data().selectedDate, records.today)
+})
+
+test('partial sync omits the vinyl disc while keeping known rows browsable with boundary labels', async t => {
+  const records = { ...jadeCalendar(), periods: null }
+  records.memories[3].note = '半同步第一条'
+  records.memories[4].note = '半同步第二条'
+  const surface = await openRecap(t, { records })
+  const { data } = surface
+  assert.equal(data().monthlyRecap.vinyl, null)
+  assert.ok(!data().monthlyRecap.vinylReady)
+  assert.equal(data().monthlyRecap.highlightItems.length, 4)
+  assertCurrent(data(), 0, 3)
+  await step(surface, 'next')
+  assertCurrent(data(), 1, 12)
+  await step(surface, 'next')
+  assertCurrent(data(), 2, 12)
+  await step(surface, 'next')
+  assertCurrent(data(), 3, 20)
+  await step(surface, 'next')
+  assertCurrent(data(), 3, 20)
+  assert.equal(data().selectedDate, records.today)
 })
 
 test('retapping a date reissues the same row anchor after a free scroll, without resending the list', async t => {

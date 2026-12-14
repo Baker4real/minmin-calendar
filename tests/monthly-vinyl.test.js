@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const { buildHomeCalendarState } = require('../utils/homeCalendarState')
+const { vinylCursor } = require('../pages/index/monthlyVinyl')
 const jadeCalendar = require('./fixtures/jade-calendar.cjs')
 
 test('vinyl keeps month edges apart and maps each clipped range to its own recap row in original order', () => {
@@ -61,4 +62,53 @@ test('June vinyl has one 1-5 arc, three heart dates for four memories and no pre
     arcs: [{ startDay: 1, endDay: 5, openEnd: false }],
     hearts: [{ day: 3, count: 1 }, { day: 12, count: 2 }, { day: 20, count: 1 }]
   })
+})
+
+test('vinylCursor derives first/last boundary labels across multi-item, single-item, empty-day and zero-item months', () => {
+  const june = { ...recap(), revision: 7 }
+  const first = vinylCursor(june, 0)
+  assert.equal(first.prevDisabled, true)
+  assert.equal(first.prevText, '已是首条')
+  assert.equal(first.nextDisabled, false)
+  assert.equal(first.nextText, '下一条')
+
+  const middle = vinylCursor(june, 2)
+  assert.equal(middle.prevDisabled, false)
+  assert.equal(middle.prevText, '上一条')
+  assert.equal(middle.nextDisabled, false)
+  assert.equal(middle.nextText, '下一条')
+
+  const last = vinylCursor(june, 4)
+  assert.equal(last.prevDisabled, false)
+  assert.equal(last.prevText, '上一条')
+  assert.equal(last.nextDisabled, true)
+  assert.equal(last.nextText, '已是末条')
+
+  const emptyDay = vinylCursor(june, -1, 16)
+  assert.equal(emptyDay.status, '16日 · 无记录')
+  assert.equal(emptyDay.prevDisabled, true)
+  assert.equal(emptyDay.prevText, '上一条')
+  assert.equal(emptyDay.nextDisabled, false)
+  assert.equal(emptyDay.nextText, '下一条')
+
+  const single = { ...recap({ periods: [], memories: [{ _id: 'one', date: '2026-06-12', note: '独一条' }] }), revision: 8 }
+  const only = vinylCursor(single, 0)
+  assert.equal(only.prevDisabled, true)
+  assert.equal(only.prevText, '已是首条')
+  assert.equal(only.nextDisabled, true)
+  assert.equal(only.nextText, '已是末条')
+
+  const singleEmpty = vinylCursor(single, -1, 16)
+  assert.equal(singleEmpty.prevDisabled, true)
+  assert.equal(singleEmpty.prevText, '上一条')
+  assert.equal(singleEmpty.nextDisabled, false)
+  assert.equal(singleEmpty.nextText, '下一条')
+
+  const empty = { ...recap({ periods: [], memories: [] }), revision: 9 }
+  const zero = vinylCursor(empty, -1, 16)
+  assert.equal(zero.status, '16日 · 无记录')
+  assert.equal(zero.prevDisabled, true)
+  assert.equal(zero.prevText, '上一条')
+  assert.equal(zero.nextDisabled, true)
+  assert.equal(zero.nextText, '下一条')
 })

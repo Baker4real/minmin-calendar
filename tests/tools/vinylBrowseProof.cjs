@@ -53,7 +53,7 @@ function display({ html, transform }) {
       const node = elements[i]
       for (const attr of el.attributes) node.setAttribute(attr.name, attr.value)
       if (node.tagName === 'BUTTON') node.disabled = el.disabled
-      if (selector === '.vinyl-status') node.textContent = el.textContent
+      if (selector === '.vinyl-status' || selector === '.vinyl-step') node.textContent = el.textContent
     })
   }
   const anchor = list.getAttribute('scroll-into-view')
@@ -113,6 +113,30 @@ async function run(browser, width, fallback) {
     selectors['.sheet-slide-infoSheet'] = await measure('.sheet-slide-infoSheet')
     const first = await screenshot('before')
     const status = page.getByRole('status')
+    const prevBtn = page.locator('.vinyl-prev')
+    const nextBtn = page.locator('.vinyl-next')
+    const subtitleText = await page.locator('.sheet-subtitle').textContent()
+    assert.equal(subtitleText, fallback ? '2026年6月' : '2026年6月 · 点或拖刻度选日')
+    const assertStepStyle = async (locator, disabled) => {
+      const style = await locator.evaluate(el => {
+        const cs = getComputedStyle(el)
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return { bg: cs.backgroundColor, opacity: cs.opacity, border: cs.borderTopColor, lines: range.getClientRects().length }
+      })
+      assert.equal(style.lines, 1, `${width}px: stepper text must not wrap`)
+      assert.equal(style.opacity, '1', `${width}px: stepper stays at full opacity for contrast`)
+      if (disabled) {
+        assert.equal(style.bg, 'rgba(0, 0, 0, 0)', `${width}px: disabled stepper must have transparent fill`)
+        assert.equal(style.border, 'rgba(0, 0, 0, 0)', `${width}px: disabled stepper must have transparent border`)
+      }
+    }
+    const initialPrev = await measure('.vinyl-prev')
+    const initialNext = await measure('.vinyl-next')
+    assert.equal(await prevBtn.textContent(), '已是首条')
+    assert.ok(await page.getByRole('button', { name: '已是首条' }).isDisabled())
+    await assertStepStyle(prevBtn, true)
+    await assertStepStyle(nextBtn, false)
     const geometry = {}
     if (!fallback) {
       const box = selectors['.vinyl-frame'] = await measure('.vinyl-frame')
@@ -154,7 +178,7 @@ async function run(browser, width, fallback) {
       Object.assign(geometry, { diameter: box.width, original, preview, final })
     } else {
       assert.equal(await page.locator('canvas').count(), 0)
-      assert.ok(await page.getByRole('button', { name: '上一条' }).isDisabled())
+      assert.ok(await page.getByRole('button', { name: '已是首条' }).isDisabled())
     }
     page.setDefaultTimeout(2500)
     const next = page.getByRole('button', { name: '下一条' })
@@ -172,8 +196,24 @@ async function run(browser, width, fallback) {
       assert.ok((await status.getAttribute('aria-label')).endsWith(label))
       if (i === 3) assert.match(label, /山间的灯火/)
       assert.equal(await page.locator('.recap-highlight-row').nth(i).getAttribute('aria-label'), label)
+      const currentStyle = await row.evaluate(el => ({
+        bg: getComputedStyle(el).backgroundColor,
+        barWidth: parseFloat(getComputedStyle(el, '::before').width)
+      }))
+      assert.equal(currentStyle.bg, 'rgba(227, 243, 235, 0.07)')
+      assert.ok(currentStyle.barWidth > 0, 'current row keeps left short vertical bar')
     }
-    assert.ok(await next.isDisabled())
+    assert.equal(await nextBtn.textContent(), '已是末条')
+    assert.ok(await page.getByRole('button', { name: '已是末条' }).isDisabled())
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.vinyl-next')).transform === 'none')
+    await assertStepStyle(prevBtn, false)
+    await assertStepStyle(nextBtn, true)
+    const endPrev = await measure('.vinyl-prev')
+    const endNext = await measure('.vinyl-next')
+    assert.ok(Math.abs(endPrev.left - initialPrev.left) <= 0.5 && Math.abs(endPrev.width - initialPrev.width) <= 0.5,
+      `${width}px: boundary labels must not shift .vinyl-prev (${JSON.stringify(initialPrev)} -> ${JSON.stringify(endPrev)})`)
+    assert.ok(Math.abs(endNext.left - initialNext.left) <= 0.5 && Math.abs(endNext.width - initialNext.width) <= 0.5,
+      `${width}px: boundary labels must not shift .vinyl-next (${JSON.stringify(initialNext)} -> ${JSON.stringify(endNext)})`)
     const list = page.locator('.vinyl-details')
     await list.scrollIntoViewIfNeeded()
     const listBox = await measure('.vinyl-details')
