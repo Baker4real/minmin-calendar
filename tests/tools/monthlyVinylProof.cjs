@@ -40,6 +40,11 @@ async function show(page, name, options) {
     assert.doesNotMatch(await page.locator('.sheet-subtitle').textContent(), /点或拖刻度选日/)
     assert.match(await page.locator('.recap-main').innerText(), options.failure ? /5.天/ : /未同步/)
     assert.equal(await page.locator('.recap-highlight-memory').count(), 4)
+    const expectedLabel = options.records?.periods === null ? '复制已知小结' : '复制整月小结'
+    const expectedScope = options.records?.periods === null ? '含欢乐时光正文，经期未同步' : '含经期明细和欢乐时光正文'
+    assert.equal(await page.locator('.recap-copy-scope').textContent(), expectedScope)
+    assert.equal(await page.locator('.copy-recap').textContent(), expectedLabel)
+    assert.equal(await page.locator('.copy-recap').getAttribute('aria-label'), `${expectedLabel}，${expectedScope}`)
     assert.ok(await page.locator('.copy-recap').isVisible())
     await page.screenshot({ path: path.join(output, `${name}-${width}.png`) })
     return
@@ -194,10 +199,15 @@ async function main() {
       const june = await show(page, 'june', { width })
       junePixels(june.sample)
       assert.equal(june.ticks, 30)
-      if (width === 390) {
+      assert.equal(await page.locator('.recap-copy-scope').textContent(), '含经期明细和欢乐时光正文')
+      assert.equal(await page.locator('.copy-recap').textContent(), '复制整月小结')
+      assert.equal(await page.locator('.copy-recap').getAttribute('aria-label'), '复制整月小结，含经期明细和欢乐时光正文')
+      if (width <= 390) {
+        const scope = await page.locator('.recap-copy-scope').boundingBox()
         const copy = await page.locator('.copy-recap').boundingBox()
         const body = await page.locator('.sheet-body').boundingBox()
-        assert.ok(copy.y + copy.height <= body.y + body.height + 1, 'the short monthly recap keeps Copy inside the sheet')
+        assert.ok(scope.y + scope.height <= copy.y + 1, `${width}px: copy scope sits cleanly above Copy`)
+        assert.ok(copy.y + copy.height <= body.y + body.height + 1, `${width}px: the short monthly recap keeps Copy inside the sheet`)
       }
       assert.equal(june.labels.length, 30)
       assert.deepEqual(june.transition.map(item => item.duration), [280])

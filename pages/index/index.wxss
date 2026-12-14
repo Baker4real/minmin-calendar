@@ -2053,9 +2053,25 @@ button.home-share-invite {
   color: rgba(255,255,255,0.85);
   overflow-wrap: normal;
 }
+.recap-copy-area {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  margin-top: 10rpx;
+}
+.recap-copy-scope {
+  display: block;
+  min-width: 0;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
+  color: var(--text-secondary);
+  text-align: center;
+  overflow-wrap: normal;
+}
 .copy-recap {
   min-height: 88rpx;
-  margin-top: 10rpx;
+  margin-top: 0;
   box-sizing: border-box;
   padding: 0 28rpx;
   border-radius: var(--radius-md);

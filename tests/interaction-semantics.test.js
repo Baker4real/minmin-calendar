@@ -338,10 +338,15 @@ test('month navigation, sheet dismiss, quick record and sheet actions are screen
   assert.equal(jumpOption.attrs['aria-role'], 'radio')
   assert.equal(jumpOption.attrs['aria-label'], "选择{{item.label}}{{item.isRealTodayMonth ? '，本月' : ''}}")
 
-  // 复制小结
+  // 复制小结（读屏名同源包含动作与复制范围，按钮上方有可见范围提示）
   const copyRecap = byHandler('copyMonthlyRecap', 'copy-recap')
   assert.equal(copyRecap.attrs['aria-role'], 'button')
-  assert.equal(copyRecap.attrs['aria-label'], '复制小结')
+  assert.equal(copyRecap.attrs['aria-label'], '{{monthlyRecap.copyAriaLabel}}')
+  const copyScope = elements.find(element => element.classes.includes('recap-copy-scope'))
+  assert.ok(copyScope, 'monthly recap renders visible copy scope disclosure above the copy button')
+  assert.equal(copyScope.attrs['wx:if'], '{{monthlyRecap.copyScopeHint}}')
+  assert.ok(copyScope.parent.classes.includes('recap-copy-area') && copyRecap.parent === copyScope.parent)
+  assert.ok(copyScope.parent.children.indexOf(copyScope) < copyScope.parent.children.indexOf(copyRecap))
 
   // 顶栏与一次性欢迎条都直接打开图例，两个入口都有明确的按钮语义（issue #215）
   assert.equal(byHandler('openLegendSheet', 'nav-tool').attrs['aria-role'], 'button')

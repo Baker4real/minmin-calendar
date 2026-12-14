@@ -189,7 +189,12 @@ test('Jade June recap text covers five days and preserves four notes on three da
 
   assert.equal(recap.periodDays, 5)
   assert.equal(recap.memoryCount, 4)
+  assert.equal(recap.periodCaption, '经期 1 次，共 5 天')
+  assert.equal(recap.memoryCaption, '欢乐时光 4 条')
   assert.equal(recap.summaryLine, '本月 经期 5 天 · 欢乐时光 4 条')
+  assert.equal(recap.copyLabel, '复制整月小结')
+  assert.equal(recap.copyScopeHint, '含经期明细和欢乐时光正文')
+  assert.equal(recap.copyAriaLabel, '复制整月小结，含经期明细和欢乐时光正文')
   assert.deepEqual(recap.highlightItems.map(({ kind, dateBadge }) => [kind, dateBadge]), [
     ['period', '6月1⁠日–6月5⁠日'],
     ['memory', '6月20⁠日'], ['memory', '6月12⁠日'], ['memory', '6月12⁠日'], ['memory', '6月3⁠日']
@@ -691,6 +696,219 @@ test('prediction explanation states 通常持续 median basis for 4, 4, 7 days a
     '根据记录估算，不是医疗建议'
   ])
   assert.deepEqual(sevenPeriods, snapshotSeven)
+})
+
+test('buildMonthlyRecap deduplicates overlapping periods within the same month by date union', () => {
+  const recap = insights.buildMonthlyRecap({
+    year: 2026,
+    month: 5,
+    today: '2026-06-22',
+    periods: [
+      period('2026-06-01', '2026-06-05'),
+      period('2026-06-03', '2026-06-07')
+    ],
+    memories: []
+  })
+
+  // 6月1–5日与6月3–7日交叠 3 天，并集共 7 天，各条明细仍保留自身时长
+  assert.equal(recap.periodDays, 7)
+  assert.equal(recap.periodCaption, '经期 2 次，共 7 天')
+  assert.equal(recap.periodSummary, '本月记录了 2 次经期，共 7 天')
+  assert.deepEqual(recap.highlights, [
+    '经期：6月1⁠日–6月5⁠日，5 天',
+    '经期：6月3⁠日–6月7⁠日，5 天'
+  ])
+})
+
+test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truthfully against shareText across all sync and content combinations', () => {
+  const richPeriod = {
+    startDate: '2026-06-01',
+    endDate: '2026-06-05',
+    duration: 5,
+    flow: 'heavy',
+    symptoms: ['cramps', 'tired']
+  }
+  const richMemories = [
+    { date: '2026-06-20', note: '傍晚一起看了海边的落日。' },
+    { date: '2026-06-12', note: '一起做了手擀面。' },
+    { date: '2026-06-12', note: '饭后散步，遇到一只猫。' },
+    { date: '2026-06-03', note: '屏外末条正文：把窗边的薄荷换了个盆。' }
+  ]
+
+  const cases = [
+    // Both synced (4 content combinations)
+    {
+      name: 'both synced with period and memories',
+      periodsSynced: true, memoriesSynced: true,
+      periods: [richPeriod], memories: richMemories,
+      copyLabel: '复制整月小结',
+      copyScopeHint: '含经期明细和欢乐时光正文',
+      expectPeriodLine: true, expectMemoryLine: true
+    },
+    {
+      name: 'both synced with period only',
+      periodsSynced: true, memoriesSynced: true,
+      periods: [richPeriod], memories: [],
+      copyLabel: '复制整月小结',
+      copyScopeHint: '含经期明细',
+      expectPeriodLine: true, expectMemoryLine: false
+    },
+    {
+      name: 'both synced with memories only',
+      periodsSynced: true, memoriesSynced: true,
+      periods: [], memories: richMemories,
+      copyLabel: '复制整月小结',
+      copyScopeHint: '含欢乐时光正文',
+      expectPeriodLine: false, expectMemoryLine: true
+    },
+    {
+      name: 'both synced with neither',
+      periodsSynced: true, memoriesSynced: true,
+      periods: [], memories: [],
+      copyLabel: '复制整月小结',
+      copyScopeHint: '仅含本月汇总',
+      expectPeriodLine: false, expectMemoryLine: false
+    },
+    // Periods synced, memories unsynced (all 4 combinations including local unsynced notes)
+    {
+      name: 'memories unsynced with synced periods only',
+      periodsSynced: true, memoriesSynced: false,
+      periods: [richPeriod], memories: [],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '含经期明细，欢乐时光未同步',
+      expectPeriodLine: true, expectMemoryLine: false
+    },
+    {
+      name: 'memories unsynced with zero synced periods',
+      periodsSynced: true, memoriesSynced: false,
+      periods: [], memories: [],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '仅含已知经期汇总，欢乐时光未同步',
+      expectPeriodLine: false, expectMemoryLine: false
+    },
+    {
+      name: 'memories unsynced with synced periods and local memory',
+      periodsSynced: true, memoriesSynced: false,
+      periods: [richPeriod], memories: [richMemories[3]],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '含经期明细和已知欢乐时光正文，欢乐时光未同步',
+      expectPeriodLine: true, expectMemoryLine: true
+    },
+    {
+      name: 'memories unsynced with zero synced periods and local memory',
+      periodsSynced: true, memoriesSynced: false,
+      periods: [], memories: [richMemories[3]],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '含已知欢乐时光正文，欢乐时光未同步',
+      expectPeriodLine: false, expectMemoryLine: true
+    },
+    // Periods unsynced, memories synced (all 4 combinations including local unsynced periods)
+    {
+      name: 'periods unsynced with synced memories only',
+      periodsSynced: false, memoriesSynced: true,
+      periods: [], memories: richMemories,
+      copyLabel: '复制已知小结',
+      copyScopeHint: '含欢乐时光正文，经期未同步',
+      expectPeriodLine: false, expectMemoryLine: true
+    },
+    {
+      name: 'periods unsynced with zero synced memories',
+      periodsSynced: false, memoriesSynced: true,
+      periods: [], memories: [],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '仅含已知欢乐时光汇总，经期未同步',
+      expectPeriodLine: false, expectMemoryLine: false
+    },
+    {
+      name: 'periods unsynced with local period and synced memories',
+      periodsSynced: false, memoriesSynced: true,
+      periods: [richPeriod], memories: richMemories,
+      copyLabel: '复制已知小结',
+      copyScopeHint: '含已知经期明细和欢乐时光正文，经期未同步',
+      expectPeriodLine: true, expectMemoryLine: true
+    },
+    {
+      name: 'periods unsynced with local period and zero synced memories',
+      periodsSynced: false, memoriesSynced: true,
+      periods: [richPeriod], memories: [],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '含已知经期明细，经期未同步',
+      expectPeriodLine: true, expectMemoryLine: false
+    },
+    // Neither synced (all 4 combinations)
+    {
+      name: 'neither synced with no local records',
+      periodsSynced: false, memoriesSynced: false,
+      periods: [], memories: [],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '经期和欢乐时光未同步，仅含同步状态',
+      expectPeriodLine: false, expectMemoryLine: false
+    },
+    {
+      name: 'neither synced with local period only',
+      periodsSynced: false, memoriesSynced: false,
+      periods: [richPeriod], memories: [],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '含已知经期明细，经期和欢乐时光未同步',
+      expectPeriodLine: true, expectMemoryLine: false
+    },
+    {
+      name: 'neither synced with local memory only',
+      periodsSynced: false, memoriesSynced: false,
+      periods: [], memories: [richMemories[3]],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '含已知欢乐时光正文，经期和欢乐时光未同步',
+      expectPeriodLine: false, expectMemoryLine: true
+    },
+    {
+      name: 'neither synced with both local period and local memory',
+      periodsSynced: false, memoriesSynced: false,
+      periods: [richPeriod], memories: [richMemories[3]],
+      copyLabel: '复制已知小结',
+      copyScopeHint: '含已知经期明细和欢乐时光正文，经期和欢乐时光未同步',
+      expectPeriodLine: true, expectMemoryLine: true
+    }
+  ]
+
+  for (const item of cases) {
+    const recap = insights.buildMonthlyRecap({
+      year: 2026,
+      month: 5,
+      today: '2026-06-22',
+      periods: item.periods,
+      memories: item.memories,
+      periodsSynced: item.periodsSynced,
+      memoriesSynced: item.memoriesSynced
+    })
+    assert.equal(recap.copyLabel, item.copyLabel, `${item.name}: copyLabel`)
+    assert.equal(recap.copyScopeHint, item.copyScopeHint, `${item.name}: copyScopeHint`)
+    assert.equal(recap.copyAriaLabel, `${item.copyLabel}，${item.copyScopeHint}`, `${item.name}: copyAriaLabel`)
+
+    const shareLines = recap.shareText.split('\n')
+    const hasPeriodInShare = shareLines.some(line => line.startsWith('经期：'))
+    const hasMemoryInShare = shareLines.some(line => line.startsWith('欢乐时光：'))
+    assert.equal(hasPeriodInShare, item.expectPeriodLine, `${item.name}: shareText period detail presence`)
+    assert.equal(hasMemoryInShare, item.expectMemoryLine, `${item.name}: shareText memory detail presence`)
+    assert.equal(recap.copyScopeHint.includes('经期明细'), hasPeriodInShare, `${item.name}: scope hint discloses period details iff present`)
+    assert.equal(recap.copyScopeHint.includes('欢乐时光正文'), hasMemoryInShare, `${item.name}: scope hint discloses memory notes iff present`)
+
+    if (item.expectPeriodLine) {
+      assert.match(recap.shareText, /经量 量多/, `${item.name}: shareText includes flow`)
+      assert.match(recap.shareText, /痛经、疲惫/, `${item.name}: shareText includes symptoms`)
+    }
+    if (item.expectMemoryLine) {
+      assert.match(recap.shareText, /屏外末条正文：把窗边的薄荷换了个盆。/, `${item.name}: shareText includes off-screen memory note`)
+    }
+    if (!item.periodsSynced) {
+      assert.match(recap.copyScopeHint, /经期(?:和欢乐时光)?未同步/, `${item.name}: discloses unsynced periods`)
+      assert.match(recap.shareText, /本月经期未同步/, `${item.name}: shareText states unsynced periods`)
+      assert.match(recap.shareText, /经期未同步，暂不预测/, `${item.name}: shareText suppresses prediction`)
+    }
+    if (!item.memoriesSynced) {
+      assert.match(recap.copyScopeHint, /欢乐时光未同步/, `${item.name}: discloses unsynced memories`)
+      assert.match(recap.shareText, /本月欢乐时光未同步/, `${item.name}: shareText states unsynced memories`)
+    }
+  }
 })
 
 function period(startDate, endDate) {

@@ -121,6 +121,7 @@ function acceptsPanelTap(phase, content, event) {
 
 const homePage = withPageVisibility({
   _panelRevision: 0,
+  _copyRecapToken: 0,
   // null 表示跟随今天；短月只截短实际落点，不改目标日号。
   _targetDay: null,
   // 自动落点不算一次点按；只有明确选过的日期可以再点打开。
@@ -433,6 +434,7 @@ const homePage = withPageVisibility({
     const blocked = state.blockedOutcome && !showLocal
     const invalidated = this.data.hasLoadedHomeData && (roomChanged || !hasHomeData)
     if (invalidated) {
+      this.invalidateCopyRecap()
       syncPill(this).clear()
       if (!blocked) homepageSheets(this).dismiss({ all: true })
     }
@@ -492,7 +494,10 @@ const homePage = withPageVisibility({
     const reset = !this.data.hasLoadedHomeData || fields.hasLoadedHomeData === false || overrides.followToday
     if (reset) this._targetDay = null
     else if (hasOwn('month') && this._targetDay === null) this._targetDay = util.parseDate(this.data.selectedDate).getDate()
-    if (reset || hasOwn('month')) this._explicitDate = ''
+    if (reset || hasOwn('month')) {
+      this._explicitDate = ''
+      this.invalidateCopyRecap()
+    }
 
     let { year = this.data.year, month = this.data.month } = overrides
     if (this._targetDay === null) {
@@ -779,6 +784,7 @@ const homePage = withPageVisibility({
   },
 
   recapContent() {
+    this.invalidateCopyRecap()
     const recap = this.panelContent(this._monthlyRecap)
     if (recap.vinyl) recap.vinylMonth = String(recap.vinyl.month + 1).padStart(2, '0')
     recap.cursor = vinylCursor(recap, recap.highlightItems.length ? 0 : -1)
@@ -809,7 +815,12 @@ const homePage = withPageVisibility({
   },
 
   closeInfoSheet() {
+    this.invalidateCopyRecap()
     homepageSheets(this).close('infoSheet')
+  },
+
+  invalidateCopyRecap() {
+    this._copyRecapToken = (this._copyRecapToken || 0) + 1
   },
 
   // issue #165：关掉预测说明时把当月的「预」点亮一次，说明讲的就是这几天。只认开着的预测说明被关掉，
@@ -825,10 +836,16 @@ const homePage = withPageVisibility({
     if (!this.isCurrentRecapRoom()) return
     const recap = this.data.monthlyRecap
     if (!acceptsPanelTap(this.data.infoSheetPhase, recap, e) || !recap.shareText) return
+    const token = (this._copyRecapToken || 0) + 1
+    this._copyRecapToken = token
     const feedback = options => {
-      if (this.isCurrentRecapRoom() && this.data.monthlyRecap?.revision === recap.revision) wx.showToast(options)
+      if (this._copyRecapToken === token && this.data.infoSheetPhase === 'open' &&
+          this.data.infoSheetMode === 'recap' && this.isCurrentRecapRoom() &&
+          this.data.monthlyRecap?.revision === recap.revision) {
+        wx.showToast(options)
+      }
     }
-    const fail = () => feedback({ title: '复制失败', icon: 'error' })
+    const fail = () => feedback({ title: '复制失败，请重试', icon: 'none' })
     if (typeof wx.setClipboardData !== 'function') return fail()
     try {
       wx.setClipboardData({
@@ -973,6 +990,7 @@ const homePage = withPageVisibility({
   },
   // 记录成功反馈先于共享可见性钩子收掉（#167），避免半途暂停隐藏 ♥ 或色带。
   onHide() {
+    this.invalidateCopyRecap()
     homepageSheets(this).dismiss()
     const reset = this.releaseDateDial()
     if (this.data.dialPainted) this.setData(reset)
@@ -988,6 +1006,7 @@ const homePage = withPageVisibility({
   },
 
   onUnload() {
+    this.invalidateCopyRecap()
     homepageSheets(this).dismiss({ all: true })
     this.cancelPeriodSheen()
     this._dialReady = false

@@ -594,6 +594,14 @@ test('monthly vinyl current highlight row and active/disabled steppers clear 4.5
     assert.ok(contrastOn(activeText, activeSurface) >= 4.5, `active vinyl-step on ${toHex(activeSurface)}`)
     assert.ok(contrastOn(disabledText, panel) >= 4.5, `disabled vinyl-step on ${toHex(panel)}`)
   }
+
+  const copyScopeDeclared = exactDeclaration(file, '.recap-copy-scope', 'color')
+  assert.equal(copyScopeDeclared, 'var(--text-secondary)')
+  const copyScopeText = layerPaint(copyScopeDeclared)
+  for (const panel of panelSurfaces) {
+    const ratio = contrastOn(copyScopeText, panel)
+    assert.ok(ratio >= 4.5, `.recap-copy-scope on ${toHex(panel)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+  }
 })
 
 test('edit-form field errors reuse the one warning red and clear 4.5:1 on the form card', () => {

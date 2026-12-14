@@ -117,6 +117,15 @@ async function run(browser, width, fallback) {
     const nextBtn = page.locator('.vinyl-next')
     const subtitleText = await page.locator('.sheet-subtitle').textContent()
     assert.equal(subtitleText, fallback ? '2026年6月' : '2026年6月 · 点或拖刻度选日')
+    assert.equal(await page.locator('.recap-copy-scope').textContent(), '含经期明细和欢乐时光正文')
+    assert.equal(await page.locator('.copy-recap').textContent(), '复制整月小结')
+    assert.equal(await page.locator('.copy-recap').getAttribute('aria-label'), '复制整月小结，含经期明细和欢乐时光正文')
+    const sheetBodyBox = await measure('.sheet-body')
+    const copyScopeBox = await measure('.recap-copy-scope')
+    const copyBtnBox = await measure('.copy-recap')
+    assert.ok(copyScopeBox.top + copyScopeBox.height <= copyBtnBox.top + 1, `${width}px: copy scope sits above copy button`)
+    assert.ok(copyBtnBox.top + copyBtnBox.height <= sheetBodyBox.top + sheetBodyBox.height + 1,
+      `${width}px ${fallback ? 'fallback' : 'disc'}: copy button must fit inside .sheet-body without clipping`)
     const assertStepStyle = async (locator, disabled) => {
       const style = await locator.evaluate(el => {
         const cs = getComputedStyle(el)
