@@ -36,6 +36,11 @@ const INITIAL_HOME_STATE = buildHomeCalendarState({
   today: util.formatDate(INITIAL_VIEW_DATE)
 })
 const DEFAULT_PAGE_VIEWPORT = { viewportWidth: 390, viewportHeight: 761 }
+// 原生圆盘数字走 --font-size-month-title (44rpx) 与 --font-numeric（字高约 0.67em）。
+// 按实际 dialSizePx 与视口宽度反算缩放倍数，使滚动或降级切换原生数字时字高与画布丝线数字一致。
+const DIAL_NUMBER_FONT_RPX = 44
+const DIAL_NUMBER_CAP_RATIO = 0.67
+const DIAL_NUMBER_TARGET_RATIO = 0.375
 
 function readPageViewport() {
   try {
@@ -62,9 +67,14 @@ function calendarGeometry({ viewport = DEFAULT_PAGE_VIEWPORT, days, density, nav
     showPartnerWelcome,
     showRefreshRetry
   })
+  const baseFontPx = DIAL_NUMBER_FONT_RPX * (viewport.viewportWidth || DEFAULT_PAGE_VIEWPORT.viewportWidth) / 750
+  const dialNativeScale = baseFontPx > 0
+    ? Number((row.dialSizePx * DIAL_NUMBER_TARGET_RATIO / (baseFontPx * DIAL_NUMBER_CAP_RATIO)).toFixed(3))
+    : 2
   return {
     calendarRowHeightPx: row.heightPx, calendarInfoMerged: row.infoMerged,
-    dialSizePx: row.dialSizePx, dialGapPx: row.dialGapPx, reviewThreadLimit: row.reviewThreadLimit
+    dialSizePx: row.dialSizePx, dialGapPx: row.dialGapPx, dialNativeScale,
+    reviewThreadLimit: row.reviewThreadLimit
   }
 }
 

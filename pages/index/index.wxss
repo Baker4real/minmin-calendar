@@ -64,7 +64,7 @@
   color: var(--text-primary);
 }
 .review-date:first-child {
-  font-size: var(--font-size-title);
+  font-size: var(--font-size-calendar-date-compact);
 }
 .review-period {
   color: var(--aurora-pink);
@@ -83,6 +83,7 @@
   display: flex;
   flex-direction: column;
   justify-content: space-around;
+  opacity: 0.8;
   pointer-events: none;
   clip-path: polygon(0 0, 62% 0, 67% 40%, 69% 40%, 74% 0, 100% 0, 100% 100%, 74% 100%, 69% 60%, 67% 60%, 62% 100%, 0 100%);
 }
@@ -244,9 +245,10 @@
   line-height: var(--line-height-title);
   white-space: nowrap;
 }
+/* 原生数字行盒含下行留白，top 43% 把字形墨迹中心对准画布丝线数字（41.5–42.4%），缩放随 dialSizePx 同步字高。 */
 .date-dial .dial-number {
-  top: 42%;
-  transform: translate(-50%, -50%) scale(2);
+  top: 43%;
+  transform: translate(-50%, -50%) scale(var(--dial-number-scale, 2));
   font-size: var(--font-size-month-title);
 }
 

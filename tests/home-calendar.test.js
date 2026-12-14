@@ -160,6 +160,68 @@ test('Jade review selects May 28 and returns to June 1 atomically without privat
   assert.equal(app.rendered(home).selectedDayDetail.periods[0].note, '私密经期')
 })
 
+test('Jade cross-month review tap updates only selection and target day while preserving short-month clamping and privacy', async t => {
+  const records = {
+    today: '2026-06-22',
+    periods: [
+      { _id: 'p-jan', startDate: '2026-01-31', endDate: '2026-02-03', status: 'known-end', note: '私密跨月经期', createdByMe: true },
+      { _id: 'p-bad', startDate: '2026-02-30', endDate: '2026-03-02', status: 'known-end', note: '非法起点' },
+      { _id: 'p-fut', startDate: '2026-06-25', endDate: '2026-06-26', status: 'known-end', note: '未来起点' }
+    ],
+    memories: [
+      { _id: 'm-jan', date: '2026-01-31', note: '私密同日正文', createdByMe: false },
+      { _id: 'm-mar', date: '2026-03-31', note: '私密三月正文', createdByMe: true },
+      { _id: 'm-may', date: '2026-05-28', note: '私密五月正文', createdByMe: false },
+      { _id: 'm-fut', date: '2026-06-29', note: '私密未来正文', createdByMe: true }
+    ]
+  }
+  const app = jadeApp(t, records)
+  const home = await launch(app)
+  const initialCalls = app.cloud.calls.length
+  assert.equal(initialCalls, 2)
+
+  // On 2026-06-22: future records are excluded so next button is absent; previous is 2026-05-28.
+  const onToday = app.rendered(home)
+  assert.equal(onToday.adjacentRecords.next, null)
+  assert.equal(visible('review-entry', { ...onToday, side: 'next' }), false)
+  assert.equal(onToday.adjacentRecords.previous.date, '2026-05-28')
+
+  // Jump across months to 2026-05-28: target day becomes 28 (verified by flipping to June -> 2026-06-28).
+  await tap(app, home, 'onReviewTap', { side: 'previous', date: '2026-05-28' })
+  assert.equal(app.rendered(home).selectedDate, '2026-05-28')
+  assert.equal(app.rendered(home).adjacentRecords.previous.date, '2026-03-31')
+  assert.equal(app.rendered(home).adjacentRecords.next, null)
+  await tap(app, home, 'nextMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-06-28', 'cross-month review tap sets target day to 28')
+
+  // Jump back to 2026-05-28 -> 2026-03-31 -> 2026-01-31 (skipping covered Feb 1–3 and invalid Feb 30; deduplicating period+memory on Jan 31).
+  await tap(app, home, 'onReviewTap', { side: 'previous', date: '2026-05-28' })
+  await tap(app, home, 'onReviewTap', { side: 'previous', date: '2026-03-31' })
+  assert.equal(app.rendered(home).selectedDate, '2026-03-31')
+  assert.equal(app.rendered(home).adjacentRecords.previous.date, '2026-01-31')
+  assert.equal(app.rendered(home).adjacentRecords.previous.period, true)
+  assert.equal(app.rendered(home).adjacentRecords.previous.memory, true)
+
+  // Flip from March 31 into short February: clamps to Feb 28 while preserving target day 31 into January.
+  await tap(app, home, 'prevMonth')
+  assert.equal(app.rendered(home).selectedDate, '2026-02-28')
+  await tap(app, home, 'onReviewTap', { side: 'previous', date: '2026-01-31' })
+  const onEarliest = app.rendered(home)
+  assert.equal(onEarliest.selectedDate, '2026-01-31')
+  assert.equal(onEarliest.adjacentRecords.previous, null, 'earliest valid record omits previous button')
+  assert.equal(visible('review-entry', { ...onEarliest, side: 'previous' }), false)
+  assert.equal(onEarliest.adjacentRecords.next.date, '2026-03-31')
+
+  // ARIA labels and rendered state expose zero author/note and made zero extra cloud requests.
+  for (const side of ['previous', 'next']) {
+    if (onEarliest.adjacentRecords[side]) {
+      assert.doesNotMatch(attr('review-entry', 'aria-label', { ...onEarliest, side }), /私密|我记的|TA 记的|createdByMe/)
+    }
+  }
+  assert.doesNotMatch(JSON.stringify(home.setDataCalls), /私密|我记的|TA 记的|createdByMe/)
+  assert.equal(app.cloud.calls.length, initialCalls)
+})
+
 test('Jade review rejects deleted, invalid, obscured and previous-room targets before following the current neighbour', async t => {
   const example = jadeCalendar()
   const app = homeApp(t, { ...example, autoCommit: false, now: '2026-06-22T12:00:00', roomStatus: 'paired' })

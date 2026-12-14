@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict')
+const path = require('node:path')
 const test = require('node:test')
+const { parseWxssRules } = require('./designTokens')
+const { readSource } = require('./sourceFiles')
 const { dateDialSurface } = require('./tools/dateDialSurface.cjs')
 const { evaluateWxmlExpression } = require('./wxmlTemplate')
 
@@ -212,4 +215,117 @@ test('Jade freezes on sheet cover and background, rejects late frames and resume
     assert.ok(commands.length > 0)
     assert.equal(frames.size, 0, 'settled immediately on return')
   }
+})
+
+test('native dial scale tracks dialSizePx and viewport width so scroll handoff keeps canvas digit height across 320px and 390px', async t => {
+  const rendered = []
+  for (const [width, height] of [[390, 932], [390, 844], [320, 520]]) {
+    const surface = await dateDialSurface({ width, height, reducedMotion: true })
+    t.after(() => surface.app.teardown())
+    const data = surface.data()
+    const baseFontPx = 44 * width / 750
+    const normalized = data.dialNativeScale * baseFontPx / data.dialSizePx
+    assert.ok(Number.isFinite(data.dialNativeScale) && data.dialNativeScale > 2.5, `${width}x${height} scale=${data.dialNativeScale}`)
+    assert.ok(Math.abs(normalized - 0.375 / 0.67) < 0.01, `${width}x${height} normalized ratio=${normalized}`)
+    assert.match(surface.tag('dial-number').attrs.style || '', /--dial-number-scale:\{\{dialNativeScale\}\}/)
+    assert.equal(surface.tag('date-dial').attrs.style, 'width:{{dialSizePx}}px;height:{{dialSizePx}}px')
+    rendered.push({ width, height, dialSizePx: data.dialSizePx, dialNativeScale: data.dialNativeScale })
+  }
+  assert.ok(rendered[0].dialNativeScale > rendered[1].dialNativeScale, 'larger 390px dial scales native digits higher than clamped 128px dial')
+  assert.ok(rendered[2].dialNativeScale > rendered[1].dialNativeScale, 'narrower 320px rpx requires larger scale for the same 128px dial')
+
+  // Switching from 5-row June to 6-row August shrinks dialSizePx on 390x932 and updates dialNativeScale in the same frame.
+  const surface = await dateDialSurface({ width: 390, height: 932, reducedMotion: true })
+  t.after(() => surface.app.teardown())
+  const june = surface.data()
+  assert.equal(june.dialSizePx, 179.4)
+  surface.app.dispatch(surface.home, 'nextMonth')
+  await surface.app.settle()
+  surface.app.dispatch(surface.home, 'nextMonth')
+  await surface.app.settle()
+  const august = surface.data()
+  assert.equal(august.month, 7)
+  assert.ok(august.dialSizePx < june.dialSizePx)
+  assert.ok(august.dialNativeScale < june.dialNativeScale)
+  const augRatio = august.dialNativeScale * (44 * 390 / 750) / august.dialSizePx
+  assert.ok(Math.abs(augRatio - 0.375 / 0.67) < 0.01)
+})
+
+test('scrolling, switching into a short month and jumping back to today never reveal a stale selected day', async t => {
+  const surface = await dateDialSurface({ now: '2026-03-31', width: 390, height: 932 })
+  t.after(() => surface.app.teardown())
+  const { app, home, data, frames } = surface
+  const scroll = async scrollTop => {
+    home.onPageScroll({ scrollTop })
+    await app.settle()
+  }
+
+  assert.equal(data().selectedDate, '2026-03-31')
+  assert.equal(data().dateDial.digits, '31')
+  assert.equal(data().dialPainted, true)
+
+  // Flip into 28-day February: targetDay 31 clamps cleanly to 2026-02-28.
+  app.dispatch(home, 'prevMonth')
+  await app.settle()
+  await surface.frame(280)
+  assert.equal(data().selectedDate, '2026-02-28')
+  assert.equal(data().dateDial.digits, '28')
+  assert.equal(data().dateDial.monthLength, 28)
+  assert.equal(data().showBackToToday, true)
+
+  // Scroll down past the sticky threshold: canvas clears once, native digits take over.
+  await scroll(72)
+  assert.equal(data().dialUnderHeader, true)
+  assert.equal(data().dialPainted, false)
+  const cleared = surface.commands.length
+
+  // Navigate to April (30-day short month) while scrolled: native digits update to 30, canvas stays silent.
+  app.dispatch(home, 'nextMonth')
+  await app.settle()
+  assert.equal(data().selectedDate, '2026-03-31', 'targetDay 31 is preserved after leaving short February')
+  app.dispatch(home, 'nextMonth')
+  await app.settle()
+  assert.equal(data().selectedDate, '2026-04-30')
+  assert.equal(data().dateDial.digits, '30')
+  assert.equal(data().dateDial.monthLength, 30)
+  assert.equal(data().dialPainted, false)
+  assert.equal(surface.commands.length, cleared, 'canvas stays silent while scrolled under sticky header')
+
+  // Jump back to today while scrolled: repositions to 2026-03-31 without revealing stale day 30.
+  app.dispatch(home, 'jumpToToday')
+  await app.settle()
+  assert.equal(data().selectedDate, '2026-03-31')
+  assert.equal(data().dateDial.digits, '31')
+  assert.equal(data().showBackToToday, false)
+  assert.equal(data().dialPainted, false)
+  assert.equal(surface.commands.length, cleared)
+
+  // Scroll back to top: canvas repaints 31 directly with zero stale-day morph frames.
+  await scroll(0)
+  assert.equal(data().dialUnderHeader, false)
+  assert.equal(data().dialPainted, true)
+  assert.equal(data().dateDial.digits, '31')
+  assert.equal(frames.size, 0, 'scroll return settles immediately on today without replaying stale digits')
+  assert.equal(surface.commands.slice(cleared).filter(([op]) => op === 'stroke').length, 62)
+})
+
+test('review date 32rpx token, ~20% softened review weave and native dial optical alignment stay pinned in index.wxss', () => {
+  const rules = parseWxssRules(readSource(path.join(__dirname, '../pages/index/index.wxss'), 'utf8'))
+  const declsOf = selector => {
+    const merged = {}
+    for (const rule of rules) {
+      if (rule.selectors.includes(selector)) Object.assign(merged, rule.decls)
+    }
+    return merged
+  }
+  assert.equal(declsOf('.review-date')['font-size'], 'var(--font-size-body)')
+  assert.equal(declsOf('.review-date:first-child')['font-size'], 'var(--font-size-calendar-date-compact)')
+  const weave = declsOf('.review-weave')
+  assert.equal(weave.opacity, '0.8')
+  assert.equal(weave['pointer-events'], 'none')
+  assert.equal(declsOf('.review-next .review-weave').transform, 'scaleX(-1)')
+  const nativeDial = declsOf('.date-dial .dial-number')
+  assert.equal(nativeDial['font-size'], 'var(--font-size-month-title)')
+  assert.equal(nativeDial.top, '43%')
+  assert.equal(nativeDial.transform, 'translate(-50%, -50%) scale(var(--dial-number-scale, 2))')
 })

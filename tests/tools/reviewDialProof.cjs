@@ -1,9 +1,11 @@
 // Replay the real review controls alongside the date dial, using synthetic room data only.
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
 const path = require('node:path')
+const { readSource } = require('../sourceFiles')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlOpeningTags } = require('../wxmlTemplate')
 const { dateDialSurface, dialMarkup, paintDials } = require('./dateDialSurface.cjs')
-const { workspaceRequire } = require('./playwrightBrowsers.cjs')
+const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 const { Jimp } = workspaceRequire(path.resolve(__dirname, '../..'))('jimp-modern')
 
 function reviewMarkup({ wxml, data }) {
@@ -79,7 +81,9 @@ async function checkReview(page, width, css) {
       })
     })
     const rows = page.locator('section')
-    const image = await Jimp.read(await page.locator('.content').screenshot({ path: path.resolve(__dirname, '../../.scratch/review-dial', width + '.png') }))
+    const outDir = path.resolve(__dirname, '../../.scratch/review-dial')
+    fs.mkdirSync(outDir, { recursive: true })
+    const image = await Jimp.read(await page.locator('.content').screenshot({ path: path.join(outDir, width + '.png') }))
     assert.equal(await rows.nth(2).locator('.review-next').count(), 0)
     assert.equal(await rows.nth(3).locator('.review-previous,canvas').count(), 0)
     const hits = []
@@ -101,7 +105,14 @@ async function checkReview(page, width, css) {
         })
       })
       assert.ok(fits, width + 'px: clipped date, type or distance for ' + expected)
+      const expectedDateRpx = index < 3 ? 32 : 30
+      const dateFontPx = await entry.locator('.review-date').evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+      assert.ok(Math.abs(dateFontPx - expectedDateRpx * width / 750) < 0.05,
+        `${width}px ${expected}: expected review-date ${expectedDateRpx}rpx (${(expectedDateRpx * width / 750).toFixed(2)}px), got ${dateFontPx.toFixed(2)}px`)
       const weave = entry.locator('.review-weave')
+      const weaveOpacity = await weave.evaluate(el => parseFloat(getComputedStyle(el).opacity))
+      assert.ok(weaveOpacity >= 0.76 && weaveOpacity <= 0.84,
+        `${width}px ${expected}: expected ~20% softened review-weave opacity in [0.76, 0.84], got ${weaveOpacity}`)
       const lines = await weave.locator('.review-thread').count()
       if (strands) assert.equal(lines, strands)
       else {
@@ -117,22 +128,33 @@ async function checkReview(page, width, css) {
         assert.ok(target.y + target.height <= gap.y && gap.y + gap.height <= category.y, 'distance and category follow the silk')
       }
       // Count distinct strokes on the composited centre line, not just DOM nodes.
+      // Measure the dominant ink channel max(R, G) so coral (#FFAB9F, R=255) and mint (#9DE2CF, G=226)
+      // are judged consistently against the dark jade canvas (R<=20, G<=58) without relaxing the 100/90 thresholds.
+      const inkAt = (px, py) => {
+        const offset = (py * image.bitmap.width + px) * 4
+        return Math.max(image.bitmap.data[offset], image.bitmap.data[offset + 1])
+      }
       const x = Math.floor(target.x + target.width / 2)
       let painted = 0
       let bright = false
+      let peakInk = 0
       for (let y = Math.floor(target.y); y < target.y + target.height; y++) {
-        const green = image.bitmap.data[(y * image.bitmap.width + x) * 4 + 1]
-        if (green > 100 && !bright) painted++
-        bright = green > 100
+        const ink = inkAt(x, y)
+        if (ink > peakInk) peakInk = ink
+        if (ink > 100 && !bright) painted++
+        bright = ink > 100
       }
       assert.equal(painted, lines, width + 'px: distinct strokes at ' + expected)
+      const [minPeak, maxPeak] = index < 3 ? [150, 205] : [180, 225]
+      assert.ok(peakInk > minPeak && peakInk < maxPeak,
+        `${width}px ${expected}: expected ~20% softened weave peakInk in (${minPeak}, ${maxPeak}), got ${peakInk}`)
       if (index === 0) {
         // At the inner crossing the bundle must narrow, then fan out again at the dial.
         const thickness = fraction => {
           const x = Math.floor(target.x + target.width * (side === 'previous' ? fraction : 1 - fraction))
           const rows = []
           for (let y = Math.floor(target.y); y < target.y + target.height; y++) {
-            if (image.bitmap.data[(y * image.bitmap.width + x) * 4 + 1] > 90) rows.push(y)
+            if (inkAt(x, y) > 90) rows.push(y)
           }
           return rows.length ? rows.at(-1) - rows[0] + 1 : 0
         }
@@ -143,13 +165,13 @@ async function checkReview(page, width, css) {
       for (const edge of [Math.ceil(target.x), Math.floor(target.x + target.width) - 1]) {
         const ink = []
         for (let y = Math.floor(target.y); y < target.y + target.height; y++) {
-          if (image.bitmap.data[(y * image.bitmap.width + Math.floor(edge)) * 4 + 1] > 100) ink.push(y)
+          if (inkAt(Math.floor(edge), y) > 100) ink.push(y)
         }
         assert.ok(ink.length && ink.at(-1) - ink[0] < target.height / 3, `${width}px ${expected} at x=${edge}: silk must converge at both ends, got ${ink}`)
       }
       await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2)
       assert.equal(await page.locator('body').getAttribute('data-hit'), expected)
-      hits.push({ date: expected, lines, painted })
+      hits.push({ date: expected, lines, painted, dateFontPx: Number(dateFontPx.toFixed(2)), weaveOpacity, peakInk })
       if (index === 3) {
         await native.tap('review-entry', await entry.evaluate(button => ({ ...button.dataset })))
         assert.equal(native.data().selectedDate, expected)
@@ -159,5 +181,24 @@ async function checkReview(page, width, css) {
     return hits
   } finally { native.app.teardown() }
 }
+
+async function main() {
+  const root = path.resolve(__dirname, '../..')
+  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
+  const browser = await workspaceRequire(root)('playwright').chromium.launch({ headless: true })
+  try {
+    for (const width of [320, 375, 390, 430]) {
+      const css = ['app.wxss', 'pages/index/index.wxss'].map(file => readSource(path.join(root, file)))
+        .join('\n').replace(/^page\s*\{/gm, 'body {').replace(/(\d+(?:\.\d+)?)rpx/g, (_, n) => `${n * width / 750}px`)
+      const page = await browser.newPage({ viewport: { width, height: 932 } })
+      try {
+        const hits = await checkReview(page, width, css)
+        console.log('PASS reviewDialProof', width + 'px', JSON.stringify(hits))
+      } finally { await page.close() }
+    }
+  } finally { await browser.close() }
+}
+
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1 })
 
 module.exports = { checkReview }
