@@ -78,6 +78,8 @@ function measure({ state, keyboard, note }) {
   }
   check(document.documentElement.scrollWidth <= innerWidth && input.scrollHeight <= input.clientHeight, 'clipped content')
   const accent = getComputedStyle(el('[bindtap=save]')).backgroundColor
+  check(getComputedStyle(el('.status-options')).backgroundColor === 'rgba(10, 27, 27, 0.88)', 'status track must use jade well: ' + getComputedStyle(el('.status-options')).backgroundColor)
+  check(getComputedStyle(input).backgroundColor === 'rgb(9, 27, 27)', 'note input must use jade well: ' + getComputedStyle(input).backgroundColor)
   const date = el('#field-startDate .form-picker')
   for (const [node, focused] of [[input, state === 'focus'], [date, state === 'picker']]) {
     const style = getComputedStyle(node)
@@ -103,8 +105,24 @@ function measure({ state, keyboard, note }) {
   }
   hit(el('[bindtap=save]'))
   const optional = el('.form-section-title')
-  check(getComputedStyle(optional).color === accent && accent !== getComputedStyle(el('.form-label')).color, 'optional heading needs distinct action emphasis')
+  const secondary = getComputedStyle(el('.form-hint')).color
+  check(
+    getComputedStyle(optional).color === secondary && secondary !== accent && secondary !== getComputedStyle(el('.form-label')).color,
+    'optional heading must use secondary text color distinct from coral accent and primary labels'
+  )
   check(rect(el('.flow-options')).width >= innerWidth * 0.87, 'flow blocks too narrow')
+  const flowDots = [...document.querySelectorAll('.flow-chip')].map(node => [...node.querySelectorAll('.flow-degree-dot')])
+  check(flowDots.map(dots => dots.length).join(',') === '1,2,3', 'flow degree dots count mismatch')
+  for (const dot of flowDots.flat()) {
+    const dotBox = rect(dot)
+    check(dotBox.width > 0 && dotBox.height > 0, 'flow degree dot collapsed')
+  }
+  const symptomGroups = [...document.querySelectorAll('.symptom-group-label')]
+  check(symptomGroups.map(node => node.textContent.trim()).join('|') === '身体|情绪与睡眠', 'symptom group labels missing')
+  for (const groupLabel of symptomGroups) {
+    const labelBox = rect(groupLabel)
+    check(labelBox.width > 0 && labelBox.height > 0, 'symptom group label hidden: ' + groupLabel.textContent)
+  }
   check(rect(el('.symptom-options')).right - rect(el('.symptom-options').lastElementChild).right > innerWidth * 0.1, 'symptoms stretch across the whole row')
   const choices = [...document.querySelectorAll('[aria-checked]')]
   check(choices.length === 13, 'missing choices')
@@ -116,10 +134,21 @@ function measure({ state, keyboard, note }) {
     const label = choice.querySelector('.choice-chip-label')
     check(rect(label).height <= parseFloat(getComputedStyle(label).fontSize) * 1.6, 'wrapped ' + label.textContent)
     if (choice.getAttribute('aria-role') !== 'checkbox') continue
+    const checked = choice.getAttribute('aria-checked') === 'true'
     const tick = getComputedStyle(choice, '::before')
-    check(tick.opacity === (choice.getAttribute('aria-checked') === 'true' ? '1' : '0'), 'tick disagrees with ARIA')
+    check(tick.opacity === (checked ? '1' : '0'), 'tick disagrees with ARIA')
     check(parseFloat(tick.borderRightWidth) && parseFloat(tick.borderBottomWidth) && tick.transform !== 'none', 'missing tick')
     check(rect(label).left > rect(choice).left + parseFloat(tick.left) + parseFloat(tick.width) + 2, 'tick overlaps ' + label.textContent)
+    const glow = getComputedStyle(choice, '::after')
+    check(glow.opacity === (checked ? '1' : '0'), 'chip glow opacity disagrees with ARIA')
+    const glowAlpha = Number(/rgba\(255,\s*171,\s*159,\s*([\d.]+)\)/.exec(glow.boxShadow)?.[1] || 0)
+    check(glowAlpha >= 0.1 && glowAlpha <= 0.15, 'chip glow must be toned down within [0.1, 0.15]: ' + glow.boxShadow)
+    if (checked) {
+      const chipStyle = getComputedStyle(choice)
+      check(chipStyle.color === accent, 'selected chip text must use coral accent')
+      check(chipStyle.borderColor.includes('255, 171, 159'), 'selected chip must keep coral border: ' + chipStyle.borderColor)
+      check(chipStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' || chipStyle.backgroundImage !== 'none', 'selected chip must keep light fill')
+    }
   }
   const expanded = state === 'known-end'
   check((rect(el('#field-endDate')).height > 0) === expanded, 'wrong end-date visibility')
@@ -176,7 +205,11 @@ async function replay(browser, width, height, report) {
       const keyboard = state === 'focus' ? 260 : 0
       const metrics = await page.evaluate(measure, { state, keyboard, note: ['focus', 'blur', 'picker'].includes(state) ? long : '' })
       if (state === 'ongoing' || state.endsWith('-end')) await checkSegment(page.locator('.status-options'), 'coral')
-      if (state === 'ongoing') await checkTextContrast(page.locator('[bindtap=save]'))
+      if (state === 'ongoing') {
+        await checkTextContrast(page.locator('[bindtap=save]'))
+        await checkTextContrast(page.locator('.form-section-title'))
+        await page.evaluate(() => scrollTo(0, 0))
+      }
       const file = state + '-' + width + '.png'
       const png = await page.screenshot({ path: path.join(out, file), clip: { x: 0, y: 0, width, height: height - keyboard } })
       report.push({ width, height, state, file, ...metrics, sha256: createHash('sha256').update(png).digest('hex') })

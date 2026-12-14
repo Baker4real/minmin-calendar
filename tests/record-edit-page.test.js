@@ -1228,6 +1228,86 @@ test('period: moving the start past a confirmed end requires a correction before
   assert.deepEqual(app.rendered(home).days.filter(day => day.isPeriod).map(day => day.date), ['2026-09-08', '2026-09-09', '2026-09-10'])
 })
 
+test('period: status disclosure, wheel cancel, inversion fix and confirmed save update both calendar and list while keeping dates readable', async t => {
+  const app = setup(t)
+  const record = { _id: 'past-1', ...period.payload, startDate: '2026-09-03', endDate: '2026-09-06', duration: 4, status: 'known-end' }
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [record] })
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-05' }))
+  await app.dispatch(home, 'openSelectedDay')
+  await app.settle()
+  await app.dispatch(home, 'onDayRecordTap', dataset({ kind: 'period', id: record._id }))
+  await app.advance(200)
+  const page = app.currentPage
+
+  const region = wxmlOpeningTags(readSource(path.join(__dirname, '../pages/period/edit/edit.wxml'), 'utf8'))
+    .find(tag => tag.attrs.id === 'field-endDate')
+  const endExpanded = () => ({
+    hidden: renderWxmlAttribute(region.attrs['aria-hidden'], page.data),
+    expanded: renderWxmlClasses(region.attrs.class, page.data).includes('end-date-expanded')
+  })
+
+  // Only known-end expands the end-date field across all three statuses.
+  assert.deepEqual(endExpanded(), { hidden: 'false', expanded: true })
+  for (const collapsed of ['ongoing', 'unknown-end']) {
+    await app.dispatch(page, 'selectStatus', dataset({ value: collapsed }))
+    assert.deepEqual(endExpanded(), { hidden: 'true', expanded: false }, `${collapsed} keeps end-date hidden`)
+    await app.dispatch(page, 'openEndDatePicker')
+    assert.equal(page.data.datePickerMounted, false, `${collapsed} rejects direct end-date picker taps`)
+  }
+  await app.dispatch(page, 'selectStatus', dataset({ value: 'known-end' }))
+  assert.deepEqual(endExpanded(), { hidden: 'false', expanded: true })
+
+  // Move start past end: endDate is preserved untouched; wheel cancel keeps the inverted date until confirmed.
+  await changeEditorDate(app, page, 'onStartChange', '2026-09-08')
+  assert.equal(app.rendered(page).endDate, '2026-09-06')
+  await app.dispatch(page, 'openEndDatePicker')
+  await app.settle()
+  await app.dispatch(page, 'onDatePickerChange', value([0, 0, 2]))
+  await app.dispatch(page, 'onDatePickerClose')
+  await app.advance(200)
+  assert.equal(app.rendered(page).endDate, '2026-09-06', 'cancelling the date wheel leaves endDate unchanged')
+
+  // Saving while inverted points to endDate without writing.
+  await app.dispatch(page, 'save')
+  await app.settle()
+  assert.deepEqual(writes(app), [])
+  assert.deepEqual(app.rendered(page).fieldErrors, { endDate: '结束日期不能早于开始' })
+  assert.equal(app.platformCalls.pageScrollTo.at(-1).selector, '#field-endDate')
+
+  // Correct via wheel, then rapid double-tap save: single update write, dates stay visible during saving.
+  await changeEditorDate(app, page, 'onEndChange', '2026-09-10')
+  assert.deepEqual(app.rendered(page).fieldErrors, {})
+  const corrected = { ...period.payload, startDate: '2026-09-08', endDate: '2026-09-10', duration: 3, status: 'known-end' }
+  const saved = { _id: record._id, ...corrected }
+  const pending = cloudRoute(app, period, 'update').defer()
+  const saving = app.dispatch(page, 'save')
+  await app.settle()
+  await app.dispatch(page, 'save')
+  assert.equal(app.rendered(page).saving, true)
+  assert.equal(app.rendered(page).startDateLabel, '9月8⁠日')
+  assert.equal(app.rendered(page).endDateLabel, '9月10⁠日')
+  assert.equal(writes(app).length, 1, 'rapid double-tap sends only one update')
+  assert.deepEqual(writes(app)[0], { action: 'update', collection: 'periods', id: record._id, data: corrected, roomCode: 'ROOM01' })
+
+  pending.resolve({ code: 0, record: saved })
+  await saving
+  cloudRoute(app, period, 'list').reply({ code: 0, data: [saved] })
+  await app.flush()
+  assert.equal(app.currentPage, home)
+  assert.deepEqual(app.rendered(home).days.filter(day => day.isPeriod).map(day => day.date), ['2026-09-08', '2026-09-09', '2026-09-10'])
+
+  app.wx.switchTab({ url: tabRoute })
+  await app.flush()
+  const tab = app.currentPage
+  const rows = app.rendered(tab).periodGroups.flatMap(year => year.months.flatMap(month => month.records))
+  assert.deepEqual(rows.map(row => [row._id, row.status, row.ruler, row.durationText]), [
+    [record._id, 'known-end', { first: 8, last: 10 }, '3 天']
+  ])
+  assert.match(rows[0].dateLabel, /9月8.*9月10/)
+})
+
 test('period: new start date shows its owning period inline only while covered', async (t) => {
   const app = setup(t)
   const existing = { _id: 'covered', startDate: '2026-09-01', endDate: '2026-09-05', status: 'known-end' }
