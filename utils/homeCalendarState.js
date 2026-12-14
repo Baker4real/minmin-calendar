@@ -130,7 +130,6 @@ function buildHomeCalendarState({
   }
   homeStatus = { ...homeStatus, segments: cycle.buildHomeStatusSegments(homeStatus) }
 
-  const quickEntry = buildPeriodQuickEntry(periods, { today, periodsSynced, roomPaired })
   const feedbackChanges = newRecordIds.map(({ collection, id }) => ({
     collection,
     mode: 'add',
@@ -141,19 +140,18 @@ function buildHomeCalendarState({
 
   const day = Math.min(targetDay || util.parseDate(today).getDate(), util.getDaysInMonth(year, month))
   const selectedDate = util.formatDate(new Date(year, month, day))
+  const quickEntries = buildHomeQuickEntries({ periods, periodsSynced, today, selectedDate, roomPaired })
   const periodRanges = periods.map(period => periodCoverage.projectPeriodRange(period, today))
   const dayDetailsByDate = buildDayDetailsByDate(days, { periods, periodRanges, memories, today, roomPaired, periodsSynced, memoriesSynced })
   const reviewReady = periodsSynced && memoriesSynced
   const reviewDates = reviewReady ? buildReviewDates(periodRanges, memories, today) : []
   return {
     hasRecords: periods.length > 0 || memories.length > 0 || !reviewReady,
-    ...buildDaySelection(selectedDate, dayDetailsByDate, today, reviewDates),
+    ...buildDaySelection(selectedDate, dayDetailsByDate, today, reviewDates, { periods, periodsSynced, roomPaired }),
     reviewDates,
     reviewSyncHint: reviewReady ? '' : '同步后可回顾',
-    periodQuickLabel: quickEntry.label,
-    periodQuickAriaLabel: quickEntry.ariaLabel,
-    periodQuickAction: quickEntry.action,
-    memoryQuickAction: { url: recordEditRoute.buildMemoryEditUrl({ date: today }) },
+    periodQuickAction: quickEntries.periodQuickAction,
+    memoryQuickAction: quickEntries.memoryQuickAction,
     legendItems: CALENDAR_LEGEND_ITEMS,
     periodBandSample: PERIOD_BAND_SAMPLE,
     predictionExplanation,
@@ -216,7 +214,7 @@ function adjacentRecords(selected, dates) {
   }
 }
 
-function buildDaySelection(date, dayDetailsByDate, today, reviewDates) {
+function buildDaySelection(date, dayDetailsByDate, today, reviewDates, quickContext = {}) {
   const detail = dayDetailsByDate[date]
   const selected = util.parseDate(date)
   const year = selected.getFullYear()
@@ -224,6 +222,7 @@ function buildDaySelection(date, dayDetailsByDate, today, reviewDates) {
   const day = selected.getDate()
   const weekday = util.getChineseDateMeta(date).weekday
   const summaryState = resolveDaySelectionSummary(date, detail, today)
+  const quickEntries = buildHomeQuickEntries({ ...quickContext, today, selectedDate: date })
   return {
     selectedDate: date,
     adjacentRecords: adjacentRecords(date, reviewDates),
@@ -236,6 +235,10 @@ function buildDaySelection(date, dayDetailsByDate, today, reviewDates) {
     selectedDaySummary: summaryState.summary,
     selectedDayActionLabel: summaryState.actionLabel,
     selectedDayAriaLabel: summaryState.ariaLabel,
+    periodQuickLabel: quickEntries.periodQuickLabel,
+    periodQuickAriaLabel: quickEntries.periodQuickAriaLabel,
+    memoryQuickLabel: quickEntries.memoryQuickLabel,
+    memoryQuickAriaLabel: quickEntries.memoryQuickAriaLabel,
     showBackToToday: date !== today
   }
 }
@@ -258,6 +261,41 @@ function buildPeriodQuickEntry(periods, { today, periodsSynced = true, roomPaire
     action: quickAction.mode === 'complete'
       ? buildPeriodEntry(periods, today, today, { completeOngoing: true, roomPaired })
       : { url: recordEditRoute.buildPeriodEditUrl({ startDate: today }) }
+  }
+}
+
+// 首页底部的快捷入口始终指向今天（#335）：
+// 1. 有进行中经期时优先保留「经期第 N 天 · 记结束」；
+// 2. 经期未同步时仅按已知本地状态写「记结束」或「记经期」，读屏名明示指向今天；
+// 3. 浏览非今天日期时快捷新增带「今天」前缀，选回今天去掉前缀；
+// 4. buildPeriodQuickEntry 默认口径不变，记录 tab 不受影响。
+function buildHomeQuickEntries({
+  periods = [],
+  periodsSynced = true,
+  today,
+  selectedDate = today,
+  roomPaired = false
+} = {}) {
+  const periodEntry = buildPeriodQuickEntry(periods, { today, periodsSynced, roomPaired })
+  const otherDay = Boolean(selectedDate && today && selectedDate !== today)
+  let periodQuickLabel = periodEntry.label
+  let periodQuickAriaLabel = periodEntry.ariaLabel
+  if (!periodsSynced) {
+    periodQuickAriaLabel = `今天，${periodEntry.label}`
+  } else if (periodEntry.mode === 'add') {
+    periodQuickLabel = otherDay ? '今天记经期' : '记经期'
+    periodQuickAriaLabel = periodQuickLabel
+  } else if (otherDay) {
+    periodQuickAriaLabel = `今天，${periodEntry.label}`
+  }
+  const memoryQuickLabel = otherDay ? '今天记欢乐时光' : '记欢乐时光'
+  return {
+    periodQuickLabel,
+    periodQuickAriaLabel,
+    periodQuickAction: periodEntry.action,
+    memoryQuickLabel,
+    memoryQuickAriaLabel: memoryQuickLabel,
+    memoryQuickAction: { url: recordEditRoute.buildMemoryEditUrl({ date: today }) }
   }
 }
 
@@ -766,5 +804,6 @@ module.exports = {
   JUMP_YEAR_MAX,
   buildHomeCalendarState,
   buildDaySelection,
+  buildHomeQuickEntries,
   buildPeriodQuickEntry
 }

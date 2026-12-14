@@ -593,25 +593,33 @@ test('the first-screen ledger is the CSS flow above the record actions', async (
   assert.equal(CALENDAR_LEDGER.firstScreenBorderPx, stickyBorder + 2 * borderPx(card))
 })
 
-// issue #159：进行中经期的记录入口「经期第 N 天 · 记结束」一行放不下。连写的中文不拆开，只在文案里的空格处折行，
-// 于是第一行停在「经期第 N 天 ·」、第二行是「记结束」；两行字仍在按钮最小高度里，首屏账本的记录入口高度不变。字号不缩
-test('the ongoing quick-period label wraps only at its spaces and two lines stay inside the record button', () => {
+// issue #159 / #335：进行中经期的记录入口「经期第 N 天 · 记结束」只在空格处折成两行；异日浏览的
+// 「今天记经期」「今天记欢乐时光」在 320px 两栏里保持 28rpx 字号、40rpx 图标和可折行空间，且两行盒均不超过 104rpx。
+test('the ongoing and other-day quick-action labels fit 320px columns and two lines stay inside both buttons', () => {
   const cycle = require('../utils/cycle')
+  const { buildHomeQuickEntries } = require('../utils/homeCalendarState')
   const appTokens = readAppTokens()
   const rules = parseWxssRules(readRepo('pages/index/index.wxss'))
   const text = findDecls(rules, '.quick-text')
   const button = findDecls(rules, '.quick-btn')
+  const ghostButton = findDecls(rules, '.quick-btn.btn-ghost')
+  assert.equal(button['min-width'], '0', 'equal half-columns keep both quick buttons balanced on 320px')
+  assert.equal(text['min-width'], '0', 'quick-text shrinks inside its flex button instead of pushing the icon')
   assert.equal(text['font-size'], '28rpx', 'issue #247 keeps the old body size where the new ramp would add a third line')
   assert.equal(text['word-break'], 'keep-all', 'CJK runs break only at the spaces of the label')
+  assert.equal(text['overflow-wrap'], 'break-word', 'long unspaced labels can wrap to two lines instead of overflowing 320px')
   assert.equal(text['line-height'], 'var(--line-height-snug)')
 
-  // 文字列宽（320px 下 1px 描边最宽）= 半行按钮宽 − 左右内边距 − 描边 − 圆盘 − 图文间距
+  // 文字列宽（320px 下 1px / 1.5px 描边最宽）= 半行按钮宽 − 左右内边距 − 描边 − 圆盘 − 图文间距
   const fontRpx = fontSizeRpx(text, appTokens)
   const contentPadRpx = horizontalPaddingRpx(findDecls(rules, '.content'))[0]
-  const borderRpx = borderPx(button) * 750 / 320
-  const columnRpx = (750 - 2 * contentPadRpx - rpxNumber(findDecls(rules, '.quick-actions'), 'gap')) / 2 -
-    2 * parseFloat(horizontalPaddingTokens(button)[0]) - 2 * borderRpx -
-    rpxNumber(findDecls(rules, '.quick-icon'), 'width') - rpxNumber(button, 'gap')
+  const periodBorderRpx = borderPx(button) * 750 / 320
+  const memoryBorderRpx = borderPx(ghostButton) * 750 / 320
+  const halfBtnRpx = (750 - 2 * contentPadRpx - rpxNumber(findDecls(rules, '.quick-actions'), 'gap')) / 2
+  const innerFixedRpx = 2 * parseFloat(horizontalPaddingTokens(button)[0]) +
+    rpxNumber(findDecls(rules, '.quick-icon'), 'width') + rpxNumber(button, 'gap')
+  const periodColumnRpx = halfBtnRpx - innerFixedRpx - 2 * periodBorderRpx
+  const memoryColumnRpx = halfBtnRpx - innerFixedRpx - 2 * memoryBorderRpx
 
   // 宽度按上界估（与本文件其他账本同口径）：CJK 与「·」1em、数字 0.6em、空格 0.5em；word joiner 不占宽。
   const widthRpx = copy => [...copy].reduce((sum, ch) => sum + (ch === String.fromCharCode(0x2060) ? 0 : /\d/.test(ch) ? 0.6 : /\s/.test(ch) ? 0.5 : 1), 0) * fontRpx
@@ -621,13 +629,25 @@ test('the ongoing quick-period label wraps only at its spaces and two lines stay
     const { label } = cycle.buildPeriodQuickAction([{ _id: 'stand-in', startDate: start, endDate: '', status: 'ongoing' }], { today })
     const lines = label.split(/(?<=·) /)
     assert.deepEqual(lines, [`经期第 ${days} 天 ·`, '记结束'], `day ${days} label shape`)
-    assert.ok(widthRpx(lines[0]) <= columnRpx, `「${lines[0]}」 ${widthRpx(lines[0])}rpx needs more than the ${columnRpx.toFixed(1)}rpx column`)
+    assert.ok(widthRpx(lines[0]) <= periodColumnRpx, `「${lines[0]}」 ${widthRpx(lines[0])}rpx needs more than the ${periodColumnRpx.toFixed(1)}rpx column`)
   }
 
-  // 两行字 + 上下内边距 + 上下描边不超过按钮最小高：按钮不因折行变高，账本里的 quickActions 照旧成立
+  // 异日快捷新增文案（「今天记经期」「今天记欢乐时光」）在 320px 宽上清晰落入各自半栏
+  const otherDayQuick = buildHomeQuickEntries({ periods: [], periodsSynced: true, today: '2026-06-22', selectedDate: '2026-06-12' })
+  assert.equal(otherDayQuick.periodQuickLabel, '今天记经期')
+  assert.equal(otherDayQuick.memoryQuickLabel, '今天记欢乐时光')
+  assert.ok(widthRpx(otherDayQuick.periodQuickLabel) <= periodColumnRpx,
+    `「${otherDayQuick.periodQuickLabel}」 ${widthRpx(otherDayQuick.periodQuickLabel)}rpx exceeds ${periodColumnRpx.toFixed(1)}rpx`)
+  assert.ok(widthRpx(otherDayQuick.memoryQuickLabel) <= memoryColumnRpx,
+    `「${otherDayQuick.memoryQuickLabel}」 ${widthRpx(otherDayQuick.memoryQuickLabel)}rpx exceeds ${memoryColumnRpx.toFixed(1)}rpx`)
+
+  // 两行字 + 上下内边距 + 上下描边不超过按钮最小高：两个按钮都不因折行变高，账本里的 quickActions 照旧成立
   const twoLinesRpx = 2 * fontRpx * Number(appTokens['--line-height-snug'])
-  const boxRpx = twoLinesRpx + verticalPaddingRpx(button) + 2 * borderRpx
-  assert.ok(boxRpx <= rpxNumber(button, 'min-height'), `two label lines need ${boxRpx.toFixed(1)}rpx, more than the ${rpxNumber(button, 'min-height')}rpx button`)
+  const minHeightRpx = rpxNumber(button, 'min-height')
+  for (const [name, borderRpx] of [['period', periodBorderRpx], ['memory', memoryBorderRpx]]) {
+    const boxRpx = twoLinesRpx + verticalPaddingRpx(button) + 2 * borderRpx
+    assert.ok(boxRpx <= minHeightRpx, `${name} two label lines need ${boxRpx.toFixed(1)}rpx, more than the ${minHeightRpx}rpx button`)
+  }
 })
 
 // 首页状态句只有一行：按 750rpx 设计宽核算每种状态的最长真实文案，含跨年日期、右侧倒数和行尾箭头。

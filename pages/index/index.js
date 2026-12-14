@@ -848,11 +848,15 @@ const homePage = withPageVisibility({
     if (!this.isCurrentHomeRoom()) return
     this._targetDay = util.parseDate(date).getDate()
     this._explicitDate = date
+    const { collections } = roomRecordsSync.getState()
     const day = (this.data.days || []).find(item => !item.isEmpty && item.date === date)
     const shouldSheen = Boolean(day && day.isPeriod) && !fromReview && !this.data.calendarReducedMotion
     const sheenPatch = shouldSheen ? this.startPeriodSheen(date) : this.cancelPeriodSheen()
     this.commitCalendar({
-      ...buildDaySelection(date, this._dayDetailsByDate, this._calendarToday, this._reviewDates),
+      ...buildDaySelection(date, this._dayDetailsByDate, this._calendarToday, this._reviewDates, {
+        periods: collections.periods.records,
+        periodsSynced: collections.periods.synced
+      }),
       ...sheenPatch
     })
   },

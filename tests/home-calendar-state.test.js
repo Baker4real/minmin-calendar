@@ -3,7 +3,7 @@ const test = require('node:test')
 
 const cycle = require('../utils/cycle')
 const insights = require('../utils/calendarInsights')
-const { buildHomeCalendarState, buildDaySelection } = require('../utils/homeCalendarState')
+const { buildHomeCalendarState, buildDaySelection, buildHomeQuickEntries, buildPeriodQuickEntry } = require('../utils/homeCalendarState')
 
 test('Jade calendar example keeps the full prediction window and counts notes separately from hearts', () => {
   const example = require('./fixtures/jade-calendar.cjs')
@@ -230,6 +230,101 @@ test('buildDaySelection and buildHomeCalendarState project all 7 day summary sta
   }
 })
 
+test('buildHomeQuickEntries and buildDaySelection distinguish today quick-add, ongoing completion and unsynced ARIA without altering buildPeriodQuickEntry', () => {
+  const example = require('./fixtures/jade-calendar.cjs')()
+  const today = example.today
+  const state = buildHomeCalendarState({ ...example, year: 2026, month: 5 })
+
+  // Today (June 22) without ongoing period: no '今天' prefix
+  assert.equal(state.periodQuickLabel, '记经期')
+  assert.equal(state.periodQuickAriaLabel, '记经期')
+  assert.equal(state.periodQuickAction.url, '/pages/period/edit/edit?startDate=2026-06-22')
+  assert.equal(state.memoryQuickLabel, '记欢乐时光')
+  assert.equal(state.memoryQuickAriaLabel, '记欢乐时光')
+  assert.equal(state.memoryQuickAction.url, '/pages/memory/edit/edit?date=2026-06-22')
+
+  // Selecting June 12, 16, or 28 prefixes both quick buttons with '今天' while routing to June 22
+  for (const date of ['2026-06-12', '2026-06-16', '2026-06-28']) {
+    const sel = buildDaySelection(date, state.dayDetailsByDate, today, state.reviewDates, {
+      periods: example.periods,
+      periodsSynced: true
+    })
+    assert.equal(sel.periodQuickLabel, '今天记经期', date)
+    assert.equal(sel.periodQuickAriaLabel, '今天记经期', date)
+    assert.equal(sel.memoryQuickLabel, '今天记欢乐时光', date)
+    assert.equal(sel.memoryQuickAriaLabel, '今天记欢乐时光', date)
+
+    const fullState = buildHomeCalendarState({ ...example, year: 2026, month: 5, targetDay: Number(date.slice(-2)) })
+    assert.equal(fullState.periodQuickLabel, '今天记经期', date)
+    assert.equal(fullState.periodQuickAriaLabel, '今天记经期', date)
+    assert.equal(fullState.periodQuickAction.url, '/pages/period/edit/edit?startDate=2026-06-22', date)
+    assert.equal(fullState.memoryQuickLabel, '今天记欢乐时光', date)
+    assert.equal(fullState.memoryQuickAriaLabel, '今天记欢乐时光', date)
+    assert.equal(fullState.memoryQuickAction.url, '/pages/memory/edit/edit?date=2026-06-22', date)
+  }
+
+  // Selecting back to June 22 drops the '今天' prefix
+  const backToday = buildDaySelection(today, state.dayDetailsByDate, today, state.reviewDates, {
+    periods: example.periods,
+    periodsSynced: true
+  })
+  assert.equal(backToday.periodQuickLabel, '记经期')
+  assert.equal(backToday.periodQuickAriaLabel, '记经期')
+  assert.equal(backToday.memoryQuickLabel, '记欢乐时光')
+  assert.equal(backToday.memoryQuickAriaLabel, '记欢乐时光')
+
+  // Ongoing period keeps '经期第 N 天 · 记结束' priority on both today and other days
+  const ongoingPeriods = [...example.periods, { _id: 'live', startDate: '2026-06-16', endDate: '', status: 'ongoing' }]
+  const ongoingToday = buildHomeQuickEntries({ periods: ongoingPeriods, periodsSynced: true, today, selectedDate: today })
+  assert.equal(ongoingToday.periodQuickLabel, '经期第 7 天 · 记结束')
+  assert.equal(ongoingToday.periodQuickAriaLabel, '经期第 7 天 · 记结束')
+  assert.equal(ongoingToday.periodQuickAction.url, '/pages/period/edit/edit?id=live&startDate=2026-06-16&endDate=2026-06-22&status=known-end&intent=complete')
+  assert.equal(ongoingToday.memoryQuickLabel, '记欢乐时光')
+  assert.equal(ongoingToday.memoryQuickAriaLabel, '记欢乐时光')
+
+  const ongoingOther = buildHomeQuickEntries({ periods: ongoingPeriods, periodsSynced: true, today, selectedDate: '2026-06-12' })
+  assert.equal(ongoingOther.periodQuickLabel, '经期第 7 天 · 记结束')
+  assert.equal(ongoingOther.periodQuickAriaLabel, '今天，经期第 7 天 · 记结束')
+  assert.equal(ongoingOther.periodQuickAction.url, '/pages/period/edit/edit?id=live&startDate=2026-06-16&endDate=2026-06-22&status=known-end&intent=complete')
+  assert.equal(ongoingOther.memoryQuickLabel, '今天记欢乐时光')
+  assert.equal(ongoingOther.memoryQuickAriaLabel, '今天记欢乐时光')
+
+  // Unsynced periods: label is strictly '记结束' or '记经期' (never infers days or '今天' prefix), ARIA states today
+  for (const selectedDate of [today, '2026-06-12', '2026-06-28']) {
+    const unsyncedOngoing = buildHomeQuickEntries({ periods: ongoingPeriods, periodsSynced: false, today, selectedDate })
+    assert.equal(unsyncedOngoing.periodQuickLabel, '记结束', selectedDate)
+    assert.equal(unsyncedOngoing.periodQuickAriaLabel, '今天，记结束', selectedDate)
+    assert.doesNotMatch(unsyncedOngoing.periodQuickLabel + unsyncedOngoing.periodQuickAriaLabel, /经期第\s*\d+\s*天/)
+
+    const unsyncedAdd = buildHomeQuickEntries({ periods: example.periods, periodsSynced: false, today, selectedDate })
+    assert.equal(unsyncedAdd.periodQuickLabel, '记经期', selectedDate)
+    assert.equal(unsyncedAdd.periodQuickAriaLabel, '今天，记经期', selectedDate)
+    assert.equal(unsyncedAdd.memoryQuickLabel, selectedDate === today ? '记欢乐时光' : '今天记欢乐时光', selectedDate)
+  }
+
+  // Shared buildPeriodQuickEntry (used by Record tab) stays completely unchanged
+  assert.deepEqual(
+    {
+      add: buildPeriodQuickEntry(example.periods, { today, periodsSynced: true }),
+      addUnsynced: buildPeriodQuickEntry(example.periods, { today, periodsSynced: false }),
+      ongoing: buildPeriodQuickEntry(ongoingPeriods, { today, periodsSynced: true }),
+      ongoingUnsynced: buildPeriodQuickEntry(ongoingPeriods, { today, periodsSynced: false })
+    },
+    {
+      add: { label: '记经期', ariaLabel: '记经期', mode: 'add', action: { url: '/pages/period/edit/edit?startDate=2026-06-22' } },
+      addUnsynced: { label: '记经期', ariaLabel: '记经期', mode: 'add', action: { url: '/pages/period/edit/edit?startDate=2026-06-22' } },
+      ongoing: {
+        label: '经期第 7 天 · 记结束', ariaLabel: '经期第 7 天 · 记结束', mode: 'complete',
+        action: { url: '/pages/period/edit/edit?id=live&startDate=2026-06-16&endDate=2026-06-22&status=known-end&intent=complete' }
+      },
+      ongoingUnsynced: {
+        label: '记结束', ariaLabel: '记结束', mode: 'complete',
+        action: { url: '/pages/period/edit/edit?id=live&startDate=2026-06-16&endDate=2026-06-22&status=known-end&intent=complete' }
+      }
+    }
+  )
+})
+
 test('F2: unsynced local ongoing records keep their band and details without day counts or reminders', () => {
   const state = buildHomeCalendarState({
     year: 2026, month: 5, today: '2026-06-26', periodsSynced: false,
@@ -243,7 +338,7 @@ test('F2: unsynced local ongoing records keep their band and details without day
   assert.equal(today.periodOpenEnd, true)
   assert.equal(state.homeStatus.text, '经期未同步，暂不预测')
   assert.equal(state.periodQuickLabel, '记结束')
-  assert.equal(state.periodQuickAriaLabel, '记结束')
+  assert.equal(state.periodQuickAriaLabel, '今天，记结束')
   assert.equal(Object.hasOwn(state, 'ongoingCompletionReminder'), false)
   assert.equal(Object.hasOwn(state, 'cycleReminders'), false)
   assert.equal(state.predictionExplanation.summary, '经期未同步，暂不预测')
@@ -347,7 +442,9 @@ for (const scenario of firstScreenCases) {
           assert.equal(state.homeStatus.text, periodsSynced ? scenario.status : '经期未同步，暂不预测')
           const quick = !periodsSynced && scenario.name === 'ongoing' ? '记结束' : scenario.quick
           assert.equal(state.periodQuickLabel, quick)
-          assert.equal(state.periodQuickAriaLabel, quick)
+          assert.equal(state.periodQuickAriaLabel, periodsSynced ? quick : `今天，${quick}`)
+          assert.equal(state.memoryQuickLabel, '记欢乐时光')
+          assert.equal(state.memoryQuickAriaLabel, '记欢乐时光')
           assert.equal(state.periodQuickAction.url, scenario.name === 'ongoing'
             ? '/pages/period/edit/edit?id=live&startDate=2026-06-20&endDate=2026-06-26&status=known-end&intent=complete'
             : '/pages/period/edit/edit?startDate=2026-06-26')
