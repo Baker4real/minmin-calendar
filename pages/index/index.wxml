@@ -281,7 +281,7 @@ module.exports = {
         <view wx:for="{{dialMarks}}" wx:key="*this" wx:if="{{dateDial.monthLength >= item}}" class="dial-tick {{dateDial.day >= item ? 'lit' : ''}}" style="transform:rotate({{360 * (item - 0.5) / dateDial.monthLength}}deg)" aria-hidden="true"></view>
         <view class="dial-light" style="transform:rotate({{360 * dateDial.day / dateDial.monthLength}}deg)" aria-hidden="true"></view>
         <canvas wx:if="{{!calendarReducedMotion && !pageObscured && !pageHidden}}" class="dial-canvas {{dialPainted ? 'painted' : ''}}" type="2d" aria-hidden="true" disable-scroll="{{false}}"></canvas>
-        <text wx:if="{{!dialPainted}}" class="dial-number day-num" aria-hidden="true">{{dateDial.digits}}</text>
+        <text wx:if="{{!dialPainted}}" class="dial-number day-num" style="--dial-number-scale:{{dialNativeScale}}" aria-hidden="true">{{dateDial.digits}}</text>
         <text class="dial-weekday" aria-hidden="true">{{dateDial.weekday}}</text>
       </button>
     </view>
