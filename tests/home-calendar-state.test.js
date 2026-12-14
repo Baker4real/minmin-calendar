@@ -1780,6 +1780,203 @@ test('a future day explains why it cannot be recorded and keeps its prediction a
   assert.equal(pastWorkday.futureNotice, null)
 })
 
+test('buildHomeCalendarState projects continuous silk fold parity and flat wraps across single-day, week, month, leap-day, and year boundaries', () => {
+  const pickBoundary = (state, dates) => dates.map(date => {
+    const day = state.days.find(item => item.date === date)
+    return [day.date, day.periodSegment, day.periodFold, Boolean(day.periodWrapIn), Boolean(day.periodWrapOut), day.periodOpenEnd, day.periodUnknownEnd]
+  })
+
+  // Single-day closed + cross-month Apr 29 (Wed) - May 3 (Sun)
+  const crossMonthPeriods = [
+    { _id: 'cross-month', startDate: '2026-04-29', endDate: '2026-05-03', status: 'known-end' },
+    { _id: 'single-closed', startDate: '2026-05-15', endDate: '2026-05-15', status: 'known-end' }
+  ]
+  const april = buildHomeCalendarState({ year: 2026, month: 3, today: '2026-05-20', periods: crossMonthPeriods })
+  const may = buildHomeCalendarState({ year: 2026, month: 4, today: '2026-05-20', periods: crossMonthPeriods })
+  assert.deepEqual(pickBoundary(april, ['2026-04-29', '2026-04-30']), [
+    ['2026-04-29', 'start', 'even', false, false, false, false],
+    ['2026-04-30', 'end', 'odd', false, true, false, false]
+  ])
+  assert.deepEqual(pickBoundary(may, ['2026-05-01', '2026-05-02', '2026-05-03', '2026-05-15']), [
+    ['2026-05-01', 'start', 'even', true, false, false, false],
+    ['2026-05-02', 'end', 'odd', false, true, false, false],
+    ['2026-05-03', 'single', 'even', true, false, false, false],
+    ['2026-05-15', 'single', 'even', false, false, false, false]
+  ])
+  for (const empty of may.days.filter(day => day.isEmpty)) {
+    assert.equal(empty.periodSegment, 'none')
+    assert.equal(empty.periodFold, '')
+    assert.equal(empty.periodOpenEnd, false)
+    assert.equal(empty.periodUnknownEnd, false)
+  }
+
+  // Cross-year Dec 30 2025 (Tue) - Jan 2 2026 (Fri)
+  const crossYearPeriods = [{ _id: 'cross-year', startDate: '2025-12-30', endDate: '2026-01-02', status: 'known-end' }]
+  const dec = buildHomeCalendarState({ year: 2025, month: 11, today: '2026-01-15', periods: crossYearPeriods })
+  const jan = buildHomeCalendarState({ year: 2026, month: 0, today: '2026-01-15', periods: crossYearPeriods })
+  assert.deepEqual(pickBoundary(dec, ['2025-12-30', '2025-12-31']), [
+    ['2025-12-30', 'start', 'even', false, false, false, false],
+    ['2025-12-31', 'end', 'odd', false, true, false, false]
+  ])
+  assert.deepEqual(pickBoundary(jan, ['2026-01-01', '2026-01-02']), [
+    ['2026-01-01', 'start', 'even', true, false, false, false],
+    ['2026-01-02', 'end', 'odd', false, false, false, false]
+  ])
+  assert.ok(jan.days.filter(day => day.isEmpty).every(day => day.periodSegment === 'none' && day.periodFold === ''))
+
+  // Long (>400 day) continuous run preserves exact offset parity without cap
+  const longRun = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-20',
+    periods: [{ _id: 'long', startDate: '2024-01-01', endDate: '2026-05-05', status: 'known-end' }]
+  })
+  assert.equal(longRun.days.find(day => day.date === '2026-05-01').periodFold, 'odd')
+  assert.equal(longRun.days.find(day => day.date === '2026-05-02').periodFold, 'even')
+})
+
+test('buildHomeCalendarState advances ongoing strictly with today, flags isolated unknown-end, omits durations, and closes when endDate is filled', () => {
+  const ongoing = [{ _id: 'live', startDate: '2026-05-08', status: 'ongoing' }]
+  const dayOne = buildHomeCalendarState({ year: 2026, month: 4, today: '2026-05-09', periods: ongoing })
+  assert.deepEqual(
+    ['2026-05-08', '2026-05-09', '2026-05-10'].map(date => {
+      const day = dayOne.days.find(item => item.date === date)
+      return [day.date, day.periodSegment, day.periodFold, Boolean(day.periodWrapIn), Boolean(day.periodWrapOut), day.periodOpenEnd, day.periodUnknownEnd]
+    }),
+    [
+      ['2026-05-08', 'start', 'even', false, false, false, false],
+      ['2026-05-09', 'end', 'odd', false, false, true, false],
+      ['2026-05-10', 'none', '', false, false, false, false]
+    ]
+  )
+  assert.equal(dayOne.dayDetailsByDate['2026-05-09'].periods[0].range, '5月8⁠日–5月9⁠日（进行中）')
+  assert.doesNotMatch(dayOne.dayDetailsByDate['2026-05-09'].periods[0].range, /\d+\s*天/)
+
+  // Advance today +1 day across Sat -> Sun week wrap
+  const dayTwo = buildHomeCalendarState({ year: 2026, month: 4, today: '2026-05-10', periods: ongoing })
+  assert.deepEqual(
+    ['2026-05-08', '2026-05-09', '2026-05-10', '2026-05-11'].map(date => {
+      const day = dayTwo.days.find(item => item.date === date)
+      return [day.date, day.periodSegment, day.periodFold, Boolean(day.periodWrapIn), Boolean(day.periodWrapOut), day.periodOpenEnd, day.periodUnknownEnd]
+    }),
+    [
+      ['2026-05-08', 'start', 'even', false, false, false, false],
+      ['2026-05-09', 'end', 'odd', false, true, false, false],
+      ['2026-05-10', 'single', 'even', true, false, true, false],
+      ['2026-05-11', 'none', '', false, false, false, false]
+    ]
+  )
+  assert.equal(dayTwo.dayDetailsByDate['2026-05-10'].periods[0].range, '5月8⁠日–5月10⁠日（进行中）')
+  assert.doesNotMatch(dayTwo.dayDetailsByDate['2026-05-10'].periods[0].range, /\d+\s*天/)
+
+  // Fill endDate on that same ongoing record -> closed boundary
+  const closedOngoing = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-10',
+    periods: [{ _id: 'live', startDate: '2026-05-08', endDate: '2026-05-10', status: 'known-end' }]
+  })
+  assert.equal(closedOngoing.days.find(day => day.date === '2026-05-10').periodOpenEnd, false)
+  assert.equal(closedOngoing.days.find(day => day.date === '2026-05-10').periodUnknownEnd, false)
+  assert.equal(closedOngoing.dayDetailsByDate['2026-05-10'].periods[0].range, '5月8⁠日–5月10⁠日')
+
+  // Isolated unknown-end record: single day with periodUnknownEnd: true and no duration in detail
+  const unknown = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-20',
+    periods: [{ _id: 'unk', startDate: '2026-05-13', status: 'unknown-end' }]
+  })
+  const unkDay = unknown.days.find(day => day.date === '2026-05-13')
+  assert.equal(unkDay.periodSegment, 'single')
+  assert.equal(unkDay.periodFold, 'even')
+  assert.equal(unkDay.periodOpenEnd, false)
+  assert.equal(unkDay.periodUnknownEnd, true)
+  assert.equal(unknown.days.find(day => day.date === '2026-05-14').isPeriod, false)
+  assert.equal(unknown.days.find(day => day.date === '2026-05-14').periodUnknownEnd, false)
+  assert.equal(unknown.dayDetailsByDate['2026-05-13'].periods[0].range, '5月13⁠日（结束日期不详）')
+  assert.doesNotMatch(unknown.dayDetailsByDate['2026-05-13'].periods[0].range, /\d+\s*天/)
+
+  // Fill endDate on that same unknown-end record -> switches cleanly to closed boundary
+  const closedSingle = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-20',
+    periods: [{ _id: 'unk', startDate: '2026-05-13', endDate: '2026-05-13', status: 'known-end' }]
+  })
+  assert.equal(closedSingle.days.find(day => day.date === '2026-05-13').periodSegment, 'single')
+  assert.equal(closedSingle.days.find(day => day.date === '2026-05-13').periodUnknownEnd, false)
+  assert.equal(closedSingle.dayDetailsByDate['2026-05-13'].periods[0].range, '5月13⁠日–5月13⁠日')
+
+  const closedMulti = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-20',
+    periods: [{ _id: 'unk', startDate: '2026-05-13', endDate: '2026-05-15', status: 'known-end' }]
+  })
+  assert.equal(closedMulti.days.find(day => day.date === '2026-05-13').periodSegment, 'start')
+  assert.equal(closedMulti.days.find(day => day.date === '2026-05-13').periodUnknownEnd, false)
+  assert.equal(closedMulti.days.find(day => day.date === '2026-05-15').periodSegment, 'end')
+  assert.equal(closedMulti.days.find(day => day.date === '2026-05-15').periodUnknownEnd, false)
+  assert.equal(closedMulti.dayDetailsByDate['2026-05-15'].periods[0].range, '5月13⁠日–5月15⁠日')
+
+  // Unknown-end covered by a closed record does NOT flip the closed boundary to periodUnknownEnd
+  const coveredUnknown = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-20',
+    periods: [
+      { _id: 'done', startDate: '2026-05-01', endDate: '2026-05-03', status: 'known-end' },
+      { _id: 'unk-end', startDate: '2026-05-03', status: 'unknown-end' }
+    ]
+  })
+  assert.equal(coveredUnknown.days.find(day => day.date === '2026-05-03').periodUnknownEnd, false)
+  assert.equal(coveredUnknown.dayDetailsByDate['2026-05-03'].periods.length, 2)
+
+  // Unknown-end immediately adjacent after a closed record marks the union tail as periodUnknownEnd
+  const adjacentUnknown = buildHomeCalendarState({
+    year: 2026, month: 4, today: '2026-05-20',
+    periods: [
+      { _id: 'done', startDate: '2026-05-01', endDate: '2026-05-03', status: 'known-end' },
+      { _id: 'unk-next', startDate: '2026-05-04', status: 'unknown-end' }
+    ]
+  })
+  const may4 = adjacentUnknown.days.find(day => day.date === '2026-05-04')
+  assert.equal(may4.periodSegment, 'end')
+  assert.equal(may4.periodFold, 'odd')
+  assert.equal(may4.periodUnknownEnd, true)
+})
+
+test('buildHomeCalendarState merges overlapping periods with owner attribution and hides overlapped 预 while keeping heart and global prediction', () => {
+  // Two overlapping closed periods (p1: 06-15..08-10, p2: 07-13..08-10) produce a 28-day cycle
+  // whose prediction window covers 2026-08-10..2026-08-11 alongside a memory heart on 2026-08-10.
+  const overlapPredict = buildHomeCalendarState({
+    year: 2026, month: 7, today: '2026-08-20',
+    periods: [
+      { _id: 'p1', startDate: '2026-06-15', endDate: '2026-08-10', status: 'known-end' },
+      { _id: 'p2', startDate: '2026-07-13', endDate: '2026-08-10', status: 'known-end' }
+    ],
+    memories: [{ _id: 'm1', date: '2026-08-10', note: '晚风散步' }]
+  })
+  const overlapDay = overlapPredict.days.find(day => day.date === '2026-08-10')
+  assert.equal(overlapDay.isPeriod, true)
+  assert.equal(overlapDay.isPredict, false)
+  assert.equal(overlapDay.isMemory, true)
+  assert.equal(overlapDay.periodDayCount, 29, 'latest startDate p2 (07-13) owns 08-10 when neither is ongoing')
+  assert.doesNotMatch(overlapDay.ariaLabel, /预|可能开始/)
+  assert.match(overlapDay.ariaLabel, /经期第 29\s*天.*欢乐时光/)
+  const overlapDetail = overlapPredict.dayDetailsByDate['2026-08-10']
+  assert.equal(overlapDetail.periods.length, 2)
+  assert.equal(overlapDetail.memories.length, 1)
+  assertPeriodDetailWithoutPrediction(overlapDetail)
+  // Non-overlapped day in prediction window + global status & prediction explanation stay intact
+  assert.equal(overlapPredict.days.find(day => day.date === '2026-08-11').isPredict, true)
+  assert.equal(overlapPredict.predictionExplanation.available, true)
+  assert.match(overlapPredict.homeStatus.text, /上次记录 7月13⁠日 开始|比预计晚/)
+
+  // Ongoing takes ownership over an overlapping closed record even when closed starts later
+  const ongoingWins = buildHomeCalendarState({
+    year: 2026, month: 7, today: '2026-08-10',
+    periods: [
+      { _id: 'live', startDate: '2026-08-06', status: 'ongoing' },
+      { _id: 'later-closed', startDate: '2026-08-09', endDate: '2026-08-10', status: 'known-end' }
+    ]
+  })
+  const aug10 = ongoingWins.days.find(day => day.date === '2026-08-10')
+  assert.equal(aug10.periodDayCount, 5)
+  assert.equal(aug10.isOngoingPeriod, true)
+  assert.equal(aug10.periodOpenEnd, true)
+  assert.equal(ongoingWins.dayDetailsByDate['2026-08-10'].periods.length, 2)
+})
+
 function segmentRow(state, startDate, endDate) {
   return state.days
     .filter(day => day.date >= startDate && day.date <= endDate)

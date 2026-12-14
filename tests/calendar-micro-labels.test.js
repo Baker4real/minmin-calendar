@@ -1116,7 +1116,11 @@ test("today on a period band keeps the band connection and uses the date capsule
   const { parseWxssRules } = require('./designTokens')
   const wxss = readWxss()
   const rules = parseWxssRules(wxss)
-  for (const segment of [['period-single'], ['period-start'], ['period-middle'], ['period-end'], ['period-open', 'period-end'], ['period-open', 'period-single']]) {
+  for (const segment of [
+    ['period-single'], ['period-start'], ['period-middle'], ['period-end'],
+    ['period-open', 'period-end'], ['period-open', 'period-single'],
+    ['period-unknown-end', 'period-end'], ['period-unknown-end', 'period-single']
+  ]) {
     for (const today of [[], ['today']]) {
       assert.deepEqual(bandStrokeSides(rules, ['day-cell', 'period', ...segment, ...today]), [], `${segment.join(' ')} ${today.join(' ')} has no today stroke on the band`)
     }
