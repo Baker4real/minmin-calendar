@@ -566,7 +566,7 @@ test('buildHomeCalendarState reuses cycle and insight helpers for predictable re
 
   assert.equal(state.homeStatus.text, '这几天可能开始')
   assert.equal(state.predictionExplanation.summary, '预计 8月10⁠日 开始，\n前后 1 天是可能开始的窗口')
-  assert.ok(state.predictionExplanation.lines.includes('平均周期 28 天，平均持续 5 天'))
+  assert.ok(state.predictionExplanation.lines.includes('平均周期 28 天，通常持续 5 天（按最近最多 6 次已完成记录中位数）'))
   assert.deepEqual(state.predictionExplanation, insights.buildPredictionExplanation(prediction, periods, { today: '2026-08-10' }))
   assert.deepEqual(
     state.legendItems.map(item => item.key),
@@ -1584,7 +1584,7 @@ test('homepage prediction keeps durations from completed history when an ongoing
   // 进行中的开始日参与周期起点（下次预测从 08-10 起算），
   // 持续时长取已完成历史 3、5、5 的中位数 5，存库的 99 不进统计
   assert.equal(state.predictionExplanation.summary, '预计 9月7⁠日 开始，\n前后 1 天是可能开始的窗口')
-  assert.ok(state.predictionExplanation.lines.includes('平均周期 28 天，平均持续 5 天'))
+  assert.ok(state.predictionExplanation.lines.includes('平均周期 28 天，通常持续 5 天（按最近最多 6 次已完成记录中位数）'))
 
   // 八月标记只来自进行中投影：08-10 到今天 08-12
   assert.deepEqual(
@@ -1619,6 +1619,59 @@ test('homepage prediction excludes an unknown-end record from duration but marks
   )
   assert.equal(state.days.find(day => day.date === '2026-08-10').isUnknownEndPeriod, true)
   assert.equal(state.monthlyRecap.highlights[0], '经期：8月10⁠日，结束日期不详')
+})
+
+test('homepage projection keeps prediction dates, status sentence, and 通常持续 median explanation aligned for 4, 4, 7-day history', () => {
+  const periods = [
+    period('2026-04-01', '2026-04-04'),
+    period('2026-04-29', '2026-05-02'),
+    period('2026-05-27', '2026-06-02')
+  ]
+  const snapshot = structuredClone(periods)
+  const prediction = cycle.predictNextPeriod(periods, { today: '2026-06-15' })
+  const state = buildHomeCalendarState({
+    year: 2026,
+    month: 5,
+    periods,
+    memories: [],
+    today: '2026-06-15'
+  })
+
+  assert.equal(prediction.usedCycleCount, 2)
+  assert.equal(prediction.nextStart, '2026-06-24')
+  assert.equal(prediction.nextEnd, '2026-06-27')
+  assert.equal(prediction.rangeStart, '2026-06-23')
+  assert.equal(prediction.rangeEnd, '2026-06-25')
+  assert.equal(state.homeStatus.status, 'before-window')
+  assert.equal(state.homeStatus.text, '预计 6月24⁠日 开始')
+  assert.equal(state.homeStatus.countdownText, '还有 9 天')
+  assert.deepEqual(
+    state.days.filter(day => day.isPredict).map(day => day.date),
+    ['2026-06-23', '2026-06-24', '2026-06-25']
+  )
+  assert.equal(state.predictionExplanation.summary, '预计 6月24⁠日 开始，\n前后 1 天是可能开始的窗口')
+  assert.deepEqual(state.predictionExplanation.lines, [
+    '参考最近 2 次有效周期',
+    '平均周期 28 天，通常持续 4 天（按最近最多 6 次已完成记录中位数）',
+    '记录还不多，仅供参考',
+    '根据记录估算，不是医疗建议'
+  ])
+  assert.deepEqual(periods, snapshot)
+
+  // 无已完成时长时，预测说明明确标明默认 5 天估，不冒充历史结果
+  const defaultState = buildHomeCalendarState({
+    year: 2026,
+    month: 6,
+    periods: [
+      { _id: 'u1', startDate: '2026-06-01', endDate: '', status: 'unknown-end', duration: 9 },
+      { _id: 'u2', startDate: '2026-06-29', endDate: '', status: 'unknown-end', duration: 9 }
+    ],
+    memories: [],
+    today: '2026-07-15'
+  })
+  assert.equal(defaultState.homeStatus.text, '预计 7月27⁠日 开始')
+  assert.ok(defaultState.predictionExplanation.lines.includes('平均周期 28 天，经期时长暂无已知记录，先按默认 5 天估'))
+  assert.equal(defaultState.predictionExplanation.lines.some(line => line.includes('通常持续') || line.includes('平均持续')), false)
 })
 
 test('day detail explains prediction, published and unpublished holidays, and adjusted workdays', () => {
