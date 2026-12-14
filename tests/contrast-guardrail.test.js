@@ -249,22 +249,65 @@ test('period silk SVGs stay strictly off honey-gold and their coral contour clea
   }
 })
 
-test('quick period sample keeps its navy disc and warm rose band distinguishable in both densities', () => {
+test('action and quick period thumbnails render a simplified static single-fold silk over jade surfaces at >= 3:1 in both densities', () => {
   const file = 'pages/index/index.wxss'
-  const disc = cssColor(exactDeclaration(file, '.quick-btn.button-primary .quick-icon.sample-plate', 'background'))
-  assert.deepEqual([disc.r, disc.g, disc.b].map(channel => Math.round(channel * 255)), [21, 20, 26])
-  assert.ok(disc.a >= 0.78, `quick sample disc alpha ${disc.a} is below 0.78`)
-  const band = layerPaint(exactDeclaration(file, '.quick-icon.sample-plate .action-sample .period-band', 'background'))
-  assert.deepEqual([band.r, band.g, band.b].map(channel => Math.round(channel * 255)), [255, 171, 159])
+  const rules = parseWxssRules(readSource(file))
+  const legacyQuickBar = rules.filter(rule => rule.selectors.includes('.quick-icon.sample-plate .action-sample .period-band'))
+  assert.deepEqual(legacyQuickBar, [], 'legacy solid rose quick-button override must stay removed')
 
-  // 同一 .action-sample 覆盖在 full / compact 两个密度类下都生效；这里逐密度记录同一实际合成结果。
+  const disc = cssColor(exactDeclaration(file, '.quick-btn.button-primary .quick-icon.sample-plate', 'background'))
+  assert.deepEqual([disc.r, disc.g, disc.b].map(channel => Math.round(channel * 255)), [10, 27, 27], 'quick sample disc uses jade ink')
+  assert.ok(disc.a >= 0.78, `quick sample disc alpha ${disc.a} is below 0.78`)
+
+  const sampleBand = cascadedDeclarations(file, '.action-sample .period-band')
+  assert.equal(sampleBand.background, 'transparent')
+  assert.equal(sampleBand.border, '0')
+  assert.equal(sampleBand['border-radius'], '0')
+  assert.equal(sampleBand.animation, undefined)
+  assert.equal(sampleBand.transition, undefined)
+
+  const sampleSvg = exactDeclaration(file, '.action-sample .period-band::before', 'background-image')
+  assert.match(sampleSvg, /^url\("data:image\/svg\+xml,/, 'thumbnail uses inline single-fold silk SVG')
+  assert.doesNotMatch(sampleSvg, /%23f4c57c|#f4c57c/i, 'thumbnail silk must never introduce honey-gold')
+  const compactCellSvg = exactDeclaration(file, '.calendar-density-compact .period-slot .period-band::before', 'background-image')
+  const decodedSample = decodeURIComponent(sampleSvg)
+  const decodedCell = decodeURIComponent(compactCellSvg)
+  const countPaths = svg => (svg.match(/<path\b/g) || []).length
+  assert.ok(countPaths(decodedSample) < countPaths(decodedCell), 'thumbnail simplifies fine strands compared with the full calendar fold')
+  assert.match(decodedSample, /<path\s+fill='url\(#g\)'/, 'thumbnail retains main tapered coral ribbon')
+  assert.match(decodedSample, /<path\s+stroke='#FFAB9F'/, 'thumbnail retains auxiliary crossing contour')
+
+  const coralStops = [...sampleSvg.matchAll(/stop-color='%23FFAB9F'\s+stop-opacity='([0-9.]+)'/gi)].map(m => Number(m[1]))
+  assert.ok(coralStops.length >= 2, 'thumbnail silk defines a coral gradient')
+  const peakAlpha = Math.max(...coralStops)
+  const coral = cssColor('rgba(255, 171, 159, 1)')
+
+  // 同一 .action-sample 覆盖在 full / compact 两个密度下都生效；核对快捷圆盘、当日动作圆盘与详情底面。
+  const actionSurfaces = stackSurfaces([
+    [file, '.day-sheet-mask'],
+    [file, '.day-action-sheet'],
+    [file, '.sheet-action'],
+    [file, '.sheet-action-icon']
+  ])
+  const detailSurfaces = stackSurfaces([
+    [file, '.day-sheet-mask'],
+    [file, '.day-action-sheet']
+  ])
   for (const density of ['full', 'compact']) {
     for (const button of stackSurfaces([[file, '.quick-btn']])) {
       const discSurface = composite(button, disc, disc.a)
       const discRatio = contrastRatio(toHex(discSurface), toHex(button))
-      assert.ok(discRatio >= 3, `${density} disc on the rose button is ${discRatio.toFixed(2)}:1`)
-      const bandRatio = contrastOn(band, discSurface)
-      assert.ok(bandRatio >= 3, `${density} warm rose band on its navy disc is ${bandRatio.toFixed(2)}:1`)
+      assert.ok(discRatio >= 3, `${density} jade disc on the coral button is ${discRatio.toFixed(2)}:1`)
+      const painted = composite(discSurface, coral, peakAlpha)
+      const silkRatio = contrastRatio(toHex(painted), toHex(discSurface))
+      assert.ok(silkRatio >= 3, `${density} thumbnail silk on the quick jade disc is ${silkRatio.toFixed(2)}:1`)
+    }
+    for (const [label, surfaces] of [['day action icon', actionSurfaces], ['day detail marker', detailSurfaces]]) {
+      for (const surface of surfaces) {
+        const painted = composite(surface, coral, peakAlpha)
+        const ratio = contrastRatio(toHex(painted), toHex(surface))
+        assert.ok(ratio >= 3, `${density} thumbnail silk on ${label} (${toHex(surface)}) is ${ratio.toFixed(2)}:1`)
+      }
     }
   }
 })

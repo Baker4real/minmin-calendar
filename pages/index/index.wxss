@@ -1106,6 +1106,37 @@ button.home-share-invite {
 .day-cell.period-open .period-slot .period-band {
   right: 0;
 }
+/* 流光丝缎局部扫光（#332）：首次点按带经期的日期格并完成选日时，只在该折内掠过一次 600ms 位移与透明度微光。
+   静止日期格、图例与动作缩略图不挂载伪元素；连点换日或再点打开详情立即移去。减弱动效下全程静止。 */
+.period-slot .period-band::after {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(105deg, rgba(255,255,255,0) 0%, rgba(255,171,159,0.28) 32%, rgba(255,255,255,0.68) 50%, rgba(255,171,159,0.28) 68%, rgba(255,255,255,0) 100%);
+  opacity: 0;
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+.calendar-days.calendar-emphasis-sheen-a .day-cell.selected.period .period-slot .period-band::after,
+.calendar-days.calendar-emphasis-sheen-b .day-cell.selected.period .period-slot .period-band::after {
+  content: '';
+  animation: periodSilkSheen var(--duration-emphasis) var(--ease-out) both;
+}
+@keyframes periodSilkSheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-120%);
+  }
+  25% {
+    opacity: 0.9;
+  }
+  75% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(120%);
+  }
+}
 
 /* Memory Mark */
 .memory-mark {
@@ -1321,13 +1352,9 @@ button.home-share-invite {
 }
 .quick-btn.button-primary .quick-icon.sample-plate {
   box-sizing: border-box;
-  background: rgba(21,20,26,0.82);
+  background: rgba(10,27,27,0.82);
   border: 1px solid rgba(255,255,255,0.08);
   box-shadow: none;
-}
-.quick-icon.sample-plate .action-sample .period-band {
-  border: 0;
-  background: var(--aurora-pink);
 }
 .quick-btn.btn-ghost .quick-icon.memory-tone {
   font-size: 24rpx;
@@ -1825,9 +1852,8 @@ button.home-share-invite {
   inset: 0;
   background: rgba(255,255,255,0.035);
 }
-/* 经期记录动作的图标（issue #159）：就是图例那段单日色带，同一组 .day-cell.period.period-single 与 .period-band。
-   这里只把它缩进圆盘、让色带铺满样本；颜色和胶囊形仍由色带自己的规则给。样本不接收点按，按压归外层按钮。
-   圆盘保留原来的玫瑰细描边，和欢乐时光圆盘的浅色描边成对 */
+/* 经期记录动作、详情标记与快捷按钮的单折流光丝缎缩略图（#332）：缩小时减少细丝数量、保留主辅束交叉与折内墨玉留白，全程静止；
+   样本不接收点按，按压与读屏归外层按钮。圆盘保留玫瑰细描边，和欢乐时光圆盘的浅色描边成对。 */
 .sample-plate {
   display: flex;
   align-items: center;
@@ -1848,8 +1874,19 @@ button.home-share-invite {
 .action-sample .period-band {
   top: 0;
   height: 100%;
-  background: rgba(255,171,159,0.6);
-  border-radius: var(--radius-full);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.action-sample .period-band::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 32' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%23FFAB9F' stop-opacity='.82'/%3E%3Cstop offset='0.5' stop-color='%23FFAB9F' stop-opacity='1'/%3E%3Cstop offset='1' stop-color='%23FFAB9F' stop-opacity='.82'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M4 14.5 C24 34.4 76 34.4 96 14.5 L96 17.5 C74 22.8 26 22.8 4 17.5 Z'/%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cpath stroke='%23FFFFFF' opacity='.46' stroke-width='1.2' d='M24 23.8 Q50 30.8 76 23.8'/%3E%3Cpath stroke='%23FFAB9F' opacity='1' stroke-width='3.4' d='M4 16 C24 .5 76 .5 96 16'/%3E%3Cpath stroke='%23FFFFFF' opacity='.56' stroke-width='1.4' d='M4 16 C24 .5 76 .5 96 16'/%3E%3C/g%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  pointer-events: none;
 }
 .legend-copy {
   flex: 1;
@@ -2179,5 +2216,9 @@ button.home-share-invite {
   /* 记录成功的 ♥ 只淡入、不缩放；色带本来就只动透明度，照常（issue #167） */
   .calendar-days .day-cell.record-feedback-memory .memory-mark {
     animation: fadeIn var(--duration-emphasis) var(--ease-out) var(--delay-return) both;
+  }
+  .calendar-days.calendar-emphasis-sheen-a .day-cell.selected.period .period-slot .period-band::after,
+  .calendar-days.calendar-emphasis-sheen-b .day-cell.selected.period .period-slot .period-band::after {
+    animation: none;
   }
 }

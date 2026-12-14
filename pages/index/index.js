@@ -27,6 +27,8 @@ const INFO_SHEET_NAMES = { legend: '日历图例', prediction: '预测说明', r
 // issue #165：翻月滑入的时长，与 app.wxss 的 --duration-enter 同值；这段时间内同方向再翻算接续。
 // tests/index-page.test.js 从 app.wxss 读出这个 token 卡住接续的边界，两边只改一处会失配
 const CALENDAR_FLIP_MS = 240
+// issue #332：选日单折流光扫光的时长，与 app.wxss 的 --duration-emphasis 同值；到点清理页面级扫光记号。
+const PERIOD_SHEEN_MS = 600
 const INITIAL_VIEW_DATE = new Date()
 const INITIAL_HOME_STATE = buildHomeCalendarState({
   year: INITIAL_VIEW_DATE.getFullYear(),
@@ -120,6 +122,10 @@ const homePage = withPageVisibility({
   _hasPrediction: INITIAL_HOME_STATE.days.some(day => day.isPredict),
   // 正在播的那段翻月滑入 { direction, startedAt }（issue #165）；挂在格子层上的类名记号是 data.calendarFlip
   _flipRun: null,
+  // 选日单折流光扫光的计时器与代际守卫（issue #332）
+  _periodSheenTimer: null,
+  _periodSheenSeq: 0,
+  _lastPeriodSheenToken: '',
   // 首次 onShow 没有弹层且 tabBar 已恢复时量一次；此后所有日历提交共用这份视口（#239）
   _pageViewport: null,
 
@@ -146,8 +152,11 @@ const homePage = withPageVisibility({
     calendarFlip: '',
     calendarRedirect: false,
     pageHidden: false,
-    // 一次性状态强调（today-a/today-b/predict-a/predict-b），只跟着触发它的那次日历提交（issue #165）
+    // 一次性状态强调（today-a/today-b/predict-a/predict-b/sheen-a/sheen-b），只跟着触发它的那次提交（issue #165、#332）
     calendarEmphasis: '',
+    // 选日单折流光扫光（issue #332）：只放页面级 data，不写入 days[]，避免点选日期重发整月格子。
+    periodSheenDate: '',
+    periodSheenToken: '',
     // 记录反馈：日期 → memory / period / both，只跟着那次变化的日历提交，首页隐藏时收掉（issue #167、#222）
     recordFeedback: {},
     ...calendarRenderState(INITIAL_HOME_STATE),
@@ -394,8 +403,11 @@ const homePage = withPageVisibility({
 
   refreshReducedMotion() {
     probeReducedMotion(this, reducedMotion => {
-      if (this.data.calendarReducedMotion !== reducedMotion) this.commitCalendar({ calendarReducedMotion: reducedMotion })
-      else this.syncDateDial()
+      if (this.data.calendarReducedMotion !== reducedMotion) {
+        const patch = { calendarReducedMotion: reducedMotion }
+        if (reducedMotion) Object.assign(patch, this.cancelPeriodSheen())
+        this.commitCalendar(patch)
+      } else this.syncDateDial()
     })
   },
 
@@ -449,6 +461,7 @@ const homePage = withPageVisibility({
         newRecordIds
       }, { fields, flip: invalidated ? 'none' : undefined })
     } else {
+      Object.assign(fields, this.cancelPeriodSheen())
       this.commitCalendar(this.withCalendarGeometry(fields))
     }
     if (state.pill) this.showSyncStatus(state.pill.text, state.pill)
@@ -543,7 +556,11 @@ const homePage = withPageVisibility({
   // 类名不变就不重播。进行中（CALENDAR_FLIP_MS 内）同方向再翻只换数据、动画接着播，接续不续期；
   // 反向从当前位移续接，播完再翻才从边缘进入。数据在同一次提交更新，动画不推迟操作。
   _calendarMarks({ flip, emphasis } = {}) {
-    const marks = { calendarEmphasis: emphasis ? nextCalendarToken(this.data.calendarEmphasis, emphasis) : '' }
+    const currentEmphasis = isPeriodSheenEmphasis(this.data.calendarEmphasis) ? '' : this.data.calendarEmphasis
+    const marks = {
+      ...this.cancelPeriodSheen(),
+      calendarEmphasis: emphasis ? nextCalendarToken(currentEmphasis, emphasis) : ''
+    }
     if (flip === 'none') {
       this._flipRun = null
       marks.calendarFlip = ''
@@ -563,12 +580,55 @@ const homePage = withPageVisibility({
   // 日历被换下（未绑定、加载失败画面）：回来时是新挂载的节点，带着旧记号会重播滑入、强调或记录成功反馈
   _clearedCalendarMarks() {
     this._flipRun = null
-    return { calendarFlip: '', calendarEmphasis: '', recordFeedback: {} }
+    this.cancelPeriodSheen()
+    return { calendarFlip: '', calendarEmphasis: '', periodSheenDate: '', periodSheenToken: '', recordFeedback: {} }
+  },
+
+  cancelPeriodSheen() {
+    this._periodSheenSeq += 1
+    if (this._periodSheenTimer) {
+      clearTimeout(this._periodSheenTimer)
+      this._periodSheenTimer = null
+    }
+    const patch = {}
+    if (this.data.periodSheenDate) patch.periodSheenDate = ''
+    if (this.data.periodSheenToken) patch.periodSheenToken = ''
+    if (isPeriodSheenEmphasis(this.data.calendarEmphasis)) patch.calendarEmphasis = ''
+    return patch
+  },
+
+  clearPeriodSheen() {
+    const patch = this.cancelPeriodSheen()
+    if (Object.keys(patch).length) this.setData(patch)
+  },
+
+  startPeriodSheen(date) {
+    this.cancelPeriodSheen()
+    const token = this._lastPeriodSheenToken === 'a' ? 'b' : 'a'
+    this._lastPeriodSheenToken = token
+    const seq = ++this._periodSheenSeq
+    const roomCode = this._calendarRoomCode
+    const timer = setTimeout(() => {
+      if (this._periodSheenSeq !== seq) return
+      this._periodSheenTimer = null
+      if (this._calendarRoomCode !== roomCode || this.data.periodSheenDate !== date) return
+      const patch = { periodSheenDate: '', periodSheenToken: '' }
+      if (isPeriodSheenEmphasis(this.data.calendarEmphasis)) patch.calendarEmphasis = ''
+      this.setData(patch)
+    }, PERIOD_SHEEN_MS)
+    if (timer && typeof timer.unref === 'function') timer.unref()
+    this._periodSheenTimer = timer
+    return {
+      periodSheenDate: date,
+      periodSheenToken: token,
+      calendarEmphasis: `sheen-${token}`
+    }
   },
 
   // WXS 已在视图层完成阻尼跟手与回弹；只有过阈值才到这里，页面仍只做一次既有翻月更新。
   onCalendarSwipe(detail) {
     if (this.data.pageHidden || this.data.pageObscured || this.data.noRoom) return
+    this.clearPeriodSheen()
     const decision = util.decideMonthSwipe(detail && detail.dx, detail && detail.dy)
     if (decision === 'next') this.nextMonth()
     else if (decision === 'prev') this.prevMonth()
@@ -578,6 +638,7 @@ const homePage = withPageVisibility({
     if (recapMounted(this.data)) return
     const { year, month } = this.data
     homepageSheets(this).open('monthPicker', {
+      ...this.cancelPeriodSheen(),
       jumpMonth: month,
       ...buildJumpYearState(year)
     })
@@ -659,6 +720,7 @@ const homePage = withPageVisibility({
       stop()
       return Promise.resolve()
     }
+    this.clearPeriodSheen()
     const task = this.loadRecords()
     return Promise.resolve(task).then(stop, stop)
   },
@@ -666,12 +728,18 @@ const homePage = withPageVisibility({
   goBind() { wx.redirectTo({ url: '/pages/bind/bind' }) },
 
   openLegendSheet() {
-    homepageSheets(this).open('infoSheet', infoSheetContent('legend'))
+    homepageSheets(this).open('infoSheet', {
+      ...this.cancelPeriodSheen(),
+      ...infoSheetContent('legend')
+    })
   },
 
   openPredictionSheet() {
     if (!this.isCurrentHomeRoom()) return
-    homepageSheets(this).open('infoSheet', infoSheetContent('prediction'))
+    homepageSheets(this).open('infoSheet', {
+      ...this.cancelPeriodSheen(),
+      ...infoSheetContent('prediction')
+    })
   },
 
   isCurrentRecapRoom() {
@@ -690,9 +758,12 @@ const homePage = withPageVisibility({
     if (!this.isCurrentRecapRoom()) return
     const revision = e.currentTarget.dataset.revision
     if (revision !== undefined && Number(revision) !== this.data.recapEntryRevision) return
-    homepageSheets(this).open('infoSheet', infoSheetContent('recap', {
-      monthlyRecap: this.recapContent()
-    }))
+    homepageSheets(this).open('infoSheet', {
+      ...this.cancelPeriodSheen(),
+      ...infoSheetContent('recap', {
+        monthlyRecap: this.recapContent()
+      })
+    })
   },
 
   recapContent() {
@@ -760,20 +831,28 @@ const homePage = withPageVisibility({
 
   onCalendarCancel(detail) {
     this._cancelledTouchAt = detail.timeStamp
+    if (detail && detail.timeStamp != null) this.clearPeriodSheen()
   },
 
   onDayTap(e) {
     if (this.data.pageHidden || this.data.noRoom) return
     // 取消后平台可能迟一帧补发 tap。新触摸会主动解除，读屏点按也不会被长期锁住。
+    const fromReview = Boolean(e.currentTarget.dataset.side)
     if (this._cancelledTouchAt != null && e.timeStamp >= this._cancelledTouchAt &&
-        e.timeStamp - this._cancelledTouchAt < CALENDAR_FLIP_MS && !e.currentTarget.dataset.side) return
+        e.timeStamp - this._cancelledTouchAt < CALENDAR_FLIP_MS && !fromReview) return
     const date = e.currentTarget.dataset.date
     if (!Object.prototype.hasOwnProperty.call(this._dayDetailsByDate, date) || this.data.pageObscured) return
     if (date === this._explicitDate) return this.openSelectedDay()
     if (!this.isCurrentHomeRoom()) return
     this._targetDay = util.parseDate(date).getDate()
     this._explicitDate = date
-    this.commitCalendar(buildDaySelection(date, this._dayDetailsByDate, this._calendarToday, this._reviewDates))
+    const day = (this.data.days || []).find(item => !item.isEmpty && item.date === date)
+    const shouldSheen = Boolean(day && day.isPeriod) && !fromReview && !this.data.calendarReducedMotion
+    const sheenPatch = shouldSheen ? this.startPeriodSheen(date) : this.cancelPeriodSheen()
+    this.commitCalendar({
+      ...buildDaySelection(date, this._dayDetailsByDate, this._calendarToday, this._reviewDates),
+      ...sheenPatch
+    })
   },
 
   onReviewTap(e) {
@@ -792,10 +871,19 @@ const homePage = withPageVisibility({
   },
 
   openSelectedDay() {
-    if (recapMounted(this.data) || !this.isCurrentHomeRoom()) return
+    if (recapMounted(this.data) || !this.isCurrentHomeRoom()) {
+      this.clearPeriodSheen()
+      return
+    }
     const date = this.data.selectedDate
-    if (!this._dayDetailsByDate[date] || this.data.dayActionsVisible) return
-    homepageSheets(this).open('dayActions', this.selectedDayState(date))
+    if (!this._dayDetailsByDate[date] || this.data.dayActionsVisible) {
+      this.clearPeriodSheen()
+      return
+    }
+    homepageSheets(this).open('dayActions', {
+      ...this.cancelPeriodSheen(),
+      ...this.selectedDayState(date)
+    })
   },
 
   dayDetailForTap(e) {
@@ -871,6 +959,7 @@ const homePage = withPageVisibility({
     homepageSheets(this).dismiss()
     const reset = this.releaseDateDial()
     if (this.data.dialPainted) this.setData(reset)
+    this.clearPeriodSheen()
     this.clearRecordFeedback()
     this.dismissSeenPartnerWelcome()
   },
@@ -883,6 +972,7 @@ const homePage = withPageVisibility({
 
   onUnload() {
     homepageSheets(this).dismiss({ all: true })
+    this.cancelPeriodSheen()
     this._dialReady = false
     this.releaseDateDial()
     if (this._unsubscribeRecords) this._unsubscribeRecords()
@@ -931,6 +1021,10 @@ Page(homePage)
 // 日历动画记号在 a、b 间交替：同一段动画要从头再播，类名必须变（issue #165）
 function nextCalendarToken(current, kind) {
   return `${kind}-${typeof current === 'string' && current.endsWith('-a') ? 'b' : 'a'}`
+}
+
+function isPeriodSheenEmphasis(value) {
+  return typeof value === 'string' && value.startsWith('sheen-')
 }
 
 function buildJumpYearState(year, today = new Date()) {

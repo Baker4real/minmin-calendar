@@ -389,16 +389,139 @@ async function checkLegend(page, width, density, css) {
     const header = document.querySelector('.sheet-drag-zone')
     const top = header.getBoundingClientRect().top
     body.scrollTop = body.scrollHeight
+    const legendPeriod = body.querySelector('.legend-sample.period .period-band')
+    const lpStyle = getComputedStyle(legendPeriod)
+    const lpBefore = getComputedStyle(legendPeriod, '::before')
+    const lpAfter = getComputedStyle(legendPeriod, '::after')
     return { slots: body.querySelectorAll('.legend-sample').length, lunars: body.querySelectorAll('.legend-sample .day-lunar').length,
       scroll: body.scrollTop, last: last.textContent, lastVisible: last.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 1,
       fixed: top === header.getBoundingClientRect().top, background: getComputedStyle(document.body).overflow,
-      shield: document.elementFromPoint(innerWidth / 2, 30).classList.contains('day-sheet-mask') }
+      shield: document.elementFromPoint(innerWidth / 2, 30).classList.contains('day-sheet-mask'),
+      legendPeriodStatic: lpStyle.backgroundColor === 'rgba(0, 0, 0, 0)' && lpStyle.borderTopLeftRadius === '0px' &&
+        (lpBefore.backgroundImage.match(/url\("data:/g) || []).length === 3 &&
+        lpBefore.animationName === 'none' && lpAfter.content === 'none' && lpAfter.animationName === 'none' }
   })
   assert.deepEqual({ ...flow, scroll: flow.scroll > 0 }, { slots: 7, lunars: density === 'full' ? 7 : 0, scroll: true,
-    last: '更多用法请前往「设置 → 使用说明」。', lastVisible: true, fixed: true, background: 'hidden', shield: true })
+    last: '更多用法请前往「设置 → 使用说明」。', lastVisible: true, fixed: true, background: 'hidden', shield: true,
+    legendPeriodStatic: true })
   await page.screenshot({ path: path.join(out, `${width}-${density}-legend-end.png`) })
   await page.setViewportSize({ width, height: 932 })
   return flow
+}
+
+async function checkThumbnailsAndSheen(page, width, density, css, state) {
+  const sampleHtml = `<div class="action-sample day-cell period period-single calendar-density-${density}"><div class="period-band"></div></div>`
+  const quickAndSheetHtml = `
+    <div class="quick-actions">
+      <div class="quick-btn button-primary"><div class="quick-icon sample-plate">${sampleHtml}</div><span class="quick-text">记经期</span></div>
+    </div>
+    <div class="day-action-sheet" style="margin-top:16px">
+      <div class="day-detail-list">
+        <div class="day-detail-row period-detail"><div class="detail-marker">${sampleHtml}</div><div class="detail-copy"><span class="detail-title">经期</span></div></div>
+      </div>
+      <div class="sheet-actions">
+        <div class="sheet-action"><div class="sheet-action-icon sample-plate">${sampleHtml}</div><div class="sheet-action-copy"><span class="sheet-action-title">记经期</span></div></div>
+      </div>
+    </div>`
+  const sheenGrid = grid({ ...state, selectedDate: mayPrefix + '04', calendarEmphasis: 'sheen-a' }, density, width, 932)
+
+  // Render under reducedMotion: reduce first so .page is at 100% opacity (no pageEnter fade-in) for pixel contrast proof
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setContent(`<style>${css}body{margin:0}</style><div class="page"><div class="content">${sheenGrid}${quickAndSheetHtml}</div></div>`)
+  await page.evaluate(() => document.fonts.ready)
+
+  const reduced = await page.evaluate(selected => {
+    const band = document.querySelector('[data-date="' + selected + '"] .period-band')
+    const after = getComputedStyle(band, '::after')
+    const samples = [
+      ['quick', '.quick-icon.sample-plate .action-sample'],
+      ['detail', '.detail-marker .action-sample'],
+      ['action', '.sheet-action-icon.sample-plate .action-sample']
+    ].map(([name, selector]) => {
+      const host = document.querySelector(selector)
+      const part = host.querySelector('.period-band')
+      const cssBand = getComputedStyle(part)
+      const before = getComputedStyle(part, '::before')
+      const partAfter = getComputedStyle(part, '::after')
+      return {
+        name,
+        box: part.getBoundingClientRect().toJSON(),
+        pointerEvents: getComputedStyle(host).pointerEvents,
+        bg: cssBand.backgroundColor,
+        radius: cssBand.borderTopLeftRadius,
+        hasSvg: /^url\("data:image\/svg\+xml,/.test(before.backgroundImage),
+        beforeAnim: before.animationName,
+        afterContent: partAfter.content,
+        afterAnim: partAfter.animationName
+      }
+    })
+    return { animationName: after.animationName, opacity: after.opacity, samples }
+  }, mayPrefix + '04')
+  assert.equal(reduced.animationName, 'none', `${width} ${density}: sheen animation stops under reduced motion`)
+  assert.equal(reduced.opacity, '0', `${width} ${density}: sheen stays hidden under reduced motion`)
+
+  // Pixel proof of the three simplified single-fold silk thumbnails (quick jade disc, day-detail marker, day-action icon)
+  const painted = await Jimp.read(await page.screenshot({ fullPage: true }))
+  await page.screenshot({ path: path.join(out, `${width}-${density}-thumbnails.png`), clip: { x: 0, y: Math.max(0, Math.floor(reduced.samples[0].box.y) - 24), width, height: 240 } })
+  await page.addStyleTag({ content: '.action-sample .period-band{visibility:hidden}' })
+  const ground = await Jimp.read(await page.screenshot({ fullPage: true }))
+  const against = (x, y) => contrastRatio(point(painted, x, y), point(ground, x, y))
+
+  const sampleMetrics = {}
+  for (const sample of reduced.samples) {
+    assert.equal(sample.pointerEvents, 'none', `${sample.name}: thumbnail ignores pointer events`)
+    assert.equal(sample.bg, 'rgba(0, 0, 0, 0)', `${sample.name}: thumbnail has no solid pink backing`)
+    assert.equal(sample.radius, '0px', `${sample.name}: thumbnail has no pill cap`)
+    assert.equal(sample.hasSvg, true, `${sample.name}: thumbnail paints inline single-fold silk SVG`)
+    assert.equal(sample.beforeAnim, 'none', `${sample.name}: thumbnail stays static`)
+    assert.equal(sample.afterContent, 'none', `${sample.name}: thumbnail never mounts sheen`)
+    assert.equal(sample.afterAnim, 'none')
+
+    const { x, y, width: bw, height: bh } = sample.box
+    const cx = Math.floor(x + bw / 2)
+    const y0 = Math.floor(y)
+    const y1 = Math.ceil(y + bh)
+    const column = []
+    for (let py = y0; py < y1; py++) column.push(against(cx, py))
+    const half = Math.floor(column.length / 2)
+    const topPeak = Math.max(...column.slice(0, half))
+    const bottomPeak = Math.max(...column.slice(half))
+    const mid0 = Math.floor(column.length * 0.35)
+    const mid1 = Math.max(mid0 + 1, Math.ceil(column.length * 0.65))
+    const interiorMin = Math.min(...column.slice(mid0, mid1))
+    assert.ok(Math.max(topPeak, bottomPeak) >= 3, `${width} ${density} ${sample.name}: peak contrast ${Math.max(topPeak, bottomPeak).toFixed(2)} < 3:1`)
+    assert.ok(topPeak >= 1.8 && bottomPeak >= 2.4, `${width} ${density} ${sample.name}: crossing contour lost (top=${topPeak.toFixed(2)}, bottom=${bottomPeak.toFixed(2)})`)
+    assert.ok(interiorMin < Math.min(topPeak, bottomPeak), `${width} ${density} ${sample.name}: center dark void collapsed (${interiorMin.toFixed(2)} vs ${topPeak.toFixed(2)}/${bottomPeak.toFixed(2)})`)
+    sampleMetrics[sample.name] = { topPeak, bottomPeak, interiorMin }
+  }
+
+  // Under full motion, sheen animates strictly on the selected period fold and stays off neighbors and thumbnails
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const check = await page.evaluate(selected => {
+    const inspectAfter = selector => {
+      const band = document.querySelector(selector + ' .period-band')
+      const after = getComputedStyle(band, '::after')
+      return { content: after.content, animationName: after.animationName, animationDuration: after.animationDuration, pointerEvents: after.pointerEvents }
+    }
+    const thumbAnims = [...document.querySelectorAll('.action-sample .period-band')].map(band => ({
+      before: getComputedStyle(band, '::before').animationName,
+      after: getComputedStyle(band, '::after').animationName
+    }))
+    return {
+      selectedSheen: inspectAfter('[data-date="' + selected + '"]'),
+      neighborSheen: inspectAfter('[data-date="2026-05-05"]'),
+      thumbAnims
+    }
+  }, mayPrefix + '04')
+  assert.notEqual(check.selectedSheen.content, 'none', `${width} ${density}: selected period cell mounts sheen ::after`)
+  assert.equal(check.selectedSheen.animationName, 'periodSilkSheen')
+  assert.equal(check.selectedSheen.animationDuration, '0.6s')
+  assert.equal(check.selectedSheen.pointerEvents, 'none')
+  assert.equal(check.neighborSheen.content, 'none', `${width} ${density}: adjacent period cell stays unlit`)
+  assert.equal(check.neighborSheen.animationName, 'none')
+  assert.deepEqual(check.thumbAnims, Array(3).fill({ before: 'none', after: 'none' }))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  return { selectedSheen: check.selectedSheen, reduced: { animationName: reduced.animationName, opacity: reduced.opacity }, sampleMetrics }
 }
 
 async function checkJadeCalendar(page, width, css) {
@@ -417,6 +540,7 @@ async function checkJadeCalendar(page, width, css) {
   for (const density of ['compact', 'full']) {
     measures[density] = await checkDense(page, width, density, css, state)
     measures[density].legend = await checkLegend(page, width, density, css)
+    measures[density].thumbnailsAndSheen = await checkThumbnailsAndSheen(page, width, density, css, state)
   }
   fs.writeFileSync(path.join(out, `${width}-measures.json`), JSON.stringify(measures, null, 2) + '\n')
   return measures
