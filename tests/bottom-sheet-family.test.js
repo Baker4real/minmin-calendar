@@ -337,3 +337,65 @@ test('shared bottom sheet calls keep template data flat for the WXML compiler', 
     )
   }
 })
+
+function findSameTickScrollIntoViewConflicts(wxml) {
+  const { wxmlElementTree } = require('./wxmlTemplate')
+  const expressions = value => [...String(value || '').matchAll(/\{\{([\s\S]*?)\}\}/g)].map(m => m[1])
+  const valueBranches = expr => {
+    const q = expr.indexOf('?')
+    if (q === -1) return [expr]
+    return expr.slice(q + 1).split(':')
+  }
+  const valuePaths = attr => [...new Set(
+    expressions(attr)
+      .flatMap(valueBranches)
+      .flatMap(branch => [...branch.matchAll(/\b[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+\b/g)].map(m => m[0]))
+  )]
+  const conflicts = []
+  function walkDescendants(node, scrollPaths, scrollExpr) {
+    for (const child of node.children || []) {
+      const idAttr = child.attrs && child.attrs.id
+      if (idAttr && idAttr.includes('{{')) {
+        const childPaths = valuePaths(idAttr)
+        const shared = scrollPaths.filter(p => childPaths.includes(p))
+        if (shared.length) conflicts.push({ scrollExpr, idAttr, shared })
+      }
+      walkDescendants(child, scrollPaths, scrollExpr)
+    }
+  }
+  function visit(nodes) {
+    for (const node of nodes || []) {
+      const siv = node.tag === 'scroll-view' && node.attrs && node.attrs['scroll-into-view']
+      if (siv && siv.includes('{{')) {
+        const scrollPaths = valuePaths(siv)
+        if (scrollPaths.length) walkDescendants(node, scrollPaths, siv)
+      }
+      visit(node.children)
+    }
+  }
+  visit(wxmlElementTree(wxml))
+  return conflicts
+}
+
+test('scroll-view scroll-into-view never shares the same dynamic binding as a descendant conditional id', () => {
+  const buggy = `<scroll-view scroll-y="{{true}}" scroll-into-view="{{monthlyRecap.cursor.index < 0 ? '' : monthlyRecap.cursor.anchor}}"><view id="{{monthlyRecap.cursor.index == index ? monthlyRecap.cursor.anchor : ''}}"></view></scroll-view>`
+  const bugHits = findSameTickScrollIntoViewConflicts(buggy)
+  assert.equal(bugHits.length, 1, 'negative control must catch same-tick dynamic id + scroll-into-view race')
+  assert.deepEqual(bugHits[0].shared, ['monthlyRecap.cursor.anchor'])
+
+  const wxmlFiles = []
+  const scan = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) scan(full)
+      else if (entry.name.endsWith('.wxml')) wxmlFiles.push(path.relative(repoRoot, full).replaceAll('\\', '/'))
+    }
+  }
+  scan(path.join(repoRoot, 'pages'))
+  assert.ok(wxmlFiles.length > 0)
+  for (const file of wxmlFiles) {
+    const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+    const hits = findSameTickScrollIntoViewConflicts(raw)
+    assert.deepEqual(hits, [], `${file} must commit descendant dynamic id before updating scroll-into-view`)
+  }
+})

@@ -339,7 +339,7 @@ P02 完整/静态选日 P95 为 37.17/45.00ms，翻月 P95 为 41.00/41.92ms，�
 
 ## 2026-12-14：月刻 · 墨玉全站精修与流光丝缎（#329，#330–#346）
 
-本地集成分支 `spec/329-jade-silk-polish` 完成 17 张子票（`#330`–`#346`），覆盖[父规格](specs/2026-12-14-jade-silk-polish.md)全部 28 条故事。云函数、Room 协议与预测算法不变；仅保留在本地集成分支，未合入 `main`、未推送、未发布部署、未关闭 GitHub Issue。
+已以 `--ff-only` 将 `spec/329-jade-silk-polish` 合入 `main` 并推送至 `origin/main`（提交 `211c6a5aeef34cf59b610b22d39be21fbd3f45b0`，CI `49245843153` `success`），17 张子票（`#330`–`#346`）与父票 `#329` 均已附脱敏证据并以 `completed` 关闭，覆盖[父规格](specs/2026-12-14-jade-silk-polish.md)全部 28 条故事；临时分支已删除。云函数、Room 协议与预测算法不变；未上传小程序或部署云函数。
 
 业务提交 `824ba3c5ba385eb9bbc167b662c3766b95d87c2c`，微信编译源码 SHA-256 `9cbb89b72631fb31eeb128135ac5cab7c80358a9745b7106a48fcb382a783f82`。
 
@@ -348,3 +348,11 @@ P02 完整/静态选日 P95 为 37.17/45.00ms，翻月 P95 为 41.00/41.92ms，�
 - **评审与实机模拟器复核（#346 及双轴评审修复）**　新增 `tests/jade-silk-integration.test.js`（5 项全链路故事集成测试）并同步收敛 `DESIGN.md`、`docs/motion-and-interaction.md` 与 `CONTEXT.md`。初轮微信开发者工具（当前模拟器 `390×762` / `390×844`，替身 Room `ABC123`）17 屏目检与双轴评审发现 `.vinyl-details` 在微信同拍更新子项 `id` 与 `scroll-into-view` 时未随步进滚动等 5 项问题；改用两拍提交（首拍挂载子行 `id` 并清空 `scroll-into-view`，渲染回调校验版本/状态/房间后再下发锚点）及相应 CSS/去重/布局回归修复后，复测实机模拟器步进至 `12日 · 4 / 5`（`scrollTop: 107`，当前行 `630..664` 居中落于列表 `610..708` 内）与 `3日 · 5 / 5`（`已是末条`）截图目检均通过；独立复审（Standards + Spec + Post-Fix Reviewer）全部 PASS。
 - **验证账本**　当前源码指纹 `9cbb89b72631fb31eeb128135ac5cab7c80358a9745b7106a48fcb382a783f82` 下：`npm run devtools:aesthetic-proof`（paired/waiting）PASS，`npm run devtools:sheet-proof`（`390×762` / `390×844`、帮助原滚动 `110px`、`scroll=60/1969`、`Settings=closed`、`Home=follow`、`reset=reset`、`restore=true`）PASS，替身 E2E 截图与滚回测量 PASS，结束后存储、云接口、私有配置与编译探针均已还原清除。完整 `npm run verify`（依赖、238 个脚本语法、2093/2093 项测试、UTC+Asia/Taipei 双时区、Room 产物、320/375/390/430 四宽坐标回归含快捷按钮不截断检查）、12 项独立 Playwright 离线验证脚本、`npm run assets:check` 与 `git diff --check` 均通过。
 - **未验证范围**　物理真机实测、系统 VoiceOver/TalkBack 读屏实听、真实软键盘顶起与滚轮物理惯性、真实双人云端协作写入与对外分享、系统级减弱动效开关，以及其他机型模拟器（按项目边界默认仅验收当前机型）。
+
+### 2026-12-14 retro 与 neat-freak 收尾
+
+基于本次 `#329` 全链路会话复盘落地 4 项确定性护栏与工具加固，并完成知识与工作区收尾：
+
+- **工具与护栏加固**：`tests/tools/runtimeProbe.mjs` 增加参数解析与负控（同时支持 `--out <路径>` 与位置参数，未知选项或旗标形路径以退出码 2 拒绝且不写杂散文件）；`tests/tools/ticketClosureEvidence.cjs` 跳过 64 位 SHA-256 代码块以避免误报紧邻的 `docs/` 行号链接；`tests/bottom-sheet-family.test.js` 增加全仓 `.wxml` 静态守卫，禁止 `<scroll-view scroll-into-view>` 与子孙条件 `id` 绑定同一动态表达式（防微信同拍不滚动）；`tests/tools/devtoolsStandin.mjs` 的 `--restore` 支持在恢复快照缺失时仅清理孤立合成房码 `ABC123`（不动真实房码），并在 `docs/devtools-verification.md` 补录单会话组合顺序与 DevTools WebView `SelectorQuery.fields({ node: true })` 边界。
+- **文档与知识对齐**：`PRODUCT.md` 视觉规范名称由旧名 `Aurora Bloom` 同步为 `月刻 · 墨玉`；同步本机项目记忆与知识库 `微信小程序共享模板 WXS 作用域与原生弹层滚动`。
+- **验证与不变界**：本轮仅改测试工具与文档，应用业务源码 SHA-256 保持 `9cbb89b72631fb31eeb128135ac5cab7c80358a9745b7106a48fcb382a783f82` 不变，上文 `#329` 当前模拟器运行态证据继续有效；完整 `npm run verify`（依赖、238 个语法文件、2096/2096 项测试、双时区、Room 产物、四宽坐标回归）、`npm run assets:check` 与 `git diff --check` 全通过。未上传小程序或部署云函数。

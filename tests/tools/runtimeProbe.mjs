@@ -22,8 +22,37 @@ function restorePrivateConfig(projectPath, restore) {
   writeFileSync(file, JSON.stringify(config, null, 2) + '\n')
 }
 
+export class RuntimeProbeUsageError extends Error {}
+
+export function parseRuntimeProbeArgs(argv) {
+  const args = [...argv]
+  const action = args.shift()
+  if (action !== 'prepare' && action !== 'clean') {
+    throw new RuntimeProbeUsageError('Use prepare [--out <proofFile> | <proofFile>] or clean [--out <proofFile> | <proofFile>]')
+  }
+  let proofFile
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i]
+    if (token === '--out') {
+      const next = args[i + 1]
+      if (!next || next.startsWith('-')) throw new RuntimeProbeUsageError('--out requires a file path')
+      if (proofFile !== undefined) throw new RuntimeProbeUsageError('proofFile specified more than once')
+      proofFile = next
+      i += 1
+      continue
+    }
+    if (token.startsWith('-')) throw new RuntimeProbeUsageError(`unknown option: ${token}`)
+    if (proofFile !== undefined) throw new RuntimeProbeUsageError(`unexpected argument: ${token}`)
+    proofFile = token
+  }
+  return { action, proofFile }
+}
+
 export function runtimeProbeCommand(action, proofFile = path.join(root, '.scratch/runtime-probe.json'), projectPath = root) {
   const projectRoot = path.resolve(projectPath)
+  if (typeof proofFile === 'string' && proofFile.startsWith('-')) {
+    throw new RuntimeProbeUsageError(`invalid proofFile path: ${proofFile}`)
+  }
   const proofPath = path.resolve(proofFile)
   if (action === 'prepare') {
     mkdirSync(path.dirname(proofPath), { recursive: true })
@@ -62,6 +91,11 @@ export function runtimeProbeCommand(action, proofFile = path.join(root, '.scratc
   return { status: 'cleaned', privateConfigRestored }
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { console.log(JSON.stringify(runtimeProbeCommand(process.argv[2], process.argv[3]))) }
-  catch (error) { console.error(error.message); process.exitCode = 1 }
+  try {
+    const { action, proofFile } = parseRuntimeProbeArgs(process.argv.slice(2))
+    console.log(JSON.stringify(runtimeProbeCommand(action, proofFile)))
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = error instanceof RuntimeProbeUsageError ? 2 : 1
+  }
 }

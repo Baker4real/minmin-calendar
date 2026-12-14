@@ -326,3 +326,60 @@ test('standin discards a post-capture truncated scan without evidence and recove
   assert.equal(classifyCaptureEvidence(recovered, context), 'current')
   assert.equal(fs.readFileSync(path.join(outDir, 'captures.jsonl'), 'utf8').trim().split('\n').length, 1)
 })
+
+test('recoverStaleRun clears orphaned synthetic ABC123 room only when --restore fallback is enabled and leaves real rooms untouched', async t => {
+  const { recoverStaleRun } = await loadModule('tests/tools/devtoolsStandin.mjs')
+  const root = project(t)
+  const recoveryFile = path.join(root, 'missing-recovery.json')
+
+  let connected = 0
+  const silent = await recoverStaleRun({
+    recoveryFile,
+    connect: async () => { connected += 1; throw new Error('should not connect') }
+  })
+  assert.deepEqual(silent, { recovered: false })
+  assert.equal(connected, 0)
+
+  const makeMockConnect = initialRoom => {
+    const store = initialRoom ? { roomCode: initialRoom } : {}
+    let route = 'pages/bind/bind'
+    let disconnected = 0
+    let relaunched = 0
+    const connect = async () => ({
+      mp: {
+        async evaluate(fn, ...args) {
+          const prevWx = global.wx
+          global.wx = {
+            getStorageSync: k => store[k] || '',
+            removeStorageSync: k => { delete store[k] }
+          }
+          try { return fn(...args) } finally { global.wx = prevWx }
+        },
+        async currentPage() { return { path: route } },
+        async callWxMethod(name, opts) {
+          if (name === 'reLaunch') {
+            relaunched += 1
+            route = String(opts?.url || '').replace(/^\//, '')
+          }
+        },
+        disconnect() { disconnected += 1 }
+      }
+    })
+    return { store, connect, stats: () => ({ disconnected, relaunched }) }
+  }
+
+  const real = makeMockConnect('REAL99')
+  const realOutcome = await recoverStaleRun({ recoveryFile, allowSyntheticFallback: true, connect: real.connect })
+  assert.deepEqual(realOutcome, { recovered: false })
+  assert.equal(real.store.roomCode, 'REAL99')
+  assert.equal(real.stats().disconnected, 1)
+
+  const orphan = makeMockConnect('ABC123')
+  const orphanOutcome = await recoverStaleRun({ recoveryFile, allowSyntheticFallback: true, connect: orphan.connect })
+  assert.equal(orphanOutcome.recovered, true)
+  assert.equal(orphanOutcome.mode, 'orphaned-standin-cleared')
+  assert.equal(orphanOutcome.relaunched, true)
+  assert.equal(orphan.store.roomCode, undefined)
+  assert.equal(orphan.stats().disconnected, 1)
+  assert.equal(orphan.stats().relaunched, 1)
+})

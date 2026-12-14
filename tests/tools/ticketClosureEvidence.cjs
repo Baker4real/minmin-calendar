@@ -145,7 +145,7 @@ function run(options) {
         if (!names.length) continue
         const nameMatch = names[names.length - 1]
         const name = nameMatch[1].trim()
-        if (/^[0-9a-fA-F]{40}$/.test(name) || /^tests[\\/]/.test(name)) continue
+        if (/^[0-9a-fA-F]{40}$|^[0-9a-fA-F]{64}$/.test(name) || /^tests[\\/]/.test(name)) continue
         const between = before.slice(nameMatch.index + nameMatch[0].length)
         if (between.includes('http')) continue
         const key = `${markdownFile}\0${match[0]}\0${name}`

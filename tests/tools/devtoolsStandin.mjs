@@ -1325,16 +1325,48 @@ export async function withStandin(options, fn) {
   return { result, report }
 }
 
+function clearOrphanedStandinRoom(fakeCode) {
+  var current = ''
+  try { current = String(wx.getStorageSync('roomCode') || '').trim().toUpperCase() } catch (e) {}
+  var hadSyntheticRoom = current === fakeCode
+  if (hadSyntheticRoom) {
+    try { wx.removeStorageSync('roomCode') } catch (e) {}
+  }
+  var desc = Object.getOwnPropertyDescriptor(wx, '__standinState')
+  var st = desc && desc.value
+  var cloud = 'no-stub-present'
+  if (st && st.original) {
+    Object.defineProperty(wx, 'cloud', st.original)
+    try { delete wx.__standinState } catch (e) {}
+    cloud = 'restored'
+  }
+  var after = ''
+  try { after = String(wx.getStorageSync('roomCode') || '').trim().toUpperCase() } catch (e) {}
+  return { hadSyntheticRoom: hadSyntheticRoom, cleared: hadSyntheticRoom && after !== fakeCode, cloud: cloud }
+}
+
 // Puts back the storage snapshot of a run that died before close() (hard kill, closed DevTools) and
 // removes its stub. Refuses while the owning process is still alive.
-export async function recoverStaleRun({ ws = DEFAULT_WS, recoveryFile = DEFAULT_RECOVERY } = {}) {
+export async function recoverStaleRun({ ws = DEFAULT_WS, recoveryFile = DEFAULT_RECOVERY, allowSyntheticFallback = false, connect = connectBounded } = {}) {
   const saved = readRecovery(recoveryFile)
-  if (!saved || !saved.active) return { recovered: false }
+  if (!saved || !saved.active) {
+    if (!allowSyntheticFallback) return { recovered: false }
+    const { mp } = await connect(ws)
+    try {
+      const outcome = await bounded(mp.evaluate(clearOrphanedStandinRoom, FAKE_ROOM_CODE), 15000, 'clear orphaned stand-in')
+      if (!outcome || (!outcome.hadSyntheticRoom && outcome.cloud === 'no-stub-present')) return { recovered: false }
+      let relaunched = false
+      try { await relaunchHome(mp); relaunched = true } catch (error) { warn(`reLaunch ${HOME} after synthetic clear failed: ${error.message}`) }
+      return { recovered: true, mode: 'orphaned-standin-cleared', cloud: outcome.cloud, relaunched }
+    } finally {
+      mp.disconnect()
+    }
+  }
   if (saved.pid !== process.pid && pidAlive(saved.pid)) {
     throw new StandinAbort(`stand-in run pid ${saved.pid} is still active (${recoveryFile})`)
   }
   warn(`run pid ${saved.pid} (started ${saved.startedAt}) did not restore; restoring its storage snapshot now`)
-  const { mp } = await connectBounded(ws)
+  const { mp } = await connect(ws)
   try {
     const result = await bounded(mp.evaluate(restoreRealState, saved.entries, true), 15000, 'restore')
     const after = await bounded(mp.evaluate(readStorageEntries), 15000, 'read storage')
@@ -1456,8 +1488,8 @@ async function main() {
     if (next && !next.startsWith('--')) { args[key] = next; i++ } else args[key] = true
   }
   if (args.restore) {
-    const outcome = await recoverStaleRun({ ws: args.ws })
-    log(outcome.recovered ? `restore done; reLaunched ${HOME}=${outcome.relaunched}` : 'no active recovery snapshot; nothing to restore')
+    const outcome = await recoverStaleRun({ ws: args.ws, allowSyntheticFallback: true })
+    log(outcome.recovered ? `restore done (${outcome.mode || 'snapshot'}); reLaunched ${HOME}=${outcome.relaunched}` : 'no active recovery snapshot or orphaned stand-in room; nothing to restore')
     return
   }
   if (args.demo) return demo(args)

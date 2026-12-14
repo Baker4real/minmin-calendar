@@ -185,8 +185,10 @@ test('rejects missing images and traversal even when the traversal target exists
 
 test('does not mistake SHA or tests-path code spans for test names', t => {
   const { root, comments } = fixture(t)
+  const sha256 = 'b'.repeat(64)
   const comment = write(comments, 'non-tests.md', [
     `\`${commit}\` ${blob('tests/example.test.js', 1)}`,
+    `\`${sha256}\` [验证日志](${blob('docs/verification-log.md', 10)})`,
     `\`tests/example.test.js\` ${blob('tests/example.test.js', 1)}`,
     ''
   ].join('\n'))
@@ -195,6 +197,11 @@ test('does not mistake SHA or tests-path code spans for test names', t => {
   assert.equal(status, 0)
   assert.equal(report.namedTests, 0)
   assert.deepEqual(report.failures, [])
+
+  const bad = write(comments, 'bad-doc-test.md', `\`real test title\` [验证日志](${blob('docs/verification-log.md', 10)})\n`)
+  const rejected = run(root, [bad])
+  assert.equal(rejected.status, 1)
+  assert.equal(rejected.report.failures[0].type, 'test-path')
 })
 
 test('rejects a current-image count mismatch without deduplicating markers', t => {
