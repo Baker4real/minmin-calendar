@@ -61,7 +61,7 @@ test('period status reuses the shared three-column inset track and rose-glass th
     'repeat(3, minmax(0, 1fr))'
   )
   const track = declarations(WXSS, '.status-options')
-  assert.equal(track.background, 'rgba(21,20,26,0.88)')
+  assert.equal(track.background, 'rgba(10,27,27,0.88)')
   assert.equal(track.border, '1px solid rgba(255,255,255,0.08)')
   assert.equal(track['box-shadow'], 'inset 0 2rpx 6rpx rgba(0,0,0,0.28)')
   assert.equal(
@@ -121,7 +121,7 @@ test('period symptom selection uses a quiet rose outline and both chip glows fad
     assert.ok(glow, `.${chipName} owns a pseudo-element glow`)
     assert.equal(glow.decls.opacity, '0')
     assert.equal(glow.decls['pointer-events'], 'none')
-    assert.equal(glow.decls['box-shadow'], '0 0 18rpx rgba(255,171,159,0.22)')
+    assert.equal(glow.decls['box-shadow'], '0 0 10rpx rgba(255,171,159,0.12)')
     assert.equal(glow.decls.transition, 'opacity var(--duration-state) ease')
     const selected = declarations(WXSS, `.${chipName}.active::after`)
     assert.equal(selected.opacity, '1')
@@ -129,6 +129,11 @@ test('period symptom selection uses a quiet rose outline and both chip glows fad
 
   assert.doesNotMatch(readRaw(WXSS), /rgba\(255,171,159,0\.92\)/, 'no editor chip keeps the retired solid rose block')
   assert.equal(declarations('app.wxss', '.btn-premium').background, 'var(--aurora-pink)', 'save remains the solid rose primary action')
+})
+
+test('period optional section title uses secondary text color instead of accent coral', () => {
+  const title = declarations(WXSS, '.form-section-title')
+  assert.equal(title.color, 'var(--text-secondary)')
 })
 
 test('period end date stays mounted in a two-layer grid with inert, screen-reader-hidden collapsed content', () => {

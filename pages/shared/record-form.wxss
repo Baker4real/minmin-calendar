@@ -50,7 +50,7 @@
   line-height: var(--line-height-assist);
   color: rgba(255,255,255,0.92);
   padding: 22rpx 24rpx;
-  background: rgba(21,20,26,0.88);
+  background: rgba(10,27,27,0.88);
   border: 1px solid rgba(255,255,255,0.08);
   transition: border-color var(--duration-press) ease, box-shadow var(--duration-state) ease;
 }
@@ -78,7 +78,7 @@
   line-height: var(--line-height-body);
   color: rgba(255,255,255,0.92);
   padding: 22rpx 24rpx;
-  background: rgba(21,20,26,0.88);
+  background: rgba(10,27,27,0.88);
   border: 1px solid rgba(255,255,255,0.08);
 }
 .form-input.disabled {
