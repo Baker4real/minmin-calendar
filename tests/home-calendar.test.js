@@ -325,9 +325,16 @@ test('Jade date marker, weekday and accessible count summary follow the last tap
     assert.equal(text('day-summary-link', data), action)
     assert.equal(attr('day-summary', 'aria-label', data), aria)
     assert.deepEqual(data.homeStatus, initial.homeStatus)
-    assert.equal(data.periodQuickLabel, initial.periodQuickLabel)
+    const otherDay = date !== '2026-06-22'
+    assert.equal(data.periodQuickLabel, otherDay ? '今天记经期' : '记经期')
+    assert.equal(data.periodQuickAriaLabel, otherDay ? '今天记经期' : '记经期')
+    assert.equal(data.memoryQuickLabel, otherDay ? '今天记欢乐时光' : '记欢乐时光')
+    assert.equal(data.memoryQuickAriaLabel, otherDay ? '今天记欢乐时光' : '记欢乐时光')
     assert.equal(data.dayActionsMounted, false)
   }
+  await tap(app, home, 'onDayTap', { date: '2026-06-22' })
+  assert.equal(app.rendered(home).periodQuickLabel, '记经期')
+  assert.equal(app.rendered(home).memoryQuickLabel, '记欢乐时光')
   assert.equal(calendarFrames(home), 1, 'selection does not resend the grid')
   assert.equal(app.cloud.calls.length, 2)
 })

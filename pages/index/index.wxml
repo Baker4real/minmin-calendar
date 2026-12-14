@@ -375,9 +375,9 @@ module.exports = {
         <text class="quick-text">{{periodQuickLabel}}</text>
       </view>
       <view class="quick-ghost-surface">
-        <view class="quick-btn btn-ghost button-outline" bindtap="quickMemory" aria-role="button" aria-label="记欢乐时光" hover-start-time="20" hover-stay-time="70" hover-class="btn-ghost-hover">
+        <view class="quick-btn btn-ghost button-outline" bindtap="quickMemory" aria-role="button" aria-label="{{memoryQuickAriaLabel}}" hover-start-time="20" hover-stay-time="70" hover-class="btn-ghost-hover">
           <text class="quick-icon memory-tone">♥</text>
-          <text class="quick-text">记欢乐时光</text>
+          <text class="quick-text">{{memoryQuickLabel}}</text>
         </view>
       </view>
     </view>
