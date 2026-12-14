@@ -115,7 +115,7 @@ test('room-code and edit inputs share box structure and focus timing while modif
     for (const property of ['box-sizing', 'width', 'border-radius']) {
       assert.equal(modifier.decls[property], undefined, `${file} ${selector} leaves ${property} to the shared base`)
     }
-    assert.equal(modifier.decls.background, 'rgba(21,20,26,0.88)', `${file} ${selector} uses the deep-sea well`)
+    assert.equal(modifier.decls.background, 'rgba(10,27,27,0.88)', `${file} ${selector} uses the jade inset well`)
     assert.equal(modifier.decls.border, '1px solid rgba(255,255,255,0.08)', `${file} ${selector} uses the weak outer edge`)
   }
 

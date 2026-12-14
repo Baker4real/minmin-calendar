@@ -244,7 +244,7 @@
 }
 .period-ruler::before {
   inset: 3rpx 0;
-  background: var(--color-memory);
+  background: var(--text-secondary);
   opacity: 0.28;
 }
 .period-ruler::after {
@@ -310,19 +310,15 @@
   font-variant-numeric: tabular-nums;
   color: var(--aurora-pink);
 }
-.item-duration.ongoing,
-.item-duration.unknown-end {
+/* 已结束但日期不详不是进行中；只有真正进行中的记录使用实色强调，结束日期不详仅用中性文字。 */
+.item-duration.ongoing {
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-full);
-}
-/* 已结束但日期不详不是进行中；只有真正进行中的记录使用实色强调。 */
-.item-duration.ongoing {
   color: var(--text-on-accent);
   background: rgba(255,171,159,0.92);
 }
 .item-duration.unknown-end {
-  color: var(--text-primary);
-  background: var(--glass-bg);
+  color: var(--text-secondary);
 }
 .item-arrow {
   flex-shrink: 0;

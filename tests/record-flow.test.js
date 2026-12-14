@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 const { readSource } = require('./sourceFiles')
+const { contrastGrounds, contrastRatio } = require('./contrast')
 const { parseWxssRules } = require('./designTokens')
 const { wxmlOpeningTags, renderWxmlAttribute } = require('./wxmlTemplate')
 const { createMiniProgram } = require('./helpers/miniProgram')
@@ -46,7 +47,7 @@ test('record list pages show load-failed retry copy and reserve period stats whi
   assert.match(periodWxml, /wx:elif="\{\{!loading\}\}"[^>]*class="cycle-num">--</)
   assert.match(periodWxml, /class="cycle-label">平均周期</)
   assert.match(periodWxml, /<block wx:if="\{\{!loading && avgCycle\}\}">\s*<text class="cycle-num">\{\{avgCycle\}\}<\/text>\s*<text class="cycle-unit">天<\/text>\s*<\/block>/)
-  assert.match(periodWxml, /class="cycle-label">平均持续</)
+  assert.match(periodWxml, /class="cycle-label">\{\{durationLabel\}\}</)
   assert.match(periodWxml, /<block wx:if="\{\{!loading && avgDuration\}\}">\s*<text class="cycle-num">\{\{avgDuration\}\}<\/text>\s*<text class="cycle-unit">天<\/text>\s*<\/block>/)
   assert.equal((periodWxml.match(/class="cycle-num cycle-num-placeholder"/g) || []).length, 3,
     'all three number slots keep a loading placeholder')
@@ -370,7 +371,8 @@ test('memory editor uses a clickable journal date letter and a 280rpx placeholde
   assert.match(wxml, /class="brand-ribbon" aria-hidden="true"/)
   assert.match(wxml, /class="memory-date-value">\{\{value \? letter\.monthDay\(value\) : placeholder\}\}<\/text>/)
   assert.match(wxml, /class="memory-date-action">改日期<\/text>/)
-  assert.match(wxml, /placeholder="记下今天想留住的小事…"/)
+  assert.match(wxml, /placeholder="记下想留住的小事…"/)
+  assert.doesNotMatch(wxml, /记下今天想留住的小事/)
   const diary = /\.memory-note-input\s*\{([^}]*)\}/.exec(wxss)
   assert.ok(diary, 'the writing well keeps its own minimum height')
   assert.match(diary[1], /min-height:\s*280rpx/)
@@ -420,8 +422,16 @@ test('memory letter feedback lights rose without restoring nested wells', () => 
   const rules = parseWxssRules(readRawPageFile('pages/memory/edit/edit.wxss'))
   const focused = rules.find(rule => rule.selectors.includes('.form-control.form-control-focused'))
   assert.ok(focused, 'memory reuses the registered local focus selector')
-  assert.equal(focused.decls.background, 'rgba(21,20,26,0.12)', 'focus adds only a faint deep writing surface')
+  assert.equal(focused.decls.background, 'rgba(10,27,27,0.12)', 'focus adds only a faint jade writing surface')
   assert.equal(focused.decls['box-shadow'], '0 0 0 4rpx rgba(255,171,159,0.14)', 'focus keeps the soft outer rose glow without an inset shadow')
+
+  const threads = rules.find(rule => rule.selectors.includes('.memory-letter-threads'))
+  assert.ok(threads, 'memory letter keeps its footer silk threads rule')
+  assert.equal(threads.decls['pointer-events'], 'none')
+  const opacityMatch = /%3Cg opacity='([.\d]+)'%3E/.exec(threads.decls.background || '')
+  assert.ok(opacityMatch, 'footer silk threads SVG declares a group opacity')
+  const opacity = Number(opacityMatch[1])
+  assert.ok(opacity >= 0.3 && opacity <= 0.4, `footer silk ribbon opacity ${opacity} should be toned down into 0.30-0.40`)
 
   for (const selector of ['.memory-date-letter.memory-date-letter-hover', '.memory-date-letter.form-control-focused']) {
     const letterFeedback = rules.find(rule => rule.selectors.includes(selector))
@@ -693,6 +703,71 @@ test('both edit pages reuse the shared confirmation sheet, back guard and reduce
     assert.match(wxml, /class="btn-danger confirmation-action button-danger"[^>]*hover-class="btn-danger-hover"/)
     assert.match(wxml, /bindbeforeleave="onSheetSystemBack"/)
     assert.match(wxss, /\.confirmation-panel\s*\{/, `${kind} must import the shared confirmation styles`)
+  }
+})
+
+test('period ruler empty ticks use low-luminance neutral gray-green instead of mint', () => {
+  const periodWxml = readPageFile('pages/period/period.wxml')
+  const periodWxss = readPageFile('pages/period/period.wxss')
+  const rules = parseWxssRules(periodWxss)
+  const declsOf = selector => Object.assign({}, ...rules.filter(rule => rule.selectors.includes(selector)).map(rule => rule.decls))
+
+  assert.match(periodWxml, /<view wx:if="\{\{item\.ruler\}\}" class="period-ruler" aria-hidden="true" style="--month-days: \{\{group\.days\}\}; --first-day: \{\{item\.ruler\.first\}\}; --last-day: \{\{item\.ruler\.last\}\}"><\/view>/)
+  const ruler = declsOf('.period-ruler')
+  assert.equal(ruler['--day-width'], 'calc(100% / var(--month-days))')
+  assert.equal(ruler['pointer-events'], 'none')
+
+  const emptyTicks = declsOf('.period-ruler::before')
+  assert.equal(emptyTicks.background, 'var(--text-secondary)', 'empty ruler ticks must use neutral gray-green, not mint --color-memory')
+  assert.equal(emptyTicks.inset, '3rpx 0')
+  const opacity = Number.parseFloat(emptyTicks.opacity)
+  assert.ok(opacity > 0 && opacity <= 0.35, `empty ruler ticks should stay low luminance, got ${emptyTicks.opacity}`)
+
+  const coveredTicks = declsOf('.period-ruler::after')
+  assert.equal(coveredTicks.background, 'var(--aurora-pink)')
+  assert.equal(coveredTicks.top, '0')
+  assert.equal(coveredTicks.bottom, '0')
+})
+
+test('period status emphasis reserves solid coral pill for ongoing and renders unknown-end as plain neutral text', () => {
+  const periodWxml = readPageFile('pages/period/period.wxml')
+  const periodWxss = readPageFile('pages/period/period.wxss')
+  const appWxss = readPageFile('app.wxss')
+  const rules = parseWxssRules(periodWxss)
+  const declsOf = selector => Object.assign({}, ...rules.filter(rule => rule.selectors.includes(selector)).map(rule => rule.decls))
+
+  assert.match(periodWxml, /wx:if="\{\{item\.status === 'known-end'\}\}" class="item-duration">\{\{item\.durationText\}\}<\/text>/)
+  assert.match(periodWxml, /wx:elif="\{\{item\.status === 'ongoing'\}\}" class="item-duration ongoing">\{\{item\.durationText\}\}<\/text>/)
+  assert.match(periodWxml, /wx:else class="item-duration unknown-end">\{\{item\.durationText\}\}<\/text>/)
+
+  const knownEnd = declsOf('.item-duration')
+  assert.equal(knownEnd.color, 'var(--aurora-pink)')
+  assert.equal(knownEnd.background, undefined)
+  assert.equal(knownEnd['background-color'], undefined)
+  assert.equal(knownEnd.padding, undefined)
+  assert.equal(knownEnd['border-radius'], undefined)
+
+  const ongoing = declsOf('.item-duration.ongoing')
+  assert.equal(ongoing.color, 'var(--text-on-accent)')
+  assert.equal(ongoing.background, 'rgba(255,171,159,0.92)')
+  assert.equal(ongoing.padding, 'var(--space-xs) var(--space-sm)')
+  assert.equal(ongoing['border-radius'], 'var(--radius-full)')
+
+  const unknownEnd = declsOf('.item-duration.unknown-end')
+  assert.equal(unknownEnd.color, 'var(--text-secondary)', 'unknown-end must use neutral secondary text')
+  assert.equal(unknownEnd.background, undefined, 'unknown-end must not render a glass pill background')
+  assert.equal(unknownEnd['background-color'], undefined, 'unknown-end must not render a pill background-color')
+  assert.equal(unknownEnd.padding, undefined, 'unknown-end must not carry pill padding')
+  assert.equal(unknownEnd['border-radius'], undefined, 'unknown-end must not carry pill border-radius')
+
+  const secondaryHex = /--text-secondary:\s*(#[0-9a-f]{6})/i.exec(appWxss)?.[1]
+  const pinkHex = /--aurora-pink:\s*(#[0-9a-f]{6})/i.exec(appWxss)?.[1]
+  assert.ok(secondaryHex && pinkHex)
+  for (const [stopName, ground] of contrastGrounds(appWxss)) {
+    const unknownRatio = contrastRatio(secondaryHex, ground)
+    assert.ok(unknownRatio >= 4.5, `unknown-end text ${secondaryHex} on ${stopName} (${ground}) = ${unknownRatio.toFixed(2)}:1 < 4.5:1`)
+    const knownRatio = contrastRatio(pinkHex, ground)
+    assert.ok(knownRatio >= 4.5, `known-end text ${pinkHex} on ${stopName} (${ground}) = ${knownRatio.toFixed(2)}:1 < 4.5:1`)
   }
 })
 

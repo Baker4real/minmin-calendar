@@ -7,7 +7,7 @@
   <include src="/pages/shared/aurora.wxml" />
   <!-- sheetDrag is declared by the shared bottom-sheet template -->
   <template is="sharedNavbar" data="{{variant: 'immersive', title: '', pageObscured: pageObscured}}" />
-  <view class="content" aria-hidden="{{pageObscured}}" style="--hero-height: {{bound || (errorMsg && tab !== 'join') || checkFailed || leaveRecoveryNotice ? '280rpx' : '586rpx'}}; --keyboard-inset: {{keyboardHeight}}px;">
+  <view class="content" aria-hidden="{{pageObscured}}" style="--hero-height: {{bound || checkFailed || leaveRecoveryNotice || tab === 'create' || (errorMsg && !tab) ? '280rpx' : tab === 'join' ? '360rpx' : '586rpx'}}; --keyboard-inset: {{keyboardHeight}}px;">
     <!-- issue #167：刚建好房间时 hero-bloom 让品牌心向外漾开一次 -->
     <view class="hero {{justCreated ? 'hero-bloom' : ''}}">
       <!-- 双心与刻度仅作品牌标记，房间状态另用文字说明。 -->
@@ -44,7 +44,7 @@
     </view>
 
     <view wx:else class="{{tab ? 'premium-card glass-surface' : 'bind-choices'}} {{tab === 'join' ? 'bind-join' : ''}}">
-      <view wx:if="{{checkFailed || (errorMsg && tab !== 'join')}}" class="check-feedback">
+      <view wx:if="{{checkFailed || (errorMsg && !tab)}}" class="check-feedback">
         <text wx:if="{{errorMsg}}" class="error-msg" aria-role="alert">{{errorMsg}}</text>
         <view wx:if="{{checkFailed}}" class="error-retry" bindtap="retryCheck" aria-role="button" aria-label="重试" aria-disabled="{{checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="error-retry-hover">{{checkingRoom ? '正在校验…' : '重试'}}</view>
       </view>
@@ -58,7 +58,10 @@
            收起时读屏隐藏、内部禁点，原生输入同时 disabled，避免焦点落入不可见区域。 -->
       <view class="disclosure-grid bind-form-panel {{tab === 'create' ? 'bind-form-panel-open' : ''}}" data-flow="create" aria-hidden="{{tab !== 'create'}}">
         <view class="disclosure-inner bind-form-panel-inner">
-          <text class="info-text">生成房间码，把码发给对方加入</text>
+          <view class="create-code-heading">
+            <text wx:if="{{tab === 'create' && errorMsg && !checkFailed}}" class="error-msg" aria-role="alert">{{errorMsg}}</text>
+            <text wx:else class="info-text">生成房间码，把码发给对方加入</text>
+          </view>
           <view wx:if="{{loading}}" class="btn-premium loading button-primary" aria-role="button" aria-disabled="true">创建中…</view>
           <view wx:else class="btn-premium button-primary" bindtap="createRoom" aria-role="button" aria-label="创建我的房间" aria-disabled="{{tab !== 'create' || checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">创建我的房间</view>
         </view>

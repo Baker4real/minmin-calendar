@@ -164,20 +164,26 @@
 }
 
 /* Code Input – Dark Glass */
+.create-code-heading,
 .join-code-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
-  /* 输入提示与两行错误共用同一槽位，改码时不推移原生输入框。 */
+  /* 输入提示与两行错误共用同一槽位，建房或改码报错时不推移表单与按钮。 */
   min-height: calc(2 * var(--font-size-caption) * var(--line-height-assist) + 2px);
   margin-bottom: var(--space-xs);
 }
+.create-code-heading {
+  margin-bottom: var(--space-page-block-gap);
+}
+.create-code-heading .error-msg,
 .join-code-heading .error-msg {
   align-self: center;
   padding: 0 var(--space-xs);
   text-align: left;
 }
+.create-code-heading .info-text,
 .join-code-heading .info-text {
   margin-bottom: 0;
 }
@@ -199,7 +205,7 @@
   line-height: 88rpx;
   text-align: center;
   margin-bottom: var(--space-page-gutter);
-  background: rgba(21,20,26,0.88);
+  background: rgba(10,27,27,0.88);
   font-weight: var(--font-weight-body);
   color: rgba(255,255,255,0.92);
 }

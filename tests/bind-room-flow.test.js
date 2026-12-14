@@ -122,7 +122,7 @@ test('bind and settings credential tickets share one navy slot and glow-free 88/
   assert.equal(ticket['justify-content'], 'flex-start')
   assert.equal(ticket.padding, '20rpx 24rpx')
   assert.equal(ticket['border-radius'], 'var(--radius-md)')
-  assert.equal(ticket.background, 'rgba(21,20,26,0.52)')
+  assert.equal(ticket.background, 'rgba(10,27,27,0.52)')
   assert.equal(ticket.border, '1px solid rgba(255,171,159,0.20)')
   assert.equal(ticket['box-shadow'], 'inset 0 2rpx 6rpx rgba(0,0,0,0.28)')
 
@@ -281,10 +281,10 @@ test('bind unbound form rides the navy Aurora glass while the error strip keeps 
   const tabBar = Object.assign({}, ...parseWxssRules(css)
     .filter(rule => rule.selectors.includes('.tab-bar'))
     .map(rule => rule.decls))
-  assert.equal(tabBar.background, 'rgba(21,20,26,0.45)')
+  assert.equal(tabBar.background, 'rgba(10,27,27,0.45)')
   assert.equal(tabBar.border, '1px solid rgba(255,255,255,0.07)')
   const codeInput = findRule(css, '.code-input')
-  assert.equal(codeInput.background, 'rgba(21,20,26,0.88)')
+  assert.equal(codeInput.background, 'rgba(10,27,27,0.88)')
   assert.equal(codeInput.border, '1px solid rgba(255,255,255,0.08)')
 
   // 卡片不再覆盖紫玻璃 tint：布局声明保留，background 交回 app 级 .premium-card
@@ -2149,6 +2149,141 @@ test('restored room notice reads periods and memories in parallel without delayi
   assert.equal(frames.length, 3)
   assert.equal(frames[1].loading, false)
   assert.deepEqual(frames[2], { restoredNotice: '已恢复原来的房间和 3 条记录' })
+})
+
+test('bind hero height shrinks for create, uses a 360rpx baseline for join, and never shifts when errors toggle', async (t) => {
+  const wxml = readPageFile('pages/bind/bind.wxml')
+  const tags = wxmlOpeningTags(wxml)
+  const content = tags.find(tag => tag.classes.includes('content'))
+  const checkFeedback = tags.find(tag => tag.classes.includes('check-feedback'))
+  const errorTags = tags.filter(tag => tag.classes.includes('error-msg'))
+  assert.ok(content && checkFeedback)
+  assert.ok(errorTags.length >= 3, 'check feedback, create heading and join heading each own their alert slot')
+
+  const heroHeight = data => {
+    const style = renderWxmlAttribute(content.attrs.style, data)
+    const match = /--hero-height:\s*([^;]+)/.exec(style)
+    assert.ok(match, `expected --hero-height in rendered style: ${style}`)
+    return match[1].trim()
+  }
+  const checkFeedbackVisible = data =>
+    Boolean(evaluateWxmlExpression(checkFeedback.attrs['wx:if'].slice(2, -2), data))
+  const visibleAlerts = data => {
+    const active = []
+    if (checkFeedbackVisible(data) && Boolean(evaluateWxmlExpression(errorTags[0].attrs['wx:if'].slice(2, -2), data))) {
+      active.push('check')
+    }
+    for (const tag of errorTags.slice(1)) {
+      if (Boolean(evaluateWxmlExpression(tag.attrs['wx:if'].slice(2, -2), data))) {
+        assert.equal(tag.attrs['aria-role'], 'alert')
+        active.push(tag.attrs['wx:if'])
+      }
+    }
+    return active
+  }
+
+  const app = bindPlatform(t, {
+    createRoom: { code: -1, msg: '创建失败' },
+    joinRoom: { code: -1, msg: '房间不存在，请检查房间码' }
+  })
+  const page = app.launch('/pages/bind/bind')
+  await app.settle()
+  const select = tab => app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab } } })
+
+  // Initial unbound unselected: full 586rpx dual hearts, no error alert.
+  assert.equal(heroHeight(page.data), '586rpx')
+  assert.equal(checkFeedbackVisible(page.data), false)
+  assert.deepEqual(visibleAlerts(page.data), [])
+
+  // Choosing create shrinks dual hearts to 280rpx; error toggle keeps both hero height and check-feedback stable.
+  await select('create')
+  assert.equal(heroHeight(page.data), '280rpx')
+  assert.equal(checkFeedbackVisible(page.data), false)
+  assert.deepEqual(visibleAlerts(page.data), [])
+
+  await app.dispatch(page, 'createRoom')
+  assert.equal(page.data.errorMsg, '创建失败')
+  assert.equal(heroHeight(page.data), '280rpx')
+  assert.equal(checkFeedbackVisible(page.data), false, 'create failure stays in the fixed create heading slot')
+  assert.equal(visibleAlerts(page.data).length, 1)
+
+  // Choosing join uses the 360rpx baseline; error appearing and disappearing keep hero height and check-feedback constant.
+  await select('join')
+  assert.equal(heroHeight(page.data), '360rpx')
+  assert.equal(checkFeedbackVisible(page.data), false)
+  assert.deepEqual(visibleAlerts(page.data), [])
+
+  await app.dispatch(page, 'onCodeInput', { detail: { value: 'WRONG1' } })
+  assert.equal(heroHeight(page.data), '360rpx')
+  await app.dispatch(page, 'joinRoom')
+  assert.equal(page.data.errorMsg, '房间不存在，请检查房间码')
+  assert.equal(heroHeight(page.data), '360rpx')
+  assert.equal(checkFeedbackVisible(page.data), false, 'join failure stays in the fixed join heading slot')
+  assert.equal(visibleAlerts(page.data).length, 1)
+
+  await app.dispatch(page, 'onCodeInput', { detail: { value: 'WRONG' } })
+  assert.equal(page.data.errorMsg, '')
+  assert.equal(heroHeight(page.data), '360rpx')
+  assert.equal(checkFeedbackVisible(page.data), false)
+  assert.deepEqual(visibleAlerts(page.data), [])
+
+  // Bound, check-failed, and leave-recovery states use the compact 280rpx hero height.
+  assert.equal(heroHeight({ ...page.data, tab: '', bound: true }), '280rpx')
+  assert.equal(heroHeight({ ...page.data, tab: '', checkFailed: true, errorMsg: '网络不太稳定，请重试' }), '280rpx')
+  assert.equal(heroHeight({ ...page.data, tab: '', leaveRecoveryNotice: '想回原来的房间，用房间码 ROOM01 加入' }), '280rpx')
+  assert.equal(visibleAlerts({ ...page.data, tab: 'join', checkFailed: true, errorMsg: '网络不太稳定，请重试' }).length, 1)
+  assert.equal(visibleAlerts({ ...page.data, tab: 'create', checkFailed: true, errorMsg: '网络不太稳定，请重试' }).length, 1)
+
+  const css = readPageFile('pages/bind/bind.wxss')
+  for (const selector of ['.create-code-heading', '.join-code-heading']) {
+    const heading = findRule(css, selector)
+    assert.equal(heading['min-height'], 'calc(2 * var(--font-size-caption) * var(--line-height-assist) + 2px)')
+  }
+})
+
+test('join replay blocks under-six input, preserves code after wrong-code failure, and deduplicates rapid retries into Home', async (t) => {
+  const app = bindPlatform(t, { joinRoom: { code: -1, msg: '房间不存在，请检查房间码' } })
+  const page = app.launch('/pages/bind/bind')
+  await app.settle()
+  await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+
+  // Under six chars: action is inert and submitting emits zero requests.
+  await app.dispatch(page, 'onCodeInput', { detail: { value: 'ab12c' } })
+  assert.equal(page.data.joinCode, 'AB12C')
+  assert.equal(visibleJoinAction(page.data).attrs.bindtap, undefined)
+  await app.dispatch(page, 'joinRoom')
+  assert.equal(app.cloud.calls.filter(call => call.name === 'joinRoom').length, 0)
+
+  // Six chars enables join; wrong-code failure keeps the code editable and shows the error.
+  await app.dispatch(page, 'onCodeInput', { detail: { value: 'ab12cd' } })
+  assert.equal(visibleJoinAction(page.data).attrs.bindtap, 'joinRoom')
+  await app.dispatch(page, 'joinRoom')
+  assert.equal(page.data.joinCode, 'AB12CD')
+  assert.equal(page.data.errorMsg, '房间不存在，请检查房间码')
+  assert.equal(page.data.needUnbind, false)
+  assert.equal(page.data.loading, false)
+
+  // Editing clears the error; rapid taps during loading emit only one retry and enter Home on success.
+  await app.dispatch(page, 'onCodeInput', { detail: { value: 'room09' } })
+  assert.equal(page.data.joinCode, 'ROOM09')
+  assert.equal(page.data.errorMsg, '')
+  const pending = app.cloud.when('joinRoom').defer()
+  const firstTap = app.dispatch(page, 'joinRoom')
+  await app.dispatch(page, 'joinRoom')
+  await app.dispatch(page, 'joinRoom')
+  assert.equal(page.data.loading, true)
+  assert.equal(app.cloud.calls.filter(call => call.name === 'joinRoom').length, 2, 'one failed attempt plus one in-flight retry')
+  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM09', status: 'paired' } })
+  pending.resolve({ code: 0, roomCode: 'ROOM09' })
+  await firstTap
+  await app.settle()
+
+  assert.deepEqual(
+    app.cloud.calls.filter(call => call.name === 'joinRoom').map(call => call.data.roomCode),
+    ['AB12CD', 'ROOM09']
+  )
+  assert.equal(homeJumps(app).length, 1)
+  assert.equal(app.currentPage.route, 'pages/index/index')
 })
 
 // Scenario data programs only cloud responses and platform state; all pages and modules are real.

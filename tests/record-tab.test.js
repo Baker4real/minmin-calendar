@@ -706,25 +706,25 @@ const periodCases = [
   { name: 'inclusive durations override stored numbers and enable prediction', records: [
     { _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05', duration: 2 },
     { _id: 'p2', startDate: '2026-06-30', endDate: '2026-07-04', duration: 9 }
-  ], rows: [['p2', '6月30⁠日–7月4⁠日', '5 天'], ['p1', '6月1⁠日–6月5⁠日', '5 天']], cycle: 29, duration: 5 },
+  ], rows: [['p2', '6月30⁠日–7月4⁠日', '5 天'], ['p1', '6月1⁠日–6月5⁠日', '5 天']], cycle: 29, duration: 5, durationLabel: '通常持续' },
   { name: 'legacy unknown ends do not inflate the fallback average', records: [
     { _id: 'done', startDate: '2026-06-01', endDate: '2026-06-05', duration: 99 },
     { _id: 'unknown', startDate: '2026-08-12', duration: 9 }
-  ], rows: [['unknown', '8月12⁠日', '结束日期不详'], ['done', '6月1⁠日–6月5⁠日', '5 天']], cycle: null, duration: 5 },
+  ], rows: [['unknown', '8月12⁠日', '结束日期不详'], ['done', '6月1⁠日–6月5⁠日', '5 天']], cycle: null, duration: 5, durationLabel: '平均持续' },
   { name: 'ongoing and unknown ends contribute no duration', records: [
     { _id: 'done', startDate: '2026-06-01', endDate: '2026-06-03' },
     { _id: 'unknown', startDate: '2026-07-01', status: 'unknown-end', duration: 9 },
     { _id: 'live', startDate: '2026-10-18', status: 'ongoing', duration: 9 }
-  ], rows: [['live', '10月18⁠日–10月20⁠日', '进行中'], ['unknown', '7月1⁠日', '结束日期不详'], ['done', '6月1⁠日–6月3⁠日', '3 天']], duration: 3 },
+  ], rows: [['live', '10月18⁠日–10月20⁠日', '进行中'], ['unknown', '7月1⁠日', '结束日期不详'], ['done', '6月1⁠日–6月3⁠日', '3 天']], duration: 3, durationLabel: '通常持续' },
   { name: 'no known end keeps the duration unknown even with a default prediction', records: [
     { _id: 'a', startDate: '2026-07-01', status: 'unknown-end', duration: 9 },
     { _id: 'b', startDate: '2026-07-29', status: 'unknown-end', duration: 9 }
-  ], cycle: 28, duration: null },
+  ], cycle: 28, duration: null, durationLabel: '平均持续' },
   { name: 'impossible dates do not contribute to duration', records: [
     { _id: 'valid', startDate: '2026-08-01', endDate: '2026-08-05', duration: 5 },
     { _id: 'bad-start', startDate: '2026-08-32', endDate: '2026-09-02', duration: 9 },
     { _id: 'bad-end', startDate: '2026-08-10', endDate: '2026-08-32', duration: 7 }
-  ], duration: 5 }
+  ], duration: 5, durationLabel: '平均持续' }
 ]
 for (const scenario of periodCases) {
   test(`period rows: ${scenario.name}`, async (t) => {
@@ -734,10 +734,117 @@ for (const scenario of periodCases) {
     await app.flush()
     if (scenario.rows) assert.deepEqual(periodRows(page).map(row => [row._id, row.dateLabel, row.durationText]), scenario.rows)
     assert.equal(page.data.avgDuration, scenario.duration)
+    if ('durationLabel' in scenario) assert.equal(page.data.durationLabel, scenario.durationLabel)
     if ('cycle' in scenario) assert.equal(page.data.avgCycle, scenario.cycle)
     assert.equal(page.data.periodCount, scenario.records.length)
   })
 }
+
+function renderDurationOverviewItem(data) {
+  const periodOverview = tabWxml.slice(
+    tabWxml.indexOf('class="cycle-card glass-surface"'),
+    tabWxml.indexOf('class="cycle-card memory-overview')
+  )
+  const durationItem = periodOverview.match(/<view class="cycle-item">[\s\S]*?<\/view>\s*<\/view>/g)[2]
+  const labelTemplate = /class="cycle-label">([^<]+)<\/text>/.exec(durationItem)[1]
+  const label = renderWxmlAttribute(labelTemplate, data)
+  const value = data.loading ? '' : (data.avgDuration ? `${data.avgDuration} 天` : '--')
+  return { label, value, spoken: value ? `${label} ${value}` : label }
+}
+
+test('duration overview shows 通常持续 with the median of recent up to 6 completed periods when prediction uses history', async (t) => {
+  const threeRecords = [
+    { _id: 'p3', startDate: '2026-05-27', endDate: '2026-06-02' }, // 7 days
+    { _id: 'p2', startDate: '2026-04-29', endDate: '2026-05-02' }, // 4 days
+    { _id: 'p1', startDate: '2026-04-01', endDate: '2026-04-04' }  // 4 days
+  ]
+  const beforeThree = structuredClone(threeRecords)
+  const app = setup(t)
+  list(app, 'periods').reply({ code: 0, data: threeRecords })
+  const page = app.launch(route)
+  await app.flush()
+
+  // 4、4、7 天的中位数是 4 天（算术均值是 5 天），标签与读屏顺序同步为「通常持续 4 天」
+  assert.equal(page.data.avgCycle, 28)
+  assert.equal(page.data.avgDuration, 4)
+  assert.equal(page.data.durationLabel, '通常持续')
+  assert.deepEqual(renderDurationOverviewItem(page.data), { label: '通常持续', value: '4 天', spoken: '通常持续 4 天' })
+  assert.deepEqual(threeRecords, beforeThree)
+
+  // 超过 6 次已完成记录时，只取最近 6 个已完成时长 [3, 3, 3, 5, 8, 8] 的中位数 4（全部 7 条中位数为 5、均值为 6）
+  const sevenPlusOpen = [
+    { _id: 'live', startDate: '2026-10-18', status: 'ongoing', duration: 99 },
+    { _id: 'unknown', startDate: '2026-07-16', status: 'unknown-end', duration: 99 },
+    { _id: 'r7', startDate: '2026-06-18', endDate: '2026-06-25' }, // 8 days
+    { _id: 'r6', startDate: '2026-05-21', endDate: '2026-05-28' }, // 8 days
+    { _id: 'r5', startDate: '2026-04-23', endDate: '2026-04-27' }, // 5 days
+    { _id: 'r4', startDate: '2026-03-26', endDate: '2026-03-28' }, // 3 days
+    { _id: 'r3', startDate: '2026-02-26', endDate: '2026-02-28' }, // 3 days
+    { _id: 'r2', startDate: '2026-01-29', endDate: '2026-01-31' }, // 3 days
+    { _id: 'r1', startDate: '2026-01-01', endDate: '2026-01-10' }  // 10 days (older than recent 6)
+  ]
+  const appMany = setup(t)
+  list(appMany, 'periods').reply({ code: 0, data: sevenPlusOpen })
+  const pageMany = appMany.launch(route)
+  await appMany.flush()
+  assert.equal(pageMany.data.avgCycle, 28)
+  assert.equal(pageMany.data.avgDuration, 4)
+  assert.equal(pageMany.data.durationLabel, '通常持续')
+  assert.deepEqual(renderDurationOverviewItem(pageMany.data), { label: '通常持续', value: '4 天', spoken: '通常持续 4 天' })
+})
+
+test('duration overview falls back to 平均持续 with arithmetic mean without valid intervals and keeps placeholders for default or unsynced data', async (t) => {
+  // 同样 4、4、7 天，但各次间隔均超过 60 天无有效周期：回退算术均值 5 天，标题切回「平均持续」，未完成记录不进样本
+  const appMean = setup(t)
+  list(appMean, 'periods').reply({ code: 0, data: [
+    { _id: 'p1', startDate: '2026-01-01', endDate: '2026-01-04' }, // 4 days
+    { _id: 'p2', startDate: '2026-03-10', endDate: '2026-03-13' }, // 4 days (gap 68d)
+    { _id: 'p3', startDate: '2026-05-20', endDate: '2026-05-26' }, // 7 days (gap 71d)
+    { _id: 'unknown', startDate: '2026-08-01', status: 'unknown-end', duration: 99 }, // gap 73d
+    { _id: 'live', startDate: '2026-10-18', status: 'ongoing', duration: 99 } // gap 78d
+  ] })
+  const pageMean = appMean.launch(route)
+  await appMean.flush()
+  assert.equal(pageMean.data.avgCycle, null)
+  assert.equal(pageMean.data.avgDuration, 5)
+  assert.equal(pageMean.data.durationLabel, '平均持续')
+  assert.deepEqual(renderDurationOverviewItem(pageMean.data), { label: '平均持续', value: '5 天', spoken: '平均持续 5 天' })
+
+  // 有有效周期但只有结束日期不详/进行中：预测默认 5 天绝不冒充历史统计，保留 -- 占位
+  const appDefault = setup(t)
+  list(appDefault, 'periods').reply({ code: 0, data: [
+    { _id: 'u1', startDate: '2026-08-24', status: 'unknown-end', duration: 9 },
+    { _id: 'u2', startDate: '2026-09-21', status: 'unknown-end', duration: 9 },
+    { _id: 'live', startDate: '2026-10-19', status: 'ongoing', duration: 9 }
+  ] })
+  const pageDefault = appDefault.launch(route)
+  await appDefault.flush()
+  assert.equal(pageDefault.data.avgCycle, 28)
+  assert.equal(pageDefault.data.avgDuration, null)
+  assert.equal(pageDefault.data.durationLabel, '平均持续')
+  assert.deepEqual(renderDurationOverviewItem(pageDefault.data), { label: '平均持续', value: '--', spoken: '平均持续 --' })
+
+  // 经期未同步时即使本机有已完成记录也保留 -- 占位
+  const appUnsynced = setup(t)
+  list(appUnsynced, 'periods').reject(new Error('network down'))
+  const pageUnsynced = appUnsynced.launch(route)
+  await appUnsynced.flush()
+  require('../utils/roomRecordsSync').applyRecordChange({
+    collection: 'periods',
+    mode: 'add',
+    record: { _id: 'local-1', startDate: '2026-05-01', endDate: '2026-05-04' }
+  })
+  require('../utils/roomRecordsSync').applyRecordChange({
+    collection: 'periods',
+    mode: 'add',
+    record: { _id: 'local-2', startDate: '2026-05-29', endDate: '2026-06-01' }
+  })
+  assert.equal(pageUnsynced.data.hasLoaded, false)
+  assert.equal(pageUnsynced.data.avgCycle, null)
+  assert.equal(pageUnsynced.data.avgDuration, null)
+  assert.equal(pageUnsynced.data.durationLabel, '平均持续')
+  assert.deepEqual(renderDurationOverviewItem(pageUnsynced.data), { label: '平均持续', value: '--', spoken: '平均持续 --' })
+})
 
 for (const status of ['paired', 'waiting', null, 'archived']) {
   test(`${status === null ? 'no status' : status}: rows name authors only when the lists bring back paired and same-day memories have distinct spoken labels`, async (t) => {
@@ -1455,6 +1562,70 @@ for (const attempt of ['cancel', 'failure']) {
   })
 }
 
+test('deleting a period removes an emptied month or year only after confirmation, while cancel or failure preserves position', async (t) => {
+  const app = setup(t)
+  let records = [
+    { _id: 'p-sep', startDate: '2026-09-02', endDate: '2026-09-06' },
+    { _id: 'p-aug', startDate: '2026-08-03', endDate: '2026-08-07' },
+    { _id: 'p-cross', startDate: '2025-12-29', endDate: '2026-01-02' }
+  ]
+  list(app, 'periods').reply({ code: 0, data: records })
+  const page = app.launch(route)
+  await app.flush()
+  await app.dispatch(page, 'togglePeriodMonth', dataset({ key: '2026-08' }))
+  const before = structuredClone(page.data.periodGroups)
+
+  // Cancel delete preserves the record, group hierarchy and collapse choices.
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-sep' }))
+  const cancelEdit = app.currentPage
+  const cancelFlow = app.dispatch(cancelEdit, 'delete')
+  await app.settle()
+  await app.dispatch(cancelEdit, 'onConfirmationAction', dataset({ action: 'cancel' }))
+  await app.advance(200)
+  await cancelFlow
+  await app.dispatch(cancelEdit, 'goBack')
+  await app.flush()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(page.data.periodGroups, before)
+
+  // Delete failure preserves the record, group hierarchy and collapse choices.
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-sep' }))
+  const failEdit = app.currentPage
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'periods', id: 'p-sep' } }).reply({ code: 400, msg: '合成删除失败' })
+  app.respondNext('showModal', { confirm: true })
+  await confirmDelete(app)
+  assert.equal(app.currentPage, failEdit)
+  await app.dispatch(failEdit, 'goBack')
+  await app.flush()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(page.data.periodGroups, before)
+
+  // Deleting the sole record of 2026-09 removes only that empty month while keeping 2026 and 2026-08 collapsed.
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-sep' }))
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'periods', id: 'p-sep' } }).reply({ code: 0 })
+  records = records.filter(record => record._id !== 'p-sep')
+  list(app, 'periods').reply({ code: 0, data: records })
+  await confirmDelete(app)
+  await app.flush()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(page.data.periodGroups.map(year => [year.key, year.months.map(month => [month.key, month.expanded])]), [
+    ['2026', [['2026-08', false]]],
+    ['2025', [['2025-12', true]]]
+  ])
+
+  // Deleting the sole cross-year record of 2025 removes both the empty month and the empty year.
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-cross' }))
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'periods', id: 'p-cross' } }).reply({ code: 0 })
+  records = records.filter(record => record._id !== 'p-cross')
+  list(app, 'periods').reply({ code: 0, data: records })
+  await confirmDelete(app)
+  await app.flush()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(page.data.periodGroups.map(year => [year.key, year.months.map(month => [month.key, month.expanded])]), [
+    ['2026', [['2026-08', false]]]
+  ])
+})
+
 const monthRecords = [
   { _id: 'sep', date: '2026-09-18', note: '九月晚餐' },
   { _id: 'aug', date: '2026-08-02', note: '八月散步' },
@@ -1964,10 +2135,11 @@ function memoriesForYears(years, count, longNote) {
 
 // #224: same deterministic records and cumulative UTF-8 JSON byte rule as the ticket's before/after measurement.
 // #317: only display fields and two day numbers per period; all three totals decrease even with rulers.
+// #341: +31 bytes in the loaded patch for durationLabel ("通常持续").
 const byteScenarios = [
-  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 17482, ticketBaselineKiB: 46 },
-  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 54285, ticketBaselineKiB: 141 },
-  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 179597, ticketBaselineKiB: 386 }
+  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 17513, ticketBaselineKiB: 46 },
+  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 54316, ticketBaselineKiB: 141 },
+  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 179628, ticketBaselineKiB: 386 }
 ]
 
 for (const scenario of byteScenarios) {

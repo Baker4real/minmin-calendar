@@ -22,14 +22,14 @@ test('buildPredictionExplanation turns prediction math into plain copy', () => {
     summary: '预计 8月10⁠日 开始，\n前后 1 天是可能开始的窗口',
     lines: [
       '参考最近 5 次有效周期',
-      '平均周期 28 天，平均持续 5 天',
+      '平均周期 28 天，通常持续 5 天（按最近最多 6 次已完成记录中位数）',
       '最近几次很规律，估得比较准',
       '已忽略 1 次波动较大的记录',
       '根据记录估算，不是医疗建议'
     ],
     lineItems: [
       { key: 'prediction:0', text: '参考最近 5 次有效周期' },
-      { key: 'prediction:1', text: '平均周期 28 天，平均持续 5 天' },
+      { key: 'prediction:1', text: '平均周期 28 天，通常持续 5 天（按最近最多 6 次已完成记录中位数）' },
       { key: 'prediction:2', text: '最近几次很规律，估得比较准' },
       { key: 'prediction:3', text: '已忽略 1 次波动较大的记录' },
       { key: 'prediction:4', text: '根据记录估算，不是医疗建议' }
@@ -626,7 +626,71 @@ test('prediction explanation states where the predicted duration comes from', ()
     '记录还不多，仅供参考',
     '根据记录估算，不是医疗建议'
   ])
-  assert.equal(defaulted.lines.some(line => line.includes('平均持续')), false)
+  assert.equal(defaulted.lines.some(line => line.includes('平均持续') || line.includes('通常持续') || line.includes('中位数')), false)
+})
+
+test('prediction explanation states 通常持续 median basis for 4, 4, 7 days and recent-6 window without mutating inputs', () => {
+  const threePeriods = [
+    period('2026-04-01', '2026-04-04'), // 4 days
+    period('2026-04-29', '2026-05-02'), // 4 days
+    period('2026-05-27', '2026-06-02')  // 7 days
+  ]
+  const snapshotThree = structuredClone(threePeriods)
+  const predictionThree = cycle.predictNextPeriod(threePeriods, { today: '2026-06-15' })
+  const explanationThree = insights.buildPredictionExplanation(predictionThree, threePeriods, { today: '2026-06-15' })
+
+  assert.equal(predictionThree.canPredict, true)
+  assert.equal(predictionThree.usedCycleCount, 2)
+  assert.equal(predictionThree.avgCycle, 28)
+  assert.equal(predictionThree.avgDuration, 4)
+  assert.equal(predictionThree.durationSource, 'history')
+  assert.equal(predictionThree.nextStart, '2026-06-24')
+  assert.equal(predictionThree.nextEnd, '2026-06-27')
+  assert.equal(predictionThree.rangeStart, '2026-06-23')
+  assert.equal(predictionThree.rangeEnd, '2026-06-25')
+  assert.equal(explanationThree.summary, '预计 6月24⁠日 开始，\n前后 1 天是可能开始的窗口')
+  assert.deepEqual(explanationThree.lines, [
+    '参考最近 2 次有效周期',
+    '平均周期 28 天，通常持续 4 天（按最近最多 6 次已完成记录中位数）',
+    '记录还不多，仅供参考',
+    '根据记录估算，不是医疗建议'
+  ])
+  assert.equal(explanationThree.lines.some(line => line.includes('平均持续')), false)
+  assert.deepEqual(threePeriods, snapshotThree)
+
+  // 7 次已完成记录（10, 3, 3, 3, 5, 8, 8）加未完成记录：仅取最近 6 次已完成时长中位数 4，且保留起止与窗口
+  const sevenPeriods = [
+    period('2026-01-01', '2026-01-10'), // 10 days (older than recent 6)
+    period('2026-01-29', '2026-01-31'), // 3 days
+    period('2026-02-26', '2026-02-28'), // 3 days
+    period('2026-03-26', '2026-03-28'), // 3 days
+    period('2026-04-23', '2026-04-27'), // 5 days
+    period('2026-05-21', '2026-05-28'), // 8 days
+    period('2026-06-18', '2026-06-25'), // 8 days
+    { startDate: '2026-07-16', endDate: '', status: 'unknown-end', duration: 99 },
+    { startDate: '2026-08-13', endDate: '', status: 'ongoing', duration: 99 }
+  ]
+  const snapshotSeven = structuredClone(sevenPeriods)
+  const predictionSeven = cycle.predictNextPeriod(sevenPeriods, { today: '2026-08-15' })
+  const explanationSeven = insights.buildPredictionExplanation(predictionSeven, sevenPeriods, { today: '2026-08-15' })
+
+  assert.equal(predictionSeven.canPredict, true)
+  assert.equal(predictionSeven.usedCycleCount, 6)
+  assert.equal(predictionSeven.avgCycle, 28)
+  assert.equal(predictionSeven.avgDuration, 4)
+  assert.equal(predictionSeven.durationSource, 'history')
+  assert.equal(predictionSeven.nextStart, '2026-09-10')
+  assert.equal(predictionSeven.nextEnd, '2026-09-13')
+  assert.equal(predictionSeven.rangeStart, '2026-09-09')
+  assert.equal(predictionSeven.rangeEnd, '2026-09-11')
+  assert.equal(explanationSeven.summary, '预计 9月10⁠日 开始，\n前后 1 天是可能开始的窗口')
+  assert.deepEqual(explanationSeven.lines, [
+    '参考最近 6 次有效周期',
+    '平均周期 28 天，通常持续 4 天（按最近最多 6 次已完成记录中位数）',
+    '最近几次很规律，估得比较准',
+    '根据记录估算，不是医疗建议'
+  ])
+  assert.deepEqual(sevenPeriods, snapshotSeven)
 })
 
 function period(startDate, endDate) {
