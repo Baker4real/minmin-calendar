@@ -158,8 +158,8 @@ button.vinyl-step[disabled]:not([type]) {
 }
 .vinyl-details {
   flex: 0 0 auto;
-  /* 为标题、安全区、唱片、统计、逐条浏览与复制预留高度。短屏仍可滚动外层。 */
-  max-height: clamp(104rpx, calc(86vh - 1094rpx - var(--safe-bottom, 0px)), 24vh);
+  /* 为标题、安全区、唱片、统计、逐条浏览、复制范围提示与复制按钮预留高度。短屏仍可滚动外层。 */
+  max-height: clamp(104rpx, calc(86vh - 1144rpx - var(--safe-bottom, 0px)), 24vh);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

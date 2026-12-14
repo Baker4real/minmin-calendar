@@ -1081,7 +1081,7 @@ test('empty rooms show the first-record guide and records supply status, recap a
   assert.equal(app.wx.toasts.at(-1).title, '已复制小结')
   app.respondNext('setClipboardData', new Error('setClipboardData:fail system error'))
   await tap(app, home, 'copyMonthlyRecap')
-  assert.deepEqual(app.wx.toasts.at(-1), { title: '复制失败', icon: 'error' })
+  assert.deepEqual(app.wx.toasts.at(-1), { title: '复制失败，请重试', icon: 'none' })
   assert.equal(app.wx.toasts.filter(toast => toast.title === '已复制小结').length, 1)
   await closeSheet(app, home, 'infoSheet')
   await tap(app, home, 'prevMonth')

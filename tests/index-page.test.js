@@ -348,7 +348,12 @@ test('homepage retires the tools menu and keeps direct prediction, recap and hel
 
 test('monthly recap keeps projected summaries and date badges with distinct semantic colors', () => {
   const wxml = readIndexWxml()
-  const recap = wxml.slice(wxml.indexOf('class="monthly-recap"'), wxml.indexOf('class="copy-recap"'))
+  const recapStart = wxml.indexOf('class="monthly-recap"')
+  const recapCopyStart = wxml.indexOf('class="recap-copy-area"', recapStart)
+  assert.ok(recapCopyStart > recapStart, 'monthly recap groups scope disclosure and copy action in .recap-copy-area')
+  const recap = wxml.slice(recapStart, recapCopyStart)
+  const copyArea = wxml.slice(recapCopyStart, wxml.indexOf('</view>', wxml.indexOf('class="copy-recap ', recapCopyStart)) + 7)
+  assert.match(copyArea, /<text wx:if="\{\{monthlyRecap\.copyScopeHint\}\}" class="recap-copy-scope">\{\{monthlyRecap\.copyScopeHint\}\}<\/text>\s*<view class="copy-recap button-primary"[^>]*aria-label="\{\{monthlyRecap\.copyAriaLabel\}\}"[^>]*>\{\{monthlyRecap\.copyLabel\}\}<\/view>/)
   assert.match(recap, /class="text-pair-title recap-summary recap-main" aria-label="\{\{monthlyRecap\.periodSummary\}\}">\{\{monthlyRecap\.periodCaption\}\}/)
   assert.match(recap, /class="text-pair-desc recap-summary" aria-label="\{\{monthlyRecap\.memorySummary\}\}">\{\{monthlyRecap\.memoryCaption\}\}/)
   assert.match(recap, /class="text-pair-desc recap-summary">\{\{monthlyRecap\.predictionSummary\}\}/)
@@ -379,8 +384,17 @@ test('monthly recap keeps projected summaries and date badges with distinct sema
     assert.match(detail, /line-height:\s*var\(--line-height-body\)/)
   }
   const recapGap = numberDecl(ruleBody(wxss, '.monthly-recap'), 'gap')
-  const copyOffset = numberDecl(ruleBody(wxss, '.copy-recap'), 'margin-top')
-  assert.equal(recapGap + copyOffset, 24, 'the highlight list and copy action have 24rpx of breathing room')
+  const copyAreaOffset = numberDecl(ruleBody(wxss, '.recap-copy-area'), 'margin-top')
+  const copyAreaGap = numberDecl(ruleBody(wxss, '.recap-copy-area'), 'gap')
+  assert.equal(recapGap + copyAreaOffset, 24, 'the highlight list and copy area have 24rpx of breathing room')
+  assert.equal(copyAreaGap, 10, 'the scope disclosure stays grouped closely above the copy button')
+  const scopeRule = ruleBody(wxss, '.recap-copy-scope')
+  assert.match(scopeRule, /font-size:\s*var\(--font-size-caption\)/)
+  assert.match(scopeRule, /font-weight:\s*var\(--font-weight-assist\)/)
+  assert.match(scopeRule, /line-height:\s*var\(--line-height-assist\)/)
+  assert.match(scopeRule, /color:\s*var\(--text-secondary\)/)
+  assert.match(scopeRule, /text-align:\s*center/)
+  assert.match(scopeRule, /overflow-wrap:\s*normal/)
   assert.match(ruleBody(wxss, '.copy-recap.copy-recap-hover'), /transform:\s*scale\(0\.96\)/)
 
   const rowRule = ruleBody(wxss, '.vinyl-details .recap-highlight-row')

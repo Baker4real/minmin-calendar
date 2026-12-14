@@ -278,7 +278,10 @@
         </view>
       </view>
     </scroll-view>
-    <view class="copy-recap button-primary" data-revision="{{monthlyRecap.revision}}" bindtap="copyMonthlyRecap" aria-role="button" aria-label="复制小结" hover-start-time="20" hover-stay-time="70" hover-class="copy-recap-hover">复制小结</view>
+    <view class="recap-copy-area">
+      <text wx:if="{{monthlyRecap.copyScopeHint}}" class="recap-copy-scope">{{monthlyRecap.copyScopeHint}}</text>
+      <view class="copy-recap button-primary" data-revision="{{monthlyRecap.revision}}" bindtap="copyMonthlyRecap" aria-role="button" aria-label="{{monthlyRecap.copyAriaLabel}}" hover-start-time="20" hover-stay-time="70" hover-class="copy-recap-hover">{{monthlyRecap.copyLabel}}</view>
+    </view>
   </view>
 </template>
 

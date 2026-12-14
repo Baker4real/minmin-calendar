@@ -134,6 +134,14 @@ function buildMonthlyRecap({
   const periodLabel = periodsSynced ? `经期 ${util.formatQuantity(periodDays, '天')}` : '经期未同步'
   const memoryLabel = memoriesSynced ? `欢乐时光 ${util.formatQuantity(memoryCount, '条')}` : '欢乐时光未同步'
   const summaryCaption = `${periodLabel} · ${memoryLabel}`
+  const hasPeriodDetails = highlightItems.some(item => item.kind === 'period')
+  const hasMemoryDetails = highlightItems.some(item => item.kind === 'memory')
+  const { copyLabel, copyScopeHint, copyAriaLabel } = buildCopyDisclosure({
+    periodsSynced,
+    memoriesSynced,
+    hasPeriodDetails,
+    hasMemoryDetails
+  })
 
   return {
     title: '本月小结',
@@ -155,7 +163,48 @@ function buildMonthlyRecap({
     vinyl: coverage && memoriesSynced
       ? buildVinyl(year, month, coverage.dates, periodRanges, monthMemories.map(memory => memory.date))
       : null,
+    copyLabel,
+    copyScopeHint,
+    copyAriaLabel,
     shareText: shareLines.filter(Boolean).join('\n')
+  }
+}
+
+// 复制按钮文案、按钮上方范围提示与读屏名同源派生，和 shareText 实际带出的明细、正文及未同步项保持一致。
+function buildCopyDisclosure({ periodsSynced, memoriesSynced, hasPeriodDetails, hasMemoryDetails }) {
+  const allSynced = periodsSynced && memoriesSynced
+  const copyLabel = allSynced ? '复制整月小结' : '复制已知小结'
+  let includedPart = ''
+  if (hasPeriodDetails && hasMemoryDetails) {
+    if (allSynced) includedPart = '含经期明细和欢乐时光正文'
+    else if (periodsSynced) includedPart = '含经期明细和已知欢乐时光正文'
+    else includedPart = '含已知经期明细和欢乐时光正文'
+  } else if (hasPeriodDetails) {
+    includedPart = periodsSynced ? '含经期明细' : '含已知经期明细'
+  } else if (hasMemoryDetails) {
+    includedPart = memoriesSynced ? '含欢乐时光正文' : '含已知欢乐时光正文'
+  } else if (allSynced) {
+    includedPart = '仅含本月汇总'
+  } else if (periodsSynced) {
+    includedPart = '仅含已知经期汇总'
+  } else if (memoriesSynced) {
+    includedPart = '仅含已知欢乐时光汇总'
+  }
+
+  let copyScopeHint
+  if (allSynced) {
+    copyScopeHint = includedPart
+  } else {
+    const unsyncedPart = !periodsSynced && !memoriesSynced
+      ? '经期和欢乐时光未同步'
+      : !periodsSynced ? '经期未同步' : '欢乐时光未同步'
+    copyScopeHint = includedPart ? `${includedPart}，${unsyncedPart}` : `${unsyncedPart}，仅含同步状态`
+  }
+
+  return {
+    copyLabel,
+    copyScopeHint,
+    copyAriaLabel: `${copyLabel}，${copyScopeHint}`
   }
 }
 

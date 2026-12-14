@@ -4,6 +4,7 @@ const jadeCalendar = require('./fixtures/jade-calendar.cjs')
 const { createMiniProgram } = require('./helpers/miniProgram')
 const { confirmInEditor, listed } = require('./helpers/recordPages')
 const { readSource } = require('./sourceFiles')
+const { markup } = require('./tools/monthlyRecapProof.cjs')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlOpeningTags } = require('./wxmlTemplate')
 
 const tags = wxmlOpeningTags(readSource('pages/index/index.wxml'))
@@ -236,7 +237,7 @@ test('a failed clipboard API keeps the recap readable and the same copy button r
     app.wx.setClipboardData = clipboard
     if (clipboard === original) app.respondNext('setClipboardData', new Error('clipboard failed'))
     await tap(session, 'copyMonthlyRecap', attempt)
-    assert.equal(app.wx.toasts.at(-1).title, '复制失败')
+    assert.deepEqual(app.wx.toasts.at(-1), { title: '复制失败，请重试', icon: 'none' })
     assert.equal(data().infoSheetVisible, true)
     assert.deepEqual(data().monthlyRecap.highlightItems, content)
     assert.deepEqual(app.clipboard, [])
@@ -247,9 +248,219 @@ test('a failed clipboard API keeps the recap readable and the same copy button r
   assert.deepEqual(app.clipboard, [data().monthlyRecap.shareText])
   assert.match(app.clipboard[0], /^2026年6月小结\n/)
   assert.ok(app.clipboard[0].includes(oldNote))
-  assert.equal(app.wx.toasts.at(-1).title, '已复制小结')
+  assert.deepEqual(app.wx.toasts.at(-1), { title: '已复制小结', icon: 'none' })
   assert.equal((app.platformCalls.showShareMenu || []).length, shareCalls)
   assert.deepEqual(app.platformCalls.shareFileMessage || [], [])
   assert.equal(app.navigation.length, navigation)
   assert.equal(app.cloud.calls.length, readCount)
+})
+
+function renderedCopyDisclosure(data) {
+  const html = markup(data)
+  const scopeMatch = /<span class="recap-copy-scope">([^<]*)<\/span>/.exec(html)
+  const buttonMatch = /<div class="copy-recap button-primary"([^>]*)>([^<]*)<\/div>/.exec(html)
+  assert.ok(buttonMatch, 'expected rendered .copy-recap button in recap sheet')
+  const ariaMatch = /aria-label="([^"]*)"/.exec(buttonMatch[1])
+  return {
+    scopeHint: scopeMatch ? scopeMatch[1] : '',
+    buttonLabel: buttonMatch[2],
+    ariaLabel: ariaMatch ? ariaMatch[1] : ''
+  }
+}
+
+test('recap copy disclosure, aria-label and clipboard payload stay aligned across full, single-category and partial sync states', async t => {
+  const richPeriod = {
+    _id: 'p-june',
+    startDate: '2026-06-01',
+    endDate: '2026-06-05',
+    flow: 'heavy',
+    symptoms: ['cramps', 'tired']
+  }
+  const richMemories = [
+    { _id: 'm-1', date: '2026-06-20', note: '傍晚一起看了海边的落日。' },
+    { _id: 'm-2', date: '2026-06-12', note: '一起做了手擀面。' },
+    { _id: 'm-3', date: '2026-06-12', note: '饭后散步，遇到一只猫。' },
+    { _id: 'm-4', date: '2026-06-03', note: oldNote }
+  ]
+
+  const scenarios = [
+    {
+      name: 'both synced with period details and off-screen memory notes',
+      periods: [richPeriod],
+      memories: richMemories,
+      expectedLabel: '复制整月小结',
+      expectedScope: '含经期明细和欢乐时光正文',
+      expectPeriod: true,
+      expectMemory: true
+    },
+    {
+      name: 'both synced with period details only',
+      periods: [richPeriod],
+      memories: [],
+      expectedLabel: '复制整月小结',
+      expectedScope: '含经期明细',
+      expectPeriod: true,
+      expectMemory: false
+    },
+    {
+      name: 'both synced with memory notes only',
+      periods: [],
+      memories: richMemories,
+      expectedLabel: '复制整月小结',
+      expectedScope: '含欢乐时光正文',
+      expectPeriod: false,
+      expectMemory: true
+    },
+    {
+      name: 'partial sync with periods missing',
+      periods: null,
+      memories: richMemories,
+      expectedLabel: '复制已知小结',
+      expectedScope: '含欢乐时光正文，经期未同步',
+      expectPeriod: false,
+      expectMemory: true
+    },
+    {
+      name: 'partial sync with memories missing',
+      periods: [richPeriod],
+      memories: null,
+      expectedLabel: '复制已知小结',
+      expectedScope: '含经期明细，欢乐时光未同步',
+      expectPeriod: true,
+      expectMemory: false
+    },
+    {
+      name: 'partial sync with synced zero memories and periods missing',
+      periods: null,
+      memories: [],
+      expectedLabel: '复制已知小结',
+      expectedScope: '仅含已知欢乐时光汇总，经期未同步',
+      expectPeriod: false,
+      expectMemory: false
+    },
+    {
+      name: 'partial sync with synced zero periods and memories missing',
+      periods: [],
+      memories: null,
+      expectedLabel: '复制已知小结',
+      expectedScope: '仅含已知经期汇总，欢乐时光未同步',
+      expectPeriod: false,
+      expectMemory: false
+    }
+  ]
+
+  for (const item of scenarios) {
+    await t.test(item.name, async t => {
+      const session = await openHome(t, {
+        today: '2026-06-22',
+        periods: item.periods,
+        memories: item.memories
+      })
+      const { app, data } = session
+      await tap(session, 'openMonthlyRecap')
+      const rendered = renderedCopyDisclosure(data())
+      assert.equal(rendered.buttonLabel, item.expectedLabel)
+      assert.equal(rendered.scopeHint, item.expectedScope)
+      assert.equal(rendered.ariaLabel, `${item.expectedLabel}，${item.expectedScope}`)
+      assert.equal(copyCount(app), 0, 'opening recap never writes to clipboard')
+
+      await tap(session, 'copyMonthlyRecap')
+      assert.equal(copyCount(app), 1, 'explicit tap writes clipboard exactly once')
+      assert.deepEqual(app.wx.toasts.at(-1), { title: '已复制小结', icon: 'none' })
+      const copied = app.clipboard[0]
+      assert.equal(copied, data().monthlyRecap.shareText)
+      assert.equal(copied.includes('经期：'), item.expectPeriod)
+      assert.equal(copied.includes('欢乐时光：'), item.expectMemory)
+      if (item.expectPeriod) {
+        assert.match(copied, /经量 量多/)
+        assert.match(copied, /痛经、疲惫/)
+      }
+      if (item.expectMemory) {
+        assert.ok(copied.includes(oldNote), 'clipboard includes full off-screen memory note')
+      }
+      if (item.periods === null) {
+        assert.match(copied, /本月经期未同步/)
+        assert.match(copied, /经期未同步，暂不预测/)
+      }
+      if (item.memories === null) {
+        assert.match(copied, /本月欢乐时光未同步/)
+      }
+    })
+  }
+})
+
+test('late async clipboard callbacks cannot overwrite newer retry feedback or fire after close, month switch or room switch', async t => {
+  await t.test('same-panel retry supersedes a slow earlier failure callback', async t => {
+    const session = await openHome(t, jadeCalendar())
+    const { app, data } = session
+    await tap(session, 'openMonthlyRecap')
+    const copyTap = button('copyMonthlyRecap', data())
+
+    app.respondNext('setClipboardData', undefined)
+    await tap(session, 'copyMonthlyRecap', copyTap)
+    assert.equal(copyCount(app), 1)
+    assert.equal(app.wx.toasts.length, 0, 'in-flight copy has not reported feedback yet')
+
+    // Second tap succeeds while first attempt is still pending
+    await tap(session, 'copyMonthlyRecap', copyTap)
+    assert.equal(copyCount(app), 2)
+    assert.deepEqual(app.wx.toasts, [{ title: '已复制小结', icon: 'none' }])
+
+    // Slow failure from the first attempt arrives after the retry succeeded
+    app.respond('setClipboardData', 0, new Error('slow clipboard fail'))
+    await app.settle()
+    assert.deepEqual(app.wx.toasts, [{ title: '已复制小结', icon: 'none' }], 'stale failure must not overwrite newer success feedback')
+  })
+
+  await t.test('closing and switching month blocks both stale button taps and late callbacks from overwriting new feedback', async t => {
+    const records = jadeCalendar()
+    records.memories[0].note = '五月独有的正文'
+    records.memories[2].note = oldNote
+    const session = await openHome(t, records)
+    const { app, data } = session
+
+    await tap(session, 'openMonthlyRecap')
+    const staleJuneCopy = button('copyMonthlyRecap', data())
+    app.respondNext('setClipboardData', undefined)
+    await tap(session, 'copyMonthlyRecap', staleJuneCopy)
+    assert.equal(copyCount(app), 1)
+
+    await tap(session, 'closeInfoSheet')
+    await app.advance(200)
+    await tap(session, 'prevMonth')
+    await tap(session, 'openMonthlyRecap')
+    assert.equal(data().monthlyRecap.subtitle, '2026年5月')
+
+    // Stale June copy button tap is ignored on May recap
+    await tap(session, 'copyMonthlyRecap', staleJuneCopy)
+    assert.equal(copyCount(app), 1)
+
+    // Active May copy succeeds
+    await tap(session, 'copyMonthlyRecap')
+    assert.equal(copyCount(app), 2)
+    assert.deepEqual(app.wx.toasts, [{ title: '已复制小结', icon: 'none' }])
+    assert.match(app.clipboard[0], /五月独有的正文/)
+    assert.doesNotMatch(app.clipboard[0], /原房间六月的长文/)
+
+    // Late June failure callback arrives after May copy succeeded
+    app.respond('setClipboardData', 0, new Error('late june failure'))
+    await app.settle()
+    assert.deepEqual(app.wx.toasts, [{ title: '已复制小结', icon: 'none' }], 'late June callback must not overwrite May feedback')
+  })
+
+  await t.test('switching room invalidates an in-flight clipboard callback before it settles', async t => {
+    const session = await openHome(t, jadeCalendar())
+    const { app, data } = session
+    await tap(session, 'openMonthlyRecap')
+    const copyTap = button('copyMonthlyRecap', data())
+
+    app.respondNext('setClipboardData', undefined)
+    await tap(session, 'copyMonthlyRecap', copyTap)
+    assert.equal(copyCount(app), 1)
+
+    app.wx.setStorageSync('roomCode', 'ROOM02')
+    app.respond('setClipboardData', 0, new Error('late room1 failure'))
+    await app.settle()
+    assert.deepEqual(app.wx.toasts, [], 'room switch must silence late clipboard failure toast')
+  })
 })
