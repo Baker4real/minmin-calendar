@@ -559,6 +559,43 @@ test('monthly recap date badges keep semantic text above 4.5:1 on their sheet co
   }
 })
 
+test('monthly vinyl current highlight row and active/disabled steppers clear 4.5:1 on the recap sheet surface', () => {
+  const file = 'pages/index/index.wxss'
+  const panelSurfaces = [
+    ...stackSurfaces([['pages/shared/confirmation-sheet.wxss', '.day-action-sheet']]),
+    ...stackSurfaces([[file, '.recap-open .calendar-info-panel']])
+  ]
+  const currentTint = layerPaint(exactDeclaration(file, '.vinyl-details .vinyl-current', 'background'))
+  const currentText = layerPaint(exactDeclaration(file, '.vinyl-details .vinyl-current .recap-highlight', 'color'))
+  const barPaint = layerPaint(exactDeclaration(file, '.vinyl-details .vinyl-current::before', 'background'))
+  const badgeTint = layerPaint(exactDeclaration(file, '.recap-date-badge', 'background'))
+  const periodBadge = layerPaint(exactDeclaration(file, '.recap-date-badge', 'color'))
+  const memoryBadge = layerPaint(exactDeclaration(file, '.recap-highlight-memory .recap-date-badge', 'color'))
+
+  for (const panel of panelSurfaces) {
+    const rowSurface = composite(panel, currentTint, currentTint.a)
+    assert.ok(contrastOn(currentText, rowSurface) >= 4.5, `current highlight text on ${toHex(rowSurface)}`)
+    assert.ok(contrastOn(barPaint, rowSurface) >= 3, `current highlight bar on ${toHex(rowSurface)}`)
+    const badgeSurface = composite(rowSurface, badgeTint, badgeTint.a)
+    assert.ok(contrastOn(periodBadge, badgeSurface) >= 4.5, `period badge on current row ${toHex(badgeSurface)}`)
+    assert.ok(contrastOn(memoryBadge, badgeSurface) >= 4.5, `memory badge on current row ${toHex(badgeSurface)}`)
+  }
+
+  const activeBg = layerPaint(exactDeclaration(file, '.vinyl-step', 'background'))
+  const activeText = layerPaint(exactDeclaration(file, '.vinyl-step', 'color'))
+  const disabledSelector = 'button.vinyl-step[disabled]:not([type])'
+  assert.equal(exactDeclaration(file, disabledSelector, 'background'), 'transparent')
+  assert.equal(exactDeclaration(file, disabledSelector, 'border-color'), 'transparent')
+  assert.equal(exactDeclaration(file, disabledSelector, 'opacity'), '1')
+  const disabledText = layerPaint(exactDeclaration(file, disabledSelector, 'color'))
+
+  for (const panel of panelSurfaces) {
+    const activeSurface = composite(panel, activeBg, activeBg.a)
+    assert.ok(contrastOn(activeText, activeSurface) >= 4.5, `active vinyl-step on ${toHex(activeSurface)}`)
+    assert.ok(contrastOn(disabledText, panel) >= 4.5, `disabled vinyl-step on ${toHex(panel)}`)
+  }
+})
+
 test('edit-form field errors reuse the one warning red and clear 4.5:1 on the form card', () => {
   // issue #156：字段错误是警示红族的一种形态，不另立一种红；红字直接落在表单玻璃卡上
   // 两个编辑页共用 app.wxss 的同一条规则

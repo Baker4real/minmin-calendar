@@ -382,6 +382,23 @@ test('monthly recap keeps projected summaries and date badges with distinct sema
   const copyOffset = numberDecl(ruleBody(wxss, '.copy-recap'), 'margin-top')
   assert.equal(recapGap + copyOffset, 24, 'the highlight list and copy action have 24rpx of breathing room')
   assert.match(ruleBody(wxss, '.copy-recap.copy-recap-hover'), /transform:\s*scale\(0\.96\)/)
+
+  const rowRule = ruleBody(wxss, '.vinyl-details .recap-highlight-row')
+  assert.match(rowRule, /position:\s*relative/)
+  assert.match(rowRule, /border-radius:\s*var\(--radius-sm\)/)
+  assert.match(ruleBody(wxss, '.vinyl-details .vinyl-current'), /background:\s*rgba\(227,\s*243,\s*235,\s*0\.07\)/)
+  const barRule = ruleBody(wxss, '.vinyl-details .vinyl-current::before')
+  assert.match(barRule, /background:\s*var\(--text-primary\)/)
+  assert.match(barRule, /border-radius:\s*var\(--radius-full\)/)
+  const currentTextRule = ruleBody(wxss, '.vinyl-details .vinyl-current .recap-highlight')
+  assert.match(currentTextRule, /color:\s*var\(--text-primary\)/)
+  assert.match(currentTextRule, /font-weight:\s*var\(--font-weight-assist\)/)
+  assert.match(ruleBody(wxss, '.vinyl-step'), /border:\s*1px solid var\(--glass-border\)/)
+  const disabledStep = /button\.vinyl-step\[disabled\]:not\(\[type\]\)\s*\{([^}]*)\}/.exec(wxss)?.[1] || ''
+  assert.match(disabledStep, /color:\s*var\(--text-secondary\)/)
+  assert.match(disabledStep, /background:\s*transparent/)
+  assert.match(disabledStep, /border-color:\s*transparent/)
+  assert.match(disabledStep, /opacity:\s*1\b/)
 })
 
 test('period band samples follow density classes and keep their shared source data', () => {

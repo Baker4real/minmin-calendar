@@ -1,24 +1,41 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const jadeCalendar = require('./fixtures/jade-calendar.cjs')
+const { markup } = require('./tools/monthlyRecapProof.cjs')
 const { vinylSurface, tag } = require('./tools/monthlyVinylSurface.cjs')
 
-test('Jade monthly vinyl exposes multi-colour interwoven center strokes beyond the ring grooves', async t => {
+test('Jade monthly vinyl exposes multi-colour interwoven center strokes softened by ~1/3 beyond the ring grooves', async t => {
   const { open, commands } = await openSurface(t)
   await open()
   const paths = []
+  const fills = []
   let current
   let style
+  let fillStyle
+  let alpha = 1
   for (const [op, ...args] of commands) {
     if (op === '=' && args[0] === 'strokeStyle') style = args[1]
-    if (op === 'beginPath') current = { style, start: null, curves: 0 }
+    if (op === '=' && args[0] === 'fillStyle') fillStyle = args[1]
+    if (op === '=' && args[0] === 'globalAlpha') alpha = args[1]
+    if (op === 'beginPath') current = { style, fillStyle, alpha, start: null, curves: 0 }
     if (op === 'moveTo' && current) current.start = args
     if (op === 'bezierCurveTo' && current) current.curves++
-    if (op === 'stroke' && current) { paths.push(current); current = null }
+    if (op === 'fill' && current) { fills.push({ ...current, alpha }); current = null }
+    if (op === 'stroke' && current) { paths.push({ ...current, alpha }); current = null }
   }
   const central = paths.filter(path => path.start && Math.hypot(path.start[0], path.start[1]) < 270 && path.curves > 0)
+  const centralFills = fills.filter(path => path.start && Math.hypot(path.start[0], path.start[1]) < 270 && path.curves > 0)
   assert.ok(central.length >= 6, `expected central weave strokes, got ${central.length}`)
   assert.ok(new Set(central.map(path => path.style)).size >= 3, 'central weave has fewer than three silk colours')
+  assert.ok(centralFills.length === 12, `expected 12 weave backing fans, got ${centralFills.length}`)
+  const maxStrokeAlpha = Math.max(...central.map(path => path.alpha))
+  const minStrokeAlpha = Math.min(...central.map(path => path.alpha))
+  const maxFillAlpha = Math.max(...centralFills.map(path => path.alpha))
+  const minFillAlpha = Math.min(...centralFills.map(path => path.alpha))
+  assert.ok(maxStrokeAlpha <= 0.42 && minStrokeAlpha >= 0.25,
+    `expected softened strand alpha in [0.25, 0.42], got [${minStrokeAlpha.toFixed(3)}, ${maxStrokeAlpha.toFixed(3)}]`)
+  assert.ok(maxFillAlpha <= 0.16 && minFillAlpha >= 0.08,
+    `expected softened backing fill alpha in [0.08, 0.16], got [${minFillAlpha.toFixed(3)}, ${maxFillAlpha.toFixed(3)}]`)
 })
 
 test('canvas failures and partial sync leave native summaries, separate readable rows and working copy', async t => {
@@ -146,4 +163,29 @@ test('the first Home render sends no recap details and opening draws only the vi
   assert.equal(app.cloud.calls.length, 2)
   assert.deepEqual(app.storage, storage)
   assert.deepEqual(app.clipboard, [])
+})
+
+test('recap sheet subtitle appends the disc-scrubbing hint only when vinylReady is true, preserving monthlyRecap.subtitle', async t => {
+  const subtitleOf = data => /class="[^"]*sheet-subtitle[^"]*"[^>]*>([^<]*)<\/span>/.exec(markup(data))?.[1] || ''
+
+  const pending = await openSurface(t, { deferred: true })
+  await pending.open()
+  assert.equal(pending.data().monthlyRecap.subtitle, '2026年6月')
+  assert.equal(subtitleOf(pending.data()), '2026年6月')
+  pending.queries[0]()
+  await pending.app.settle()
+  assert.equal(pending.data().monthlyRecap.vinylReady, true)
+  assert.equal(pending.data().monthlyRecap.subtitle, '2026年6月')
+  assert.equal(subtitleOf(pending.data()), '2026年6月 · 点或拖刻度选日')
+
+  for (const [label, opts] of [
+    ['canvas failure', { failure: 'node' }],
+    ['partial periods', { records: { ...jadeCalendar(), periods: null } }],
+    ['partial memories', { records: { ...jadeCalendar(), memories: null } }]
+  ]) {
+    const surface = await openSurface(t, opts)
+    await surface.open()
+    assert.equal(surface.data().monthlyRecap.subtitle, '2026年6月', `${label} keeps monthlyRecap.subtitle`)
+    assert.equal(subtitleOf(surface.data()), '2026年6月', `${label} omits the disc-scrubbing hint`)
+  }
 })

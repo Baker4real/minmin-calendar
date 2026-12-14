@@ -27,7 +27,7 @@ function weave(ctx) {
     const inner = [-38, -120 - depth, -4, -130 - depth, 23, peak + 44, 40, peak + 66, 80, peak + 93, 98, -93, 95 - depth, -95 + depth]
     // Trace the inner edge backwards to close the translucent backing.
     ctx.fillStyle = color === PEARL ? CORAL : color
-    ctx.globalAlpha = color === PEARL ? 0.22 : 0.14
+    ctx.globalAlpha = color === PEARL ? 0.14 : 0.09
     trace(outer)
     ctx.lineTo(inner[12], inner[13])
     ctx.bezierCurveTo(inner[10], inner[11], inner[8], inner[9], inner[6], inner[7])
@@ -37,7 +37,7 @@ function weave(ctx) {
     for (let strand = 0; strand < 31; strand++) {
       const t = strand / 30
       for (let i = 0; i < line.length; i++) line[i] = outer[i] + (inner[i] - outer[i]) * t
-      ctx.globalAlpha = 0.51 + 0.1 * Math.cos(t * TURN)
+      ctx.globalAlpha = 0.34 + 0.067 * Math.cos(t * TURN)
       trace(line)
       ctx.stroke()
     }
@@ -162,12 +162,16 @@ function vinylCursor(recap, index, day = recap.detailRanges[index]?.startDay || 
   const status = item ? `${day}日 · ${index + 1} / ${count}` : `${day}日 · 无记录`
   // 同一条长文滚走后，再点同一天仍要触发原生 scroll-into-view。
   const sequence = (recap.cursor?.sequence || 0) + 1
+  const atFirst = count > 0 && index === 0
+  const atLast = count > 0 && index === count - 1
   return {
     anchor: `vinyl-row-${recap.revision}-${sequence}`,
     sequence, index, day, status,
     label: item ? `${day}日，第${index + 1}条，共${count}条，${item.text}` : status,
     prevDisabled: index <= 0,
-    nextDisabled: index >= count - 1
+    nextDisabled: index >= count - 1,
+    prevText: atFirst ? '已是首条' : '上一条',
+    nextText: atLast ? '已是末条' : '下一条'
   }
 }
 
