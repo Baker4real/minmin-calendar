@@ -247,7 +247,7 @@ test('day sheet separates meanings from records or actions and centers compact a
 test('the homepage status keeps its geometry and switches between content-fit and right-grouped layouts', () => {
   const wxss = readIndexWxss()
   const status = ruleBody(wxss, '.home-status')
-  assert.match(status, /height:\s*88rpx/)
+  assert.match(status, /height:\s*max\(88rpx,\s*44px\)/)
   assert.match(status, /gap:\s*4rpx/)
   const main = ruleBody(wxss, '.home-status-text')
   assert.match(main, /font-size:\s*32rpx/)
@@ -330,7 +330,9 @@ test('navbar legend entry opens directly and keeps its 88rpx hit area around an 
     const surfaceHeight = 64 * viewport / 750
     assert.ok(surfaceHeight < navContentHeight, `${viewport}px: ${surfaceHeight}px surface must fit the ${navContentHeight}px navbar content row`)
   }
-  assert.match(ruleBody(readIndexWxss(), '.nav-btn'), /border-radius:\s*var\(--radius-circle\)/)
+  assert.match(ruleBody(readIndexWxss(), '.nav-btn'), /height:\s*max\(88rpx,\s*44px\)/)
+  assert.match(ruleBody(readIndexWxss(), '.nav-btn'), /background:\s*transparent/)
+  assert.match(ruleBody(readIndexWxss(), '.nav-btn-surface'), /border-radius:\s*var\(--radius-circle\)/)
 })
 
 test('homepage retires the tools menu and keeps direct prediction, recap and help destinations', () => {
@@ -495,8 +497,11 @@ test('home skeleton mirrors the real content margins, sticky slot and ledger row
   assert.doesNotMatch(cellPaint, /\.skeleton-cell\s*\{[^}]*\bbackground\s*:/, 'a later shorthand resets the cell inset')
   assert.match(ruleBody(wxss, '.calendar-info-merged .skeleton-cell'), /padding:\s*8rpx 6rpx/)
   assert.match(ruleBody(wxss, '.skeleton-cell.skeleton-cell-empty'), /background:\s*transparent/)
-  assert.match(ruleBody(wxss, '.nav-btn.skeleton-control'), /background:\s*rgba\(255,255,255,0\.08\)/)
-  assert.match(ruleBody(wxss, '.nav-btn.skeleton-control::before'), /background-color:\s*transparent/)
+  assert.match(ruleBody(wxss, '.nav-btn.skeleton-control'), /background:\s*transparent/)
+  assert.match(ruleBody(wxss, '.nav-btn.skeleton-control .nav-btn-surface'), /background:\s*rgba\(255,255,255,0\.08\)/)
+  assert.match(ruleBody(wxss, '.nav-btn.skeleton-control .nav-btn-surface::before'), /background-color:\s*transparent/)
+  assert.match(ruleBody(wxss, '.skeleton-month-title'), /height:\s*max\(88rpx,\s*44px\)/)
+  assert.match(ruleBody(wxss, '.skeleton-status-bar'), /height:\s*max\(88rpx,\s*44px\)/)
   assert.match(ruleBody(wxss, '.skeleton-quick-action'), /flex:\s*1/)
   assert.match(ruleBody(wxss, '.skeleton-quick-action'), /min-height:\s*104rpx/)
   assert.match(ruleBody(wxss, '.skeleton-quick-action'), /border-radius:\s*var\(--radius-card\)/)
@@ -511,8 +516,8 @@ test('a disabled month arrow is dimmed and does not press', () => {
   const opacity = Number(/opacity:\s*([\d.]+)/.exec(ruleBody(wxss, '.nav-btn.disabled'))?.[1])
   assert.ok(opacity > 0 && opacity <= 0.5)
   assert.match(wxss, /\.nav-btn:active\.disabled,\s*\.nav-btn\.nav-btn-hover\.disabled\s*\{[^}]*transform:\s*none/)
-  const restingTint = /background-color:\s*([^;]+);/.exec(ruleBody(wxss, '.nav-btn::before'))[1]
-  const pressed = /\.nav-btn:active\.disabled::before,\s*\.nav-btn\.nav-btn-hover\.disabled::before\s*\{([^}]*)\}/.exec(wxss)
+  const restingTint = /background-color:\s*([^;]+);/.exec(ruleBody(wxss, '.nav-btn-surface::before'))[1]
+  const pressed = /\.nav-btn:active\.disabled \.nav-btn-surface::before,\s*\.nav-btn\.nav-btn-hover\.disabled \.nav-btn-surface::before\s*\{([^}]*)\}/.exec(wxss)
   assert.ok(pressed)
   assert.equal(/background-color:\s*([^;]+);/.exec(pressed[1])?.[1], restingTint)
 })
