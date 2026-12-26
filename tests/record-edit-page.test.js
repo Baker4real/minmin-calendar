@@ -116,8 +116,8 @@ test('paired entries show the routed author and delete confirmation sentence; un
             ? '3\xA0天；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录'
             : '3\xA0天；删除后，你和 TA 都将看不到这条记录')
           : (paired
-            ? '这条是 TA 记的；删除后，你和 TA 都将看不到这条记录'
-            : '删除后，你和 TA 都将看不到这条记录'))
+            ? '未写正文；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录'
+            : '未写正文；删除后，你和 TA 都将看不到这条记录'))
         await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'cancel' }))
         await app.advance(200)
         await cancelled
@@ -2937,7 +2937,7 @@ for (const spec of records) {
     else assert.equal(page.data.confirmationDateText, '9月20⁠日')
     assert.equal(page.data.confirmationContent, spec.kind === 'period'
       ? '3\xA0天；删除后，你和 TA 都将看不到这条记录'
-      : '删除后，你和 TA 都将看不到这条记录')
+      : '未写正文；删除后，你和 TA 都将看不到这条记录')
     assert.deepEqual(page.data.confirmationActions, [
       { id: 'confirm', text: '删除', kind: 'danger' },
       { id: 'cancel', text: '取消', kind: 'secondary' }
@@ -3016,7 +3016,7 @@ for (const spec of records) {
     app.respondNext('showModal', { confirm: true })
     await confirmDelete(app, page)
     assert.equal(app.wx.modals.at(-1).title, '删除失败')
-    assert.equal(app.wx.modals.at(-1).content, '还不确定有没有删掉。回到列表刷新看看')
+    assert.equal(app.wx.modals.at(-1).content, '没有删除成功，请重试')
     assert.deepEqual(app.wx.toasts, [])
     assert.equal(app.currentPage, page)
     assert.equal(page.data.deleting, false)
@@ -3132,6 +3132,181 @@ for (const spec of records) {
     assert.equal(app.wx.toasts.at(-1).title, '已删除')
     assert.equal(app.currentPage, home)
     assert.equal(cell(home)[spec.marker], false)
+  })
+
+  async function startDelete(app, page) {
+    const deleting = app.dispatch(page, 'delete')
+    await app.settle()
+    await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'confirm' }))
+    await app.advance(200)
+    await app.settle()
+    return { deleting }
+  }
+
+  for (const result of ['removed', 'still present', 'refetch failure', 'malformed list']) {
+    test(`${spec.kind}: unconfirmed delete checks ${result} via the same RoomDataClient before reporting outcome`, async (t) => {
+      const app = setup(t)
+      const saved = { _id: 'target-del', ...spec.payload }
+      const other = { _id: 'other-keep', ...spec.payload, [spec.dateField]: '2026-09-18',
+        ...(spec.kind === 'period' ? { status: 'unknown-end' } : {}) }
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved, other] })
+      const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
+      await app.dispatch(page, 'onNoteInput', value('删除前草稿'))
+      app.hide()
+      app.show()
+      const key = draftKey(spec, saved._id)
+      const before = app.cloud.calls.length
+      const pending = cloudRoute(app, spec, 'remove').defer()
+      const { deleting } = await startDelete(app, page)
+      const check = cloudRoute(app, spec, 'list').defer()
+      pending.reject(new Error('network down'))
+      await app.settle()
+      assert.deepEqual(app.cloud.calls.slice(before).map(call => [call.name, call.data?.action, call.data?.collection, call.data?.roomCode]), [
+        ['dataOp', 'remove', spec.collection, 'ROOM01'],
+        ['dataOp', 'list', spec.collection, 'ROOM01']
+      ])
+      assert.equal(page.data.deleting, true)
+      assert.equal(cell(home)[spec.marker], true)
+      await app.dispatch(page, 'delete')
+      await app.dispatch(page, 'save')
+      assert.equal(writes(app).length, 1)
+
+      if (result === 'refetch failure') check.reject(new Error('network down'))
+      else if (result === 'malformed list') check.resolve({ code: 0 })
+      else check.resolve({ code: 0, data: result === 'removed' ? [other] : [saved, other] })
+
+      if (result === 'removed') {
+        await deleting
+        assert.equal(app.wx.toasts.at(-1).title, '已删除')
+        assert.equal(page.data.deleting, false)
+        assert.equal(page.data.submitted, true)
+        assert.equal(app.currentPage, page)
+        assert.equal(cell(home)[spec.marker], false)
+        assert.equal(cell(home, '2026-09-18')[spec.marker], true)
+        assert.equal(app.storage[key], undefined)
+        assert.equal(app.storage.recordTabSegment, spec.kind)
+        assert.equal(app.platformCalls.vibrateShort, undefined)
+        cloudRoute(app, spec, 'list').reply({ code: 0, data: [other] })
+        await app.advance(0)
+        assert.equal(app.currentPage, home)
+      } else {
+        await app.settle()
+        const modal = app.wx.modals.at(-1)
+        assert.deepEqual(app.wx.toasts, [], 'unconfirmed or unapplied delete must never toast success')
+        assert.equal(modal.title, '删除失败')
+        assert.equal(modal.showCancel, false)
+        assert.equal(modal.content, result === 'still present'
+          ? '没有删除成功，请重试'
+          : '还不确定有没有删掉。回到列表刷新看看')
+        app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+        await deleting
+        assert.equal(page.data.deleting, false)
+        assert.equal(page.data.submitted, false)
+        assert.equal(page.data.note, '删除前草稿')
+        assert.ok(app.storage[key])
+        assert.equal(app.storage.recordTabSegment, undefined)
+        assert.equal(cell(home)[spec.marker], true)
+        assert.equal(app.currentPage, page)
+      }
+      assert.equal(writes(app).length, 1, 'read-back must never replay remove')
+    })
+  }
+
+  test(`${spec.kind}: a timed-out delete confirmed by read-back ignores the late response, syncs Home and clears draft`, async (t) => {
+    const app = setup(t)
+    const saved = { _id: 'timeout-del', ...spec.payload }
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
+    const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
+    await app.dispatch(page, 'onNoteInput', value('超时待删草稿'))
+    app.hide()
+    app.show()
+    const key = draftKey(spec, saved._id)
+    const before = app.cloud.calls.length
+    const pending = cloudRoute(app, spec, 'remove').defer()
+    const check = cloudRoute(app, spec, 'list').defer()
+    const { deleting } = await startDelete(app, page)
+    await app.advance(15000)
+    assert.equal(app.rendered(page).deleting, true)
+    assert.deepEqual(app.cloud.calls.slice(before).map(call => call.data.action), ['remove', 'list'])
+    check.resolve({ code: 0, data: [] })
+    await deleting
+    assert.equal(page.data.submitted, true)
+    assert.equal(cell(home)[spec.marker], false)
+    assert.equal(app.storage[key], undefined)
+    pending.resolve({ code: 0 })
+    await app.settle()
+    assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['已删除'])
+    assert.equal(writes(app).length, 1)
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [] })
+    await app.advance(0)
+    assert.equal(app.currentPage, home)
+    assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
+  })
+
+  for (const response of ['success', 'read-back', 'network failure']) {
+    test(`${spec.kind}: an old Room delete with a late ${response} never checks or mutates the new Room`, async (t) => {
+      const app = setup(t)
+      const saved = { _id: 'room-a-del', ...spec.payload }
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
+      const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
+      const pending = cloudRoute(app, spec, 'remove').defer()
+      const { deleting } = await startDelete(app, page)
+      assert.deepEqual(writes(app).map(call => call.roomCode), ['ROOM01'])
+      let check
+      if (response === 'read-back') {
+        check = cloudRoute(app, spec, 'list').defer()
+        pending.reject(new Error('response lost'))
+        await app.settle()
+        assert.equal(app.cloud.calls.at(-1).data.action, 'list')
+        assert.equal(app.cloud.calls.at(-1).data.roomCode, 'ROOM01')
+      }
+
+      app.wx.setStorageSync('roomCode', 'ROOM02')
+      const roomBRecord = { _id: saved._id, ...spec.payload }
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [roomBRecord] })
+      await app.dispatch(page, 'goBack')
+      await app.settle()
+      assert.equal(cell(home)[spec.marker], true)
+      const before = app.cloud.calls.length
+      if (check) check.resolve({ code: 0, data: [] })
+      else if (response === 'success') pending.resolve({ code: 0 })
+      else pending.reject(new Error('response lost'))
+      await deleting
+      await app.settle()
+      assert.equal(app.cloud.calls.length, before, 'never check an old delete against the new Room')
+      assert.equal(cell(home)[spec.marker], true, 'the old delete cannot remove a record in the new Room')
+      assert.equal(app.storage.recordTabSegment, undefined)
+      assert.deepEqual(app.wx.toasts, [])
+    })
+  }
+
+  test(`${spec.kind}: leaving during delete read-back still clears the draft and syncs local state when removal is confirmed`, async (t) => {
+    const app = setup(t)
+    const saved = { _id: 'leave-del', ...spec.payload }
+    cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
+    const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
+    await app.dispatch(page, 'onNoteInput', value('离页草稿'))
+    const key = draftKey(spec, saved._id)
+    const pending = cloudRoute(app, spec, 'remove').defer()
+    const { deleting } = await startDelete(app, page)
+    const check = cloudRoute(app, spec, 'list').defer()
+    pending.reject(new Error('response lost'))
+    await app.settle()
+    assert.equal(app.cloud.calls.at(-1).data.action, 'list')
+    const homeRefresh = cloudRoute(app, spec, 'list').defer()
+    await app.dispatch(page, 'goBack')
+    await app.settle()
+    assert.equal(app.currentPage, home)
+    assert.ok(app.storage[key])
+
+    check.resolve({ code: 0, data: [] })
+    await deleting
+    assert.equal(cell(home)[spec.marker], false)
+    assert.equal(app.storage[key], undefined)
+    assert.deepEqual(app.wx.toasts, [])
+    assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 1)
+    homeRefresh.resolve({ code: 0, data: [] })
+    await app.settle()
   })
 
   test(`${spec.kind}: save from home stays busy once, applies the canonical record, and returns on the fake clock`, async (t) => {
@@ -3436,4 +3611,194 @@ test('memory: delete confirmation shows saved date, object, truncated note summa
   assert.equal(page.data.note, '尚未提交的新草稿')
   assert.equal(JSON.parse(app.storage[draftKey(memory, 'm-rich')]).note, '尚未提交的新草稿')
   assert.equal(cell(home, '2026-09-16').isMemory, true)
+})
+
+test('memory: delete confirmation includes same-day sequence from shared records without cloud reads, falls back to 未写正文, and cancels cleanly across all dismissals', async (t) => {
+  const app = setup(t)
+  const memory = records[1]
+  const m1 = { _id: 'm-1', date: '2026-09-12', note: '下午茶', createdByMe: true }
+  const m2 = { _id: 'm-2', date: '2026-09-12', note: '   \n\t ', createdByMe: false }
+  const m3 = { _id: 'm-3', date: '2026-09-10', note: '', createdByMe: true }
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: [m1, m2, m3], roomStatus: 'paired' })
+  const tab = app.launch(tabRoute)
+  await app.flush()
+  await app.dispatch(tab, 'selectSegment', dataset({ segment: 'memory' }))
+  const listsBeforeOpen = lists(app).length
+
+  await app.dispatch(tab, 'editMemory', dataset({ id: 'm-2' }))
+  await app.settle()
+  const page = app.currentPage
+  await changeEditorDate(app, page, 'onDateChange', '2026-09-19')
+  await app.dispatch(page, 'onNoteInput', value('未提交的新草稿'))
+
+  const dismissals = [
+    { name: 'cancel', run: () => app.dispatch(page, 'onConfirmationAction', dataset({ action: 'cancel' })) },
+    { name: 'close', run: () => app.dispatch(page, 'onConfirmationClose') },
+    { name: 'mask', run: () => app.dispatch(page, 'onConfirmationMask') },
+    {
+      name: 'drag',
+      run: async () => {
+        const currentTarget = { dataset: { sheet: 'confirmation' } }
+        const touch = { identifier: 1, pageX: 100, pageY: 100 }
+        app.dispatch(page, 'sheetDrag.touchStart', { currentTarget, touches: [touch] })
+        app.dispatch(page, 'sheetDrag.touchMove', { currentTarget, touches: [{ ...touch, pageY: 220 }] })
+        await app.advance(60)
+        app.dispatch(page, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [{ ...touch, pageY: 220 }] })
+      }
+    },
+    { name: 'system back', run: () => app.dispatch(page, 'onSheetSystemBack') }
+  ]
+
+  for (const dismissal of dismissals) {
+    const pending = app.dispatch(page, 'delete')
+    await app.settle()
+    assert.equal(lists(app).length, listsBeforeOpen, `${dismissal.name}: opening delete confirmation reads no cloud list`)
+    assert.equal(page.data.confirmationTitle, '删除这条欢乐时光？')
+    assert.equal(page.data.confirmationDateText, '9月12\u2060日 · 第 2\xA0次')
+    assert.equal(
+      page.data.confirmationContent,
+      '未写正文；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录'
+    )
+    assert.equal(page.data.confirmationHasDanger, true)
+    await dismissal.run()
+    await app.advance(200)
+    await pending
+    assert.equal(page.data.confirmationMounted, false, `${dismissal.name}: confirmation closes`)
+    assert.equal(page.data.pageObscured, false, `${dismissal.name}: background restores`)
+    assert.deepEqual(writes(app), [], `${dismissal.name}: zero writes`)
+    assert.equal(page.data.date, '2026-09-19', `${dismissal.name}: preserves unsaved date`)
+    assert.equal(page.data.note, '未提交的新草稿', `${dismissal.name}: preserves unsaved note`)
+  }
+
+  await app.dispatch(page, 'goBack')
+  await app.flush()
+  const listsAfterReturn = lists(app).length
+
+  await app.dispatch(tab, 'editMemory', dataset({ id: 'm-1' }))
+  await app.settle()
+  const firstPage = app.currentPage
+  const firstPending = app.dispatch(firstPage, 'delete')
+  await app.settle()
+  assert.equal(lists(app).length, listsAfterReturn)
+  assert.equal(firstPage.data.confirmationDateText, '9月12\u2060日 · 第 1\xA0次')
+  assert.equal(firstPage.data.confirmationContent, '下午茶；这条是你记的；删除后，你和 TA 都将看不到这条记录')
+  await app.dispatch(firstPage, 'onConfirmationAction', dataset({ action: 'cancel' }))
+  await app.advance(200)
+  await firstPending
+
+  await app.dispatch(firstPage, 'goBack')
+  await app.flush()
+  await app.dispatch(tab, 'editMemory', dataset({ id: 'm-3' }))
+  await app.settle()
+  const singlePage = app.currentPage
+  const singlePending = app.dispatch(singlePage, 'delete')
+  await app.settle()
+  assert.equal(singlePage.data.confirmationDateText, '9月10\u2060日')
+  assert.equal(singlePage.data.confirmationContent, '未写正文；这条是你记的；删除后，你和 TA 都将看不到这条记录')
+  await app.dispatch(singlePage, 'onConfirmationAction', dataset({ action: 'cancel' }))
+  await app.advance(200)
+  await singlePending
+  assert.deepEqual(writes(app), [])
+})
+
+test('memory: moving a record date onto an occupied date saves without overlap confirmation, updates both dates and prunes the emptied month', async (t) => {
+  const app = setup(t)
+  const memory = records[1]
+  const mTarget = { _id: 'm-target', date: '2026-09-12', note: '先记的一次', createdByMe: true }
+  const mMove = { _id: 'm-move', date: '2026-08-10', note: '记错日期了', createdByMe: false }
+  const mJuly = { _id: 'm-july', date: '2026-07-05', note: '七月留念', createdByMe: true }
+  const moved = { ...mMove, date: '2026-09-12' }
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: [mTarget, mMove, mJuly], roomStatus: 'paired' })
+
+  const home = app.launch(homeRoute)
+  await app.flush()
+  await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-12' }))
+  await app.settle()
+  assert.equal(cell(home, '2026-09-12').isMemory, true)
+  assert.equal(app.rendered(home).selectedDaySummary, '欢乐时光 1\xA0条')
+  await app.dispatch(home, 'prevMonth')
+  await app.settle()
+  assert.equal(cell(home, '2026-08-10').isMemory, true)
+
+  app.wx.switchTab({ url: tabRoute })
+  await app.flush()
+  const tab = app.currentPage
+  await app.dispatch(tab, 'selectSegment', dataset({ segment: 'memory' }))
+  await app.settle()
+  assert.deepEqual(app.rendered(tab).memoryGroups.map(group => [group.key, group.expanded]), [
+    ['2026-09', true],
+    ['2026-08', false],
+    ['2026-07', false]
+  ])
+  // Collapse target month and expand old month to verify auto-expand + empty-month pruning under manual choices.
+  await app.dispatch(tab, 'toggleMonth', dataset({ key: '2026-09' }))
+  await app.dispatch(tab, 'toggleMonth', dataset({ key: '2026-08' }))
+  await app.settle()
+  assert.deepEqual(app.rendered(tab).memoryGroups.map(group => [group.key, group.expanded]), [
+    ['2026-09', false],
+    ['2026-08', true],
+    ['2026-07', false]
+  ])
+
+  await app.dispatch(tab, 'editMemory', dataset({ id: 'm-move' }))
+  await app.settle()
+  const editor = app.currentPage
+  assert.equal(editor.data.isEdit, true)
+  assert.equal(editor.data.date, '2026-08-10')
+  assert.equal(editor.data.authorLabel, 'TA 记的')
+
+  await changeEditorDate(app, editor, 'onDateChange', '2026-09-12')
+  cloudRoute(app, memory, 'update').reply({ code: 0, record: moved })
+  await app.dispatch(editor, 'save')
+  assert.equal(editor.data.confirmationMounted, false, 'moving memory onto an occupied date has no overlap confirmation')
+  assert.deepEqual(app.wx.modals, [])
+  assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data]), [
+    ['update', 'm-move', { date: '2026-09-12', note: '记错日期了' }]
+  ])
+  assert.equal(editor.data.submitted, true)
+  assert.equal(app.wx.toasts.at(-1).title, '已存进你们的欢乐时光')
+
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: [mTarget, moved, mJuly], roomStatus: 'paired' })
+  await app.advance(1000)
+  await app.flush()
+  assert.equal(app.currentPage, tab)
+  const tabView = app.rendered(tab)
+  assert.equal(tabView.segment, 'memory')
+  assert.deepEqual(tabView.memoryGroups.map(group => [group.key, group.expanded]), [
+    ['2026-09', true],
+    ['2026-07', false]
+  ])
+  assert.deepEqual(
+    tabView.memoryGroups[0].records.map(row => [row._id, row.sequenceLabel, row.authorLabel]),
+    [
+      ['m-target', '第 1\xA0次', '我记的'],
+      ['m-move', '第 2\xA0次', 'TA 记的']
+    ]
+  )
+
+  // Opening the moved record for delete now shows its updated same-day sequence on 9月12日.
+  await app.dispatch(tab, 'editMemory', dataset({ id: 'm-move' }))
+  await app.settle()
+  const movedEditor = app.currentPage
+  const cancelDelete = app.dispatch(movedEditor, 'delete')
+  await app.settle()
+  assert.equal(movedEditor.data.confirmationDateText, '9月12\u2060日 · 第 2\xA0次')
+  assert.equal(movedEditor.data.confirmationContent, '记错日期了；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录')
+  await app.dispatch(movedEditor, 'onConfirmationAction', dataset({ action: 'cancel' }))
+  await app.advance(200)
+  await cancelDelete
+  await app.dispatch(movedEditor, 'goBack')
+  await app.flush()
+
+  app.wx.switchTab({ url: homeRoute })
+  await app.flush()
+  assert.equal(app.rendered(home).year, 2026)
+  assert.equal(app.rendered(home).month, 7)
+  assert.equal(cell(home, '2026-08-10').isMemory, false, 'emptied old date clears its heart')
+  await app.dispatch(home, 'nextMonth')
+  await app.settle()
+  assert.equal(cell(home, '2026-09-12').isMemory, true)
+  await app.dispatch(home, 'onDayTap', dataset({ date: '2026-09-12' }))
+  await app.settle()
+  assert.equal(app.rendered(home).selectedDaySummary, '欢乐时光 2\xA0条')
 })

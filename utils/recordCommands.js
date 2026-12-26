@@ -129,8 +129,12 @@ const EDIT_KINDS = {
     successIcon: 'none',
     confirmName: '删除欢乐时光确认',
     confirmTitle: '删除这条欢乐时光？',
-    confirmDate: ({ date }, today) => util.formatDisplayDate(date, { today }),
-    confirmSummary: ({ note }) => cycle.recordNoteSummary(note)
+    confirmDate(record, today, id) {
+      const formattedDate = util.formatDisplayDate(record.date, { today })
+      const sequenceLabel = resolveMemorySameDaySequence(id, record.date)
+      return sequenceLabel ? `${formattedDate} · ${sequenceLabel}` : formattedDate
+    },
+    confirmSummary: ({ note }) => cycle.recordNoteSummary(note) || cycle.MEMORY_EMPTY_NOTE
   }
 }
 
@@ -145,6 +149,29 @@ const DELETE_ACTIONS = [
   { id: 'confirm', text: '删除', kind: 'danger' },
   { id: 'cancel', text: '取消', kind: 'secondary' }
 ]
+
+// 欢乐时光删除确认从共享记录派生同日次序，不触发额外云端列表读取（ADR-0008 / ADR-0010）。
+function resolveMemorySameDaySequence(id, date) {
+  const targetId = id != null ? String(id) : ''
+  if (!targetId) return ''
+  const memories = roomRecordsSync.readCurrentRoom().collections.memories.records
+  const matched = memories.find(item => item && String(item._id || item.id || '') === targetId)
+  if (!matched || (date && matched.date !== date)) return ''
+  return cycle.findMemorySameDaySequence(memories, targetId).sequenceLabel
+}
+
+// 统一构造删除确认面板参数，供编辑会话与后续首页快捷删除复用。
+function buildDeleteConfirmation({ kind, id, record, authorLabel, today }) {
+  const config = EDIT_KINDS[kind]
+  const targetId = id !== undefined ? id : (record && (record._id || record.id))
+  return {
+    name: config.confirmName,
+    title: config.confirmTitle,
+    dateText: config.confirmDate(record, today, targetId),
+    content: deleteContent(config.confirmSummary(record, today), authorLabel),
+    actions: DELETE_ACTIONS
+  }
+}
 
 // 仅在原请求尚未结束时，把离页写下的那份草稿关联到新增操作。
 // 重开页面持有同一引用，迟到结果不影响用户主动新建的下一条。
@@ -461,13 +488,13 @@ function openRecordEditSession({ kind, route, render, confirm }) {
       deleteConfirming = true
       try {
         const currentToday = today()
-        const confirmed = await confirm({
-          name: config.confirmName,
-          title: config.confirmTitle,
-          dateText: config.confirmDate(deleteBaseline, currentToday),
-          content: deleteContent(config.confirmSummary(deleteBaseline, currentToday), state.authorLabel),
-          actions: DELETE_ACTIONS
-        })
+        const confirmed = await confirm(buildDeleteConfirmation({
+          kind,
+          id: state.id,
+          record: deleteBaseline,
+          authorLabel: state.authorLabel,
+          today: currentToday
+        }))
         if (unloaded || confirmed !== 'confirm') return { kind: 'cancelled' }
         if (changedRoom()) return leaveStaleForm()
         const { client, isCurrentRoom } = createMutationClient(formRoom)
@@ -478,6 +505,8 @@ function openRecordEditSession({ kind, route, render, confirm }) {
           isCurrentRoom,
           render: publish,
           action: () => client.remove(config.collection, state.id),
+          refetch: () => client.list(config.collection),
+          reconcile: { id: state.id },
           loadingKey: 'deleting',
           successTitle: '已删除',
           operation: 'delete'
@@ -506,6 +535,7 @@ function createMutationClient(formRoom) {
   const resolver = createRoomResolver()
   let resolution
   const client = cloud.createRoomDataClient({
+    requireListData: true,
     resolver: {
       async resolveActiveRoom() {
         if (!resolution) resolution = await resolver.resolveActiveRoom()
@@ -555,22 +585,10 @@ async function runCommand(options) {
   }
 
   let title = successTitle
-  if (outcome.kind === 'retryable-failure' && operation === 'save' && typeof refetch === 'function' && isCurrentRoom()) {
-    if (outcome.message) roomAccessOutcome.presentUserFailure(outcome.message)
-    const reconciled = await confirmUnconfirmedSave({
-      refetch,
-      reconcile
-    })
-    if (reconciled.refetchFailed) {
-      const refetchMessage = reconciled.error && reconciled.error.message
-      if (refetchMessage) roomAccessOutcome.presentUserFailure(refetchMessage)
-    }
-    if (reconciled.confirmed && reconciled.record) {
-      outcome = { kind: 'success', result: { record: reconciled.record } }
-      title = '已保存'
-    } else if (reconciled.confirmed) {
-      outcome = { kind: 'save-not-applied' }
-    }
+  if (outcome.kind === 'retryable-failure' && typeof refetch === 'function' && isCurrentRoom()) {
+    const resolved = await reconcileUnconfirmedMutation({ operation, outcome, refetch, reconcile })
+    outcome = resolved.outcome
+    if (resolved.title) title = resolved.title
   }
 
   if (outcome.kind !== 'room-repair' && !isCurrentRoom()) {
@@ -610,6 +628,45 @@ function handleFailureOutcome({ outcome, operation, wxApi, navigateToBind }) {
     wx: wxApi,
     navigateToBind
   })
+}
+
+// 保存与删除遇可重试网络失败时共用对称回读核对入口（供编辑会话与后续首页快捷增删复用）。
+async function reconcileUnconfirmedMutation({ operation, outcome, refetch, reconcile }) {
+  if (operation !== 'save' && operation !== 'delete') return { outcome }
+  if (outcome.message) roomAccessOutcome.presentUserFailure(outcome.message)
+  const reconciled = operation === 'save'
+    ? await confirmUnconfirmedSave({ refetch, reconcile })
+    : await confirmUnconfirmedDelete({ refetch, id: reconcile && reconcile.id })
+  if (reconciled.refetchFailed) {
+    const refetchMessage = reconciled.error && reconciled.error.message
+    if (refetchMessage) roomAccessOutcome.presentUserFailure(refetchMessage)
+  }
+  if (operation === 'save') {
+    if (reconciled.confirmed && reconciled.record) {
+      return { outcome: { kind: 'success', result: { record: reconciled.record } }, title: '已保存' }
+    }
+    if (reconciled.confirmed) return { outcome: { kind: 'save-not-applied' } }
+    return { outcome }
+  }
+  if (reconciled.confirmed && reconciled.deleted) return { outcome: { kind: 'success' } }
+  if (reconciled.confirmed) return { outcome: { kind: 'delete-not-applied' } }
+  return { outcome }
+}
+
+async function confirmUnconfirmedDelete({ refetch, id }) {
+  let listed
+  try {
+    listed = await refetch()
+  } catch (error) {
+    return { confirmed: false, deleted: false, refetchFailed: true, error }
+  }
+  if (!listed || listed.kind !== 'success' || !Array.isArray(listed.data)) {
+    return { confirmed: false, deleted: false, refetchFailed: true, error: listed }
+  }
+  const targetId = id != null ? String(id) : ''
+  if (!targetId) return { confirmed: false, deleted: false, refetchFailed: false }
+  const stillPresent = listed.data.some(item => item && String(item._id || item.id || '') === targetId)
+  return { confirmed: true, deleted: !stillPresent, refetchFailed: false }
 }
 
 async function confirmUnconfirmedSave({ refetch, reconcile }) {

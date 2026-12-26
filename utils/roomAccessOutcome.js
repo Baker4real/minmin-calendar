@@ -171,6 +171,14 @@ function presentRoomAccessFailure(outcome, operation) {
     }
   }
 
+  if (outcome && outcome.kind === 'delete-not-applied') {
+    const message = '没有删除成功，请重试'
+    return {
+      mode: 'acknowledge', title: copy.title, content: message, action: 'refresh-check',
+      result: { kind: 'retryable-failure', action: 'refresh-check', message }
+    }
+  }
+
   if (repair || (outcome && outcome.kind === 'retryable-failure')) {
     const repaired = repair && repair.action === 'retry'
     const title = repaired ? copy.repairedTitle

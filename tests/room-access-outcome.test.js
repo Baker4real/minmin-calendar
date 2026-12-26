@@ -101,6 +101,24 @@ test('presentUserFailure keeps failure classification and old or new product cop
 
 // Room failure presentation is covered through real pages in room-failure-presentation.test.js.
 
+test('presentRoomAccessFailure maps delete-not-applied symmetrically with save-not-applied', () => {
+  assert.deepEqual(
+    roomAccess.presentRoomAccessFailure({ kind: 'delete-not-applied' }, 'delete'),
+    {
+      mode: 'acknowledge',
+      title: '删除失败',
+      content: '没有删除成功，请重试',
+      action: 'refresh-check',
+      result: {
+        kind: 'retryable-failure',
+        action: 'refresh-check',
+        message: '没有删除成功，请重试'
+      }
+    }
+  )
+  assert.equal(roomAccess.presentUserFailure('没有删除成功，请重试'), '没有删除成功，请重试')
+})
+
 test('buildRoomDisplayState maps active room and repair results for settings', () => {
   assert.deepEqual(roomAccess.buildRoomDisplayState({
     kind: 'success',
