@@ -195,17 +195,21 @@ test('Jade June recap text covers five days and preserves four notes on three da
   assert.equal(recap.copyLabel, '复制整月小结')
   assert.equal(recap.copyScopeHint, '含经期明细和欢乐时光正文')
   assert.equal(recap.copyAriaLabel, '复制整月小结，含经期明细和欢乐时光正文')
-  assert.deepEqual(recap.highlightItems.map(({ kind, dateBadge }) => [kind, dateBadge]), [
-    ['period', '6月1⁠日–6月5⁠日'],
-    ['memory', '6月20⁠日'], ['memory', '6月12⁠日'], ['memory', '6月12⁠日'], ['memory', '6月3⁠日']
+  const nbsp = String.fromCharCode(0x00a0)
+  assert.deepEqual(recap.highlightItems.map(({ kind, dateBadge, summary }) => [kind, dateBadge, summary]), [
+    ['period', '6月1⁠日–6月5⁠日', `5${nbsp}天`],
+    ['memory', '6月20⁠日', '二十日'],
+    ['memory', '6月12⁠日', `第 1${nbsp}次，后写的十二日\n保留换行`],
+    ['memory', '6月12⁠日', `第 2${nbsp}次，先写的十二日`],
+    ['memory', '6月3⁠日', '六月初']
   ])
   assert.equal(recap.shareText, [
     '2026年6月小结', '本月记录了 1 次经期，共 5 天', '留下 4 条欢乐时光',
     '下次预测 6月29⁠日，区间 6月26⁠日–7月2⁠日，记录还不多，仅供参考',
     '经期：6月1⁠日–6月5⁠日，5 天',
     '欢乐时光：6月20⁠日，二十日',
-    '欢乐时光：6月12⁠日，后写的十二日\n保留换行',
-    '欢乐时光：6月12⁠日，先写的十二日',
+    `欢乐时光：6月12⁠日，第 1${nbsp}次，后写的十二日\n保留换行`,
+    `欢乐时光：6月12⁠日，第 2${nbsp}次，先写的十二日`,
     '欢乐时光：6月3⁠日，六月初'
   ].join('\n'))
   assert.doesNotMatch(JSON.stringify(recap), /private-openid|private-room|example-\d|june|createdByMe|我记的|TA 记的|经期备注/)
@@ -467,7 +471,7 @@ test('buildMonthlyRecap ignores impossible dates before deriving counts and high
   assert.doesNotMatch(recap.shareText, /错误日期/)
 })
 
-test('buildMonthlyRecap lists every default-labelled memory with its date', () => {
+test('buildMonthlyRecap lists every blank or whitespace-only memory as 未写正文 without repeating 欢乐时光', () => {
   const recap = insights.buildMonthlyRecap({
     year: 2026,
     month: 5,
@@ -484,17 +488,18 @@ test('buildMonthlyRecap lists every default-labelled memory with its date', () =
   assert.equal(recap.periodSummary, '本月暂无经期记录')
   assert.equal(recap.memorySummary, '留下 5 条欢乐时光')
   assert.deepEqual(recap.highlights, [
-    '欢乐时光：6月1⁠日，欢乐时光',
-    '欢乐时光：6月7⁠日，欢乐时光',
-    '欢乐时光：6月13⁠日，欢乐时光',
-    '欢乐时光：6月20⁠日，欢乐时光',
-    '欢乐时光：6月28⁠日，欢乐时光'
+    '欢乐时光：6月1⁠日，未写正文',
+    '欢乐时光：6月7⁠日，未写正文',
+    '欢乐时光：6月13⁠日，未写正文',
+    '欢乐时光：6月20⁠日，未写正文',
+    '欢乐时光：6月28⁠日，未写正文'
   ])
+  assert.equal(recap.highlights.some(line => line.endsWith('，欢乐时光')), false)
   assert.equal(recap.shareText.includes('特别日子'), false)
   assert.equal(recap.shareText.includes('欢乐时光；欢乐时光'), false)
 })
 
-test('buildMonthlyRecap keeps every memory note and default label in input order', () => {
+test('buildMonthlyRecap keeps every memory note and empty fallback in input order', () => {
   const recap = insights.buildMonthlyRecap({
     year: 2026,
     month: 5,
@@ -510,12 +515,46 @@ test('buildMonthlyRecap keeps every memory note and default label in input order
 
   assert.deepEqual(recap.highlights, [
     '欢乐时光：6月1⁠日，散步',
-    '欢乐时光：6月7⁠日，欢乐时光',
+    '欢乐时光：6月7⁠日，未写正文',
     '欢乐时光：6月13⁠日，看电影',
     '欢乐时光：6月20⁠日，散步',
-    '欢乐时光：6月28⁠日，欢乐时光'
+    '欢乐时光：6月28⁠日，未写正文'
   ])
   assert.equal(recap.shareText.includes('特别日子'), false)
+})
+
+test('buildMonthlyRecap derives chronological same-day sequence labels with 未写正文 and recomputes when count changes', () => {
+  const nbsp = String.fromCharCode(0x00a0)
+  const three = [
+    { date: '2026-06-20', note: '  ' },
+    { date: '2026-06-12', note: '午后散步' },
+    { date: '2026-06-12', note: '   ' },
+    { date: '2026-06-12', note: '' },
+    { date: '2026-06-03', note: '海边' }
+  ]
+  const recapThree = insights.buildMonthlyRecap({
+    year: 2026, month: 5, today: '2026-06-22', periods: [], memories: three
+  })
+  assert.deepEqual(recapThree.highlightItems.map(({ dateBadge, summary, text }) => ({ dateBadge, summary, text })), [
+    { dateBadge: '6月20⁠日', summary: '未写正文', text: '欢乐时光：6月20⁠日，未写正文' },
+    { dateBadge: '6月12⁠日', summary: `第 1${nbsp}次，午后散步`, text: `欢乐时光：6月12⁠日，第 1${nbsp}次，午后散步` },
+    { dateBadge: '6月12⁠日', summary: `第 2${nbsp}次，未写正文`, text: `欢乐时光：6月12⁠日，第 2${nbsp}次，未写正文` },
+    { dateBadge: '6月12⁠日', summary: `第 3${nbsp}次，未写正文`, text: `欢乐时光：6月12⁠日，第 3${nbsp}次，未写正文` },
+    { dateBadge: '6月3⁠日', summary: '海边', text: '欢乐时光：6月3⁠日，海边' }
+  ])
+
+  const recapTwo = insights.buildMonthlyRecap({
+    year: 2026, month: 5, today: '2026-06-22', periods: [], memories: [three[2], three[3]]
+  })
+  assert.deepEqual(recapTwo.highlights, [
+    `欢乐时光：6月12⁠日，第 1${nbsp}次，未写正文`,
+    `欢乐时光：6月12⁠日，第 2${nbsp}次，未写正文`
+  ])
+
+  const recapOne = insights.buildMonthlyRecap({
+    year: 2026, month: 5, today: '2026-06-22', periods: [], memories: [three[3]]
+  })
+  assert.deepEqual(recapOne.highlights, ['欢乐时光：6月12⁠日，未写正文'])
 })
 
 test('buildMonthlyRecap gives duplicate highlight text unique render keys', () => {

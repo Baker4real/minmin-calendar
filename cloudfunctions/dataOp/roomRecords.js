@@ -17,7 +17,8 @@ function createRoomRecords({ db, serverDate, today, getOpenid }) {
     return typeof value === 'string' && value ? value : ''
   }
   return {
-    // 成功就代表该 Room 该集合的全部记录：先按日期倒序、再按记录标识排成全序，逐页读完
+    // 成功就代表该 Room 该集合的全部记录：先按日期倒序、再按记录标识排成全序，逐页读完；
+    // 欢乐时光读全后在内存中按日期倒序、同日内按录入时间升序（缺时间戳以 0 为基准、再按标识升序兜底）排定
     async list({ collection, roomCode }) {
       const order = collection === 'periods'
         ? ['startDate', 'desc']
@@ -26,6 +27,7 @@ function createRoomRecords({ db, serverDate, today, getOpenid }) {
         .where({ roomCode })
         .orderBy(order[0], order[1])
         .orderBy('_id', 'asc'))
+      if (collection === 'memories') docs.sort(compareMemoryDocs)
       const callerOpenid = resolveCaller()
       return {
         code: 0,
@@ -238,10 +240,25 @@ function pickEarliestOngoing(records) {
   return winner
 }
 
+function compareMemoryDocs(left, right) {
+  const leftDate = typeof (left && left.date) === 'string' ? left.date : ''
+  const rightDate = typeof (right && right.date) === 'string' ? right.date : ''
+  if (leftDate !== rightDate) return leftDate > rightDate ? -1 : 1
+  const timeDiff = recordTime(left) - recordTime(right)
+  if (timeDiff !== 0) return timeDiff
+  const leftId = left && left._id != null ? String(left._id) : ''
+  const rightId = right && right._id != null ? String(right._id) : ''
+  if (leftId === rightId) return 0
+  return leftId < rightId ? -1 : 1
+}
+
 function recordTime(record) {
   const value = record && record.createdAt
-  if (value instanceof Date) return value.getTime()
-  if (typeof value === 'number') return value
+  if (value instanceof Date) {
+    const time = value.getTime()
+    return Number.isFinite(time) ? time : 0
+  }
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
   const parsed = typeof value === 'string' ? Date.parse(value) : NaN
   return Number.isFinite(parsed) ? parsed : 0
 }

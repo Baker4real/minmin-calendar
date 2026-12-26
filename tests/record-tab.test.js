@@ -868,9 +868,10 @@ for (const status of ['paired', 'waiting', null, 'archived']) {
     await app.dispatch(page, 'selectSegment', dataset({ segment: 'memory' }))
     await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
     const rows = page.data.memoryGroups.flatMap(group => group.records)
+    const nbsp = String.fromCharCode(0x00a0)
     assert.deepEqual(rows.map(row => row.ariaLabel), status === 'paired' ? [
-      '编辑欢乐时光，9月18⁠日，散步，我记的', '编辑欢乐时光，9月18⁠日，TA 记的', '编辑欢乐时光，9月2⁠日，旧记录'
-    ] : ['编辑欢乐时光，9月18⁠日，散步', '编辑欢乐时光，9月18⁠日', '编辑欢乐时光，9月2⁠日，旧记录'])
+      `编辑欢乐时光，9月18⁠日，第 1${nbsp}次，散步，我记的`, `编辑欢乐时光，9月18⁠日，第 2${nbsp}次，TA 记的`, '编辑欢乐时光，9月2⁠日，旧记录'
+    ] : [`编辑欢乐时光，9月18⁠日，第 1${nbsp}次，散步`, `编辑欢乐时光，9月18⁠日，第 2${nbsp}次`, '编辑欢乐时光，9月2⁠日，旧记录'])
   })
 }
 
@@ -2094,6 +2095,106 @@ test('deleting rows through the editor removes an emptied month and retains othe
     assert.equal(app.currentPage, page)
     assert.deepEqual(expansion(page), id === 'sep2' ? [['2026-10', false], ['2026-09', false]] : [['2026-10', false]])
   }
+})
+
+test('deleting the last memory of a manually folded month clears its stale choice key so remaining months are not locked collapsed', async (t) => {
+  const app = setup(t, { segment: 'memory' })
+  let records = [
+    { _id: 'oct', date: '2026-10-05', note: '十月唯一' },
+    { _id: 'sep', date: '2026-09-18', note: '九月唯一' }
+  ]
+  list(app, 'memories').reply({ code: 0, data: records })
+  const page = app.launch(route)
+  await app.flush()
+
+  // 手动收起 2026-10 后删光 2026-10 最后一条：空月移除且过期展开键清理，不把剩余 2026-09 锁在收起态
+  await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-10' }))
+  assert.deepEqual(expansion(page), [['2026-10', false], ['2026-09', false]])
+
+  app.wx.navigateTo({ url: '/pages/memory/edit/edit?id=oct&date=2026-10-05' })
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories', id: 'oct' } }).reply({ code: 0 })
+  records = records.filter(record => record._id !== 'oct')
+  list(app, 'memories').reply({ code: 0, data: records })
+  await confirmDelete(app)
+  await app.flush()
+  assert.equal(app.currentPage, page)
+  assert.deepEqual(expansion(page), [['2026-09', true]])
+
+  // 之后如果云端刷新再次出现 2026-10 新记录，也不会复活早已过期的折叠键
+  list(app, 'memories').reply({ code: 0, data: [{ _id: 'oct-new', date: '2026-10-12', note: '十月新记' }, ...records] })
+  await page.onPullDownRefresh()
+  await app.flush()
+  assert.deepEqual(expansion(page), [['2026-10', true], ['2026-09', false]])
+})
+
+test('same-day memory rows show chronological sequence labels, recompute across add and delete, keep paired authors, and show 未写正文 for blank notes', async (t) => {
+  const app = setup(t, { segment: 'memory' })
+  const NBSP = String.fromCharCode(0x00a0)
+  let records = [
+    { _id: 'm1', date: '2026-10-08', note: '', createdByMe: true }
+  ]
+  list(app, 'memories').reply(listed(records, 'paired'))
+  const page = app.launch(route)
+  await app.flush()
+
+  // 同一天仅一条：不带序号，保留作者，无正文走 未写正文 分支
+  let rows = page.data.memoryGroups[0].records
+  assert.equal(rows.length, 1)
+  assert.equal(Object.hasOwn(rows[0], 'sequenceLabel'), false)
+  assert.equal(rows[0].authorLabel, '我记的')
+  assert.equal(draws({ ...page.data, group: page.data.memoryGroups[0], item: rows[0] }, node => node.classes.includes('memory-no-note')), true)
+  assert.equal(draws({ ...page.data, group: page.data.memoryGroups[0], item: rows[0] }, node => node.classes.includes('memory-sequence')), false)
+
+  // 同日新增第二条和第三条：立即按 第 1 次 → 第 2 次 → 第 3 次 正序落位且与刷新后一致
+  for (const added of [
+    { _id: 'm2', date: '2026-10-08', note: '晚饭', createdByMe: false },
+    { _id: 'm3', date: '2026-10-08', note: '   ', createdByMe: true }
+  ]) {
+    await app.dispatch(page, 'addMemory')
+    await changeEditorDate(app, app.currentPage, 'onDateChange', added.date)
+    if (added.note) await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: added.note } })
+    app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reply({ code: 0, id: added._id, record: added })
+    records = [...records, added]
+    list(app, 'memories').reply(listed(records, 'paired'))
+    await app.dispatch(app.currentPage, 'save')
+    await app.flush()
+    assert.equal(app.currentPage, page)
+  }
+
+  rows = page.data.memoryGroups[0].records
+  assert.deepEqual(rows.map(row => [row._id, row.sequenceLabel, row.note, row.authorLabel]), [
+    ['m1', `第 1${NBSP}次`, '', '我记的'],
+    ['m2', `第 2${NBSP}次`, '晚饭', 'TA 记的'],
+    ['m3', `第 3${NBSP}次`, '', '我记的']
+  ])
+  assert.equal(draws({ ...page.data, group: page.data.memoryGroups[0], item: rows[0] }, node => node.classes.includes('memory-sequence')), true)
+  assert.equal(draws({ ...page.data, group: page.data.memoryGroups[0], item: rows[2] }, node => node.classes.includes('memory-no-note')), true)
+
+  // 删去三条里的第一条：剩余两条自动重算为 第 1 次、第 2 次
+  await app.dispatch(page, 'editMemory', dataset({ id: 'm1' }))
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories', id: 'm1' } }).reply({ code: 0 })
+  records = records.filter(item => item._id !== 'm1')
+  list(app, 'memories').reply(listed(records, 'paired'))
+  await confirmDelete(app)
+  await app.flush()
+  rows = page.data.memoryGroups[0].records
+  assert.deepEqual(rows.map(row => [row._id, row.sequenceLabel, row.authorLabel]), [
+    ['m2', `第 1${NBSP}次`, 'TA 记的'],
+    ['m3', `第 2${NBSP}次`, '我记的']
+  ])
+
+  // 再删去一条：仅剩一条时去掉序号，仍保留作者
+  await app.dispatch(page, 'editMemory', dataset({ id: 'm2' }))
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories', id: 'm2' } }).reply({ code: 0 })
+  records = records.filter(item => item._id !== 'm2')
+  list(app, 'memories').reply(listed(records, 'paired'))
+  await confirmDelete(app)
+  await app.flush()
+  rows = page.data.memoryGroups[0].records
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0]._id, 'm3')
+  assert.equal(Object.hasOwn(rows[0], 'sequenceLabel'), false)
+  assert.equal(rows[0].authorLabel, '我记的')
 })
 
 function pad(value) {

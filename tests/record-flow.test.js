@@ -683,8 +683,10 @@ test('record lists keep compact period previews and wrap full memory notes besid
   assert.match(memoryDate[0], /white-space:\s*nowrap/)
   const row = /<view class="list-item"[^>]*bindtap="editMemory"[\s\S]*?<view class="ui-icon ui-icon-right/.exec(periodWxml)
   assert.ok(row, 'the memory journal row exists')
-  assert.match(row[0], /class="memory-date">\s*<text class="memory-day day-num">\{\{journal\.day\(item\.dayLabel\)\}\}<\/text>[\s\S]*?\{\{item\.weekday\}\}[\s\S]*?class="memory-info">[\s\S]*?class="memory-heart" aria-hidden="true"><\/view>\s*<text wx:if="\{\{item\.authorLabel\}\}" class="memory-author">\{\{item\.authorLabel\}\}<\/text>\s*<\/view>\s*<view wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
+  assert.match(row[0], /class="memory-date">\s*<text class="memory-day day-num">\{\{journal\.day\(item\.dayLabel\)\}\}<\/text>[\s\S]*?\{\{item\.weekday\}\}[\s\S]*?class="memory-info">[\s\S]*?class="memory-heart" aria-hidden="true"><\/view>\s*<text wx:if="\{\{item\.sequenceLabel\}\}" class="memory-sequence">\{\{item\.sequenceLabel\}\}<\/text>\s*<text wx:if="\{\{item\.sequenceLabel && item\.authorLabel\}\}" class="memory-byline-sep" aria-hidden="true">·<\/text>\s*<text wx:if="\{\{item\.authorLabel\}\}" class="memory-author">\{\{item\.authorLabel\}\}<\/text>\s*<\/view>\s*<view wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
   assert.match(periodWxss, /\.memory-left\s*\{[^}]*display:\s*flex/)
+  const sequence = parseWxssRules(periodWxss).find(rule => rule.selectors.includes('.memory-sequence') && rule.decls.color)
+  assert.equal(sequence.decls.color, 'var(--color-memory)')
   const author = parseWxssRules(periodWxss).find(rule => rule.selectors.includes('.memory-author') && rule.decls.color)
   assert.equal(author.decls.color, 'var(--text-secondary)')
 

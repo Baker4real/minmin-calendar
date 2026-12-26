@@ -38,9 +38,10 @@ const COLLAPSED = 'collapsed'
 function buildMemoryMonthGroups(memories, options = {}) {
   const today = options.today
   const records = Array.isArray(memories) ? memories : []
+  const sequences = cycle.deriveMemorySameDaySequence(records)
   const groupsByKey = new Map()
 
-  for (const memory of records) {
+  records.forEach((memory, index) => {
     const date = memory.date
     const key = monthKey(date)
     let group = groupsByKey.get(key)
@@ -50,20 +51,21 @@ function buildMemoryMonthGroups(memories, options = {}) {
         year: Number(date.slice(0, 4)),
         month: Number(date.slice(5, 7)),
         count: 0,
-        records: []
+        entries: []
       }
       groupsByKey.set(key, group)
     }
     group.count += 1
-    group.records.push(memory)
-  }
+    group.entries.push({ memory, sequenceLabel: sequences[index].sequenceLabel })
+  })
 
-  // 月份从新到旧；组内从新到旧（同一天多条保持原有相对顺序）
+  // 月份从新到旧；组内日期从新到旧，同一天内保持输入顺序（第 1 次 → 第 2 次）
   return [...groupsByKey.values()]
-    .sort((a, b) => b.key.localeCompare(a.key))
-    .map(group => {
-      const records = group.records.sort((a, b) => b.date.localeCompare(a.date))
-        .map(memory => memoryRow(memory, today))
+    .sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0))
+    .map(({ entries, ...group }) => {
+      const records = entries
+        .sort((a, b) => (a.memory.date < b.memory.date ? 1 : a.memory.date > b.memory.date ? -1 : 0))
+        .map(({ memory, sequenceLabel }) => memoryRow(memory, today, sequenceLabel))
       return {
         ...group,
         records,
@@ -74,15 +76,27 @@ function buildMemoryMonthGroups(memories, options = {}) {
 }
 
 // 原始日期只用于排序，编辑按 id 回读共享记录。日期和星期共用一次格式化。
-function memoryRow(memory, today) {
+function memoryRow(memory, today, sequenceLabel = '') {
   const [dayLabel, weekday] = util.formatDisplayDate(memory.date, { today, withWeekday: true }).split(' ')
   const { _id, authorLabel } = memory
   const note = memory.note && memory.note.trim() ? memory.note : ''
   return {
     _id, dayLabel, weekday, note,
+    ...(sequenceLabel ? { sequenceLabel } : {}),
     ...(authorLabel ? { authorLabel } : {}),
-    ariaLabel: cycle.memoryEditAriaLabel({ dateText: dayLabel, note, authorLabel })
+    ariaLabel: cycle.memoryEditAriaLabel({ dateText: dayLabel, sequenceLabel, note, authorLabel })
   }
+}
+
+// 清理已不存在月份的过期手动展开键，避免删空某月后把剩余月份全部锁在收起态。
+function pruneMemoryMonthChoices(choices, groups) {
+  const manual = choices || {}
+  const existingKeys = new Set((Array.isArray(groups) ? groups : []).map(group => group.key))
+  const next = {}
+  for (const [key, value] of Object.entries(manual)) {
+    if (existingKeys.has(key)) next[key] = value
+  }
+  return next
 }
 
 /**
@@ -95,9 +109,10 @@ function memoryRow(memory, today) {
  * 展开态只有这里有，build 不写死一版再被覆写。
  */
 function applyMemoryMonthExpansion(groups, choices) {
-  const manual = choices || {}
+  const list = Array.isArray(groups) ? groups : []
+  const manual = pruneMemoryMonthChoices(choices, list)
   const hasManualChoices = Object.keys(manual).length > 0
-  return (Array.isArray(groups) ? groups : []).map((group, index) => {
+  return list.map((group, index) => {
     const expanded = hasManualChoices ? manual[group.key] === EXPANDED : index === 0
     const status = expanded ? '已展开' : '已收起'
     const detail = !expanded && group.excerpt ? `${group.excerpt}，${status}` : status
@@ -114,5 +129,6 @@ module.exports = {
   EXPANDED,
   COLLAPSED,
   buildMemoryMonthGroups,
+  pruneMemoryMonthChoices,
   applyMemoryMonthExpansion
 }

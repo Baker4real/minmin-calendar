@@ -499,3 +499,96 @@ for (const [repair, rebound, title] of [
     assert.deepEqual(marked(app, home, 'isMemory'), [])
   })
 }
+
+test('adding a same-day memory places it after existing records of that date before refresh and matches cloud order', async t => {
+  const app = homeApp(t, { now: '2026-06-22T12:00:00+08:00', storage: { roomCode: A, recordTabSegment: 'memory' } })
+  const roomRecordsSync = require('../utils/roomRecordsSync')
+  const existing = [
+    memory('m-newer', '2026-06-20', { note: '二十日', createdByMe: true }),
+    memory('m-first', '2026-06-12', { note: '早', createdByMe: true }),
+    memory('m-older', '2026-06-03', { note: '三日', createdByMe: false })
+  ]
+  listRoute(app, 'periods', A).reply(listed([], 'paired'))
+  listRoute(app, 'memories', A).reply(listed(existing, 'paired'))
+  const tab = app.launch('/pages/period/period')
+  await app.flush()
+
+  await app.dispatch(tab, 'addMemory')
+  await changeEditorDate(app, app.currentPage, 'onDateChange', '2026-06-12')
+  await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: '晚' } })
+  const second = memory('m-second', '2026-06-12', { note: '晚', createdByMe: false })
+  app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories', roomCode: A } })
+    .reply({ code: 0, id: second._id, record: second })
+  await app.dispatch(app.currentPage, 'save')
+
+  const pendingPeriods = listRoute(app, 'periods', A).defer()
+  const pendingMemories = listRoute(app, 'memories', A).defer()
+  await app.advance(1000)
+  assert.equal(app.currentPage, tab)
+
+  assert.deepEqual(
+    roomRecordsSync.getState().collections.memories.records.map(item => item._id),
+    ['m-newer', 'm-first', 'm-second', 'm-older'],
+    'locally added same-day memory lands after existing entries of that date'
+  )
+  assert.deepEqual(
+    app.rendered(tab).memoryGroups[0].records.map(row => row._id),
+    ['m-newer', 'm-first', 'm-second', 'm-older']
+  )
+
+  pendingPeriods.resolve(listed([], 'paired'))
+  pendingMemories.resolve(listed([existing[0], existing[1], second, existing[2]], 'paired'))
+  await app.settle()
+  assert.deepEqual(
+    app.rendered(tab).memoryGroups[0].records.map(row => row._id),
+    ['m-newer', 'm-first', 'm-second', 'm-older'],
+    'cloud refresh keeps the exact same order without flipping'
+  )
+})
+
+test('editing a same-day memory note keeps its slot, moving its date places it at the target date tail, and cloud refresh adopts true createdAt order', async t => {
+  const app = homeApp(t, { now: '2026-06-22T12:00:00+08:00', storage: { roomCode: A, recordTabSegment: 'memory' } })
+  const roomRecordsSync = require('../utils/roomRecordsSync')
+  const earlierCreated = memory('m-earlier', '2026-06-20', { note: '丙', createdByMe: true })
+  const first = memory('m-first', '2026-06-12', { note: '甲', createdByMe: true })
+  const second = memory('m-second', '2026-06-12', { note: '乙', createdByMe: false })
+  listRoute(app, 'periods', A).reply(listed([], 'paired'))
+  listRoute(app, 'memories', A).reply(listed([earlierCreated, first, second], 'paired'))
+  const tab = app.launch('/pages/period/period')
+  await app.flush()
+
+  // 同日只改备注：保持原来第 1 位，不挪到第 2 位之后
+  const editedFirst = { ...first, note: '甲改' }
+  roomRecordsSync.applyRecordChange({ collection: 'memories', mode: 'update', record: editedFirst })
+  await app.settle()
+  assert.deepEqual(
+    roomRecordsSync.getState().collections.memories.records.map(item => item._id),
+    ['m-earlier', 'm-first', 'm-second']
+  )
+
+  // 改日期从 2026-06-20 移到已有记录的 2026-06-12：本地从队首挪到该日既有记录之后
+  const movedEarlier = { ...earlierCreated, date: '2026-06-12' }
+  roomRecordsSync.applyRecordChange({ collection: 'memories', mode: 'update', record: movedEarlier })
+  await app.settle()
+  assert.deepEqual(
+    roomRecordsSync.getState().collections.memories.records.map(item => item._id),
+    ['m-first', 'm-second', 'm-earlier']
+  )
+  assert.deepEqual(
+    app.rendered(tab).memoryGroups[0].records.map(row => row._id),
+    ['m-first', 'm-second', 'm-earlier']
+  )
+
+  // 云端刷新返回按原始 createdAt 排好的顺序（m-earlier 更早创建）：同步模块识别同日顺序变化并采纳
+  listRoute(app, 'memories', A).reply(listed([movedEarlier, editedFirst, second], 'paired'))
+  await tab.onPullDownRefresh()
+  await app.settle()
+  assert.deepEqual(
+    roomRecordsSync.getState().collections.memories.records.map(item => item._id),
+    ['m-earlier', 'm-first', 'm-second']
+  )
+  assert.deepEqual(
+    app.rendered(tab).memoryGroups[0].records.map(row => row._id),
+    ['m-earlier', 'm-first', 'm-second']
+  )
+})

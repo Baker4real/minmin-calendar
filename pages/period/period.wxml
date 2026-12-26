@@ -214,6 +214,8 @@
                   <view class="memory-info">
                     <view class="memory-byline">
                       <view class="memory-heart" aria-hidden="true"></view>
+                      <text wx:if="{{item.sequenceLabel}}" class="memory-sequence">{{item.sequenceLabel}}</text>
+                      <text wx:if="{{item.sequenceLabel && item.authorLabel}}" class="memory-byline-sep" aria-hidden="true">·</text>
                       <text wx:if="{{item.authorLabel}}" class="memory-author">{{item.authorLabel}}</text>
                     </view>
                     <view wx:if="{{item.note}}" class="memory-note">{{item.note}}</view>

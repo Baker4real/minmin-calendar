@@ -309,10 +309,12 @@ function formatPeriodHighlight(period, monthStart, monthEnd, today) {
 }
 
 function formatMemoryHighlights(memories, today) {
-  return memories.map(memory => {
+  const sequences = cycle.deriveMemorySameDaySequence(memories)
+  return memories.map((memory, index) => {
     const dateBadge = util.formatDisplayDate(memory.date, { today })
+    const sequenceLabel = sequences[index].sequenceLabel
     return {
-      text: `欢乐时光：${dateBadge}，${normalizeMemoryNote(memory)}`,
+      text: [`欢乐时光：${dateBadge}`, sequenceLabel, normalizeMemoryNote(memory)].filter(Boolean).join('，'),
       dateBadge
     }
   })
@@ -320,7 +322,7 @@ function formatMemoryHighlights(memories, today) {
 
 function normalizeMemoryNote(memory) {
   const note = typeof memory.note === 'string' ? memory.note.trim() : ''
-  return note || '欢乐时光'
+  return note || cycle.MEMORY_EMPTY_NOTE
 }
 
 function overlapsMonth(period, monthStart, monthEnd, today) {

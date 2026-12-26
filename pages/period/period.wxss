@@ -533,8 +533,19 @@
 .memory-byline {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
 }
+.memory-sequence {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-memory);
+  white-space: nowrap;
+}
+.memory-byline-sep,
 .memory-author,
 .memory-no-note {
   display: block;
@@ -542,9 +553,6 @@
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
   color: var(--text-secondary);
-}
-.memory-byline {
-  margin-bottom: var(--space-xs);
 }
 .memory-segment .list-item {
   padding-top: var(--space-md);

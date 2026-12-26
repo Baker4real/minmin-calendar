@@ -42,6 +42,94 @@ test('dataOp list keeps same-date records that straddle a page boundary, each on
   assert.deepEqual(ids, Array.from({ length: 1010 }, (_, index) => memoryId(index)))
 })
 
+test('dataOp list orders same-day memories by createdAt ascending, falls back to _id for legacy records, and strips reserved fields', async () => {
+  const memories = [
+    { _id: 'm-a-late', roomCode: 'ROOM01', createdBy: PARTNER, createdAt: '2026-06-12T20:00:00.000Z', date: '2026-06-12', note: '晚饭' },
+    { _id: 'm-z-early', roomCode: 'ROOM01', createdBy: MEMBER, createdAt: new Date('2026-06-12T08:00:00.000Z'), date: '2026-06-12', note: '早餐' },
+    { _id: 'm-m-mid', roomCode: 'ROOM01', createdBy: MEMBER, createdAt: Date.parse('2026-06-12T13:30:00.000Z'), date: '2026-06-12', note: '午后' },
+    { _id: 'm-legacy-b', roomCode: 'ROOM01', createdBy: PARTNER, date: '2026-06-12', note: '旧记录二' },
+    { _id: 'm-legacy-a', roomCode: 'ROOM01', createdBy: MEMBER, createdAt: 'not-a-date', date: '2026-06-12', note: '旧记录一' },
+    { _id: 'm-newer-day', roomCode: 'ROOM01', createdBy: MEMBER, createdAt: '2026-06-20T09:00:00.000Z', date: '2026-06-20', note: '更新日期' },
+    { _id: 'm-older-day', roomCode: 'ROOM01', createdBy: PARTNER, createdAt: '2026-06-03T09:00:00.000Z', date: '2026-06-03', note: '更早日期' }
+  ]
+  const { handler } = createListHarness({ memories })
+
+  const result = await handler({ action: 'list', collection: 'memories', roomCode: 'ROOM01' })
+
+  assert.equal(result.code, 0)
+  assert.deepEqual(result.data.map(record => record._id), [
+    'm-newer-day',
+    'm-legacy-a',
+    'm-legacy-b',
+    'm-z-early',
+    'm-m-mid',
+    'm-a-late',
+    'm-older-day'
+  ])
+  for (const record of result.data) {
+    assert.deepEqual(Object.keys(record).sort(), ['_id', 'createdByMe', 'date', 'note'])
+  }
+  const serialized = JSON.stringify(result.data)
+  for (const forbidden of ['"createdAt"', '"createdBy"', '"roomCode"', MEMBER, PARTNER, 'ROOM01', '2026-06-12T08:00:00']) {
+    assert.equal(serialized.includes(forbidden), false, `client projection must omit ${forbidden}`)
+  }
+})
+
+test('dataOp list orders same-day memories by createdAt ascending across the 1000-record page boundary without loss or duplicates', async () => {
+  const sharedDate = daysBefore(990)
+  // 第 990–1009 条跨过 1000 条分页上限，且录入时间与 _id 顺序相反：编号越大的录入时间越早；
+  // 另混入两条缺 createdAt 的旧记录，验证跨页后按 (createdAt 升序, _id 升序) 全序重排。
+  const memories = Array.from({ length: 1010 }, (_, index) => {
+    if (index < 990) return memoryRecord(index)
+    if (index === 1008 || index === 1009) {
+      return { _id: memoryId(index), roomCode: 'ROOM01', createdBy: MEMBER, date: sharedDate, note: '' }
+    }
+    const reversedMinutes = (1007 - index) * 5
+    const timestamp = new Date(Date.UTC(2026, 5, 12, 8, reversedMinutes, 0)).toISOString()
+    return { _id: memoryId(index), roomCode: 'ROOM01', createdBy: index % 2 ? PARTNER : MEMBER, createdAt: timestamp, date: sharedDate, note: '' }
+  })
+  const { handler } = createListHarness({ memories: [...memories].reverse() })
+
+  const result = await handler({ action: 'list', collection: 'memories', roomCode: 'ROOM01' })
+
+  assert.equal(result.code, 0)
+  const ids = result.data.map(record => record._id)
+  assert.equal(ids.length, 1010)
+  assert.equal(new Set(ids).size, 1010)
+  const expectedSameDay = [
+    memoryId(1008),
+    memoryId(1009),
+    ...Array.from({ length: 18 }, (_, step) => memoryId(1007 - step))
+  ]
+  assert.deepEqual(ids.slice(0, 990), Array.from({ length: 990 }, (_, index) => memoryId(index)))
+  assert.deepEqual(ids.slice(990), expectedSameDay)
+})
+
+test('dataOp update moving a memory to another date preserves its original createdAt for subsequent list ordering', async () => {
+  const { handler, db } = createListHarness({
+    memories: [
+      { _id: 'm-a-target', roomCode: 'ROOM01', createdBy: PARTNER, createdAt: '2026-06-12T12:00:00.000Z', date: '2026-06-12', note: '原本在十二日' },
+      { _id: 'm-z-moved', roomCode: 'ROOM01', createdBy: MEMBER, createdAt: '2026-06-12T08:00:00.000Z', date: '2026-06-10', note: '记错日期' }
+    ]
+  })
+
+  const updated = await handler({
+    action: 'update',
+    collection: 'memories',
+    roomCode: 'ROOM01',
+    id: 'm-z-moved',
+    data: { date: '2026-06-12', note: '挪到十二日', createdAt: '2026-06-12T23:59:59.000Z' }
+  })
+
+  assert.equal(updated.code, 0)
+  assert.equal(Object.hasOwn(updated.record, 'createdAt'), false)
+  assert.equal(db.data.memories.find(item => item._id === 'm-z-moved').createdAt, '2026-06-12T08:00:00.000Z')
+
+  const listed = await handler({ action: 'list', collection: 'memories', roomCode: 'ROOM01' })
+  assert.equal(listed.code, 0)
+  assert.deepEqual(listed.data.map(record => record._id), ['m-z-moved', 'm-a-target'])
+})
+
 test('dataOp list fails as a whole when a later page read fails, returning none of the records already read', async () => {
   const memories = Array.from({ length: 1001 }, (_, index) => memoryRecord(index))
   const { handler } = createListHarness({
