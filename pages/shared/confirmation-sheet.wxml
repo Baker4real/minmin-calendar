@@ -114,13 +114,14 @@
     <view
       wx:for="{{selectedDayDetail.periods}}"
       wx:key="key"
-      class="day-detail-row period-detail"
+      class="day-detail-row period-detail {{dayActionBusy ? 'disabled' : ''}}"
       data-kind="period"
       data-revision="{{selectedDayDetail.revision}}"
       data-id="{{item.recordId}}"
       bindtap="onDayRecordTap"
       aria-role="button"
       aria-label="{{item.ariaLabel}}"
+      aria-disabled="{{dayActionBusy}}"
       hover-start-time="20" hover-stay-time="70" hover-class="day-detail-row-hover"
     >
       <view class="detail-marker" aria-hidden="true">

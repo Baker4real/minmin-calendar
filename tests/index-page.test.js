@@ -224,7 +224,7 @@ test('day details wrap full notes below author and status, before tags in the na
   const wxml = readIndexWxml()
   const wxss = readIndexWxss()
   const period = wxml.slice(
-    wxml.indexOf('class="day-detail-row period-detail"'),
+    wxml.indexOf('class="day-detail-row period-detail'),
     wxml.indexOf('class="day-detail-memory-item"')
   )
   assert.match(period, /<text wx:if="\{\{item\.note\}\}" class="text-pair-desc detail-meta detail-note">\{\{item\.note\}\}<\/text>/)
@@ -234,7 +234,7 @@ test('day details wrap full notes below author and status, before tags in the na
   const sheet = wxml.slice(wxml.indexOf('sheet-slide-dayActions'))
   const body = sheet.slice(sheet.indexOf('<scroll-view'), sheet.indexOf('</scroll-view>'))
   assert.match(body, /class="sheet-body" scroll-y="\{\{true\}\}"/)
-  assert.ok(body.includes('day-detail-row period-detail'))
+  assert.match(body, /class="day-detail-row period-detail \{\{dayActionBusy \? 'disabled' : ''\}\}"/)
   assert.ok(body.includes('day-detail-memory-item'))
   assert.match(body, /class="detail-row-main memory-detail \{\{dayActionBusy \? 'disabled' : ''\}\}"/)
   assert.match(body, /class="detail-delete-btn \{\{dayActionBusy \? 'disabled' : ''\}\}"[\s\S]*?bindtap="onDayMemoryDeleteTap"[\s\S]*?aria-label="\{\{item\.deleteAriaLabel\}\}"/)

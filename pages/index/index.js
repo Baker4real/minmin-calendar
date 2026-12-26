@@ -548,13 +548,28 @@ const homePage = withPageVisibility({
     if (dateChanged && this.data.monthPickerMounted && !overrides.followToday) {
       Object.assign(update, buildJumpYearState(this.data.jumpYear, util.parseDate(today)))
     }
+    let closeEmptiedDay = false
     if (this.data.dayActionsVisible) {
-      Object.assign(update, this.selectedDayState(state.selectedDate))
+      const deleting = this._pendingQuickDelete
+      const detail = this._dayDetailsByDate[state.selectedDate]
+      closeEmptiedDay = Boolean(
+        deleting &&
+        recordChange &&
+        recordChange.collection === 'memories' &&
+        recordChange.mode === 'remove' &&
+        String(recordChange.record && recordChange.record._id || '') === deleting.id &&
+        state.selectedDate === deleting.date &&
+        (!detail || detail.periods.length + detail.memories.length === 0)
+      )
+      if (!closeEmptiedDay) {
+        Object.assign(update, this.selectedDayState(state.selectedDate))
+      }
     }
     if (this.data.infoSheetVisible && this.data.infoSheetMode === 'recap') {
       update.monthlyRecap = this.recapContent()
     }
     this.commitCalendar(this.withCalendarGeometry(update))
+    if (closeEmptiedDay) this.closeDayActions()
     if (update.monthlyRecap) homepageSheets(this).refreshVinyl()
   },
 
@@ -821,6 +836,7 @@ const homePage = withPageVisibility({
   },
 
   closeInfoSheet() {
+    if (homepageSheets(this).isCovered('infoSheet')) return
     this.invalidateCopyRecap()
     homepageSheets(this).close('infoSheet')
   },
@@ -998,20 +1014,30 @@ const homePage = withPageVisibility({
   },
 
   async runDayQuickDelete(record, authorLabel) {
-    const outcome = await recordCommands.quickDeleteMemory({
-      record,
-      authorLabel,
-      confirm: confirmation => homepageSheets(this).openConfirmation(confirmation),
-      isActive: () => !this.data.pageHidden && !this._unloaded,
-      onBusyChange: busy => this.setDayActionBusy(busy)
-    })
-    if (outcome && outcome.kind === 'success' && this.isCurrentHomeRoom() && this.data.dayActionsVisible) {
-      const currentDetail = this._dayDetailsByDate[this.data.selectedDate]
-      if (!currentDetail || currentDetail.periods.length + currentDetail.memories.length === 0) {
-        this.closeDayActions()
-      }
+    const pendingDelete = {
+      date: record && record.date ? record.date : '',
+      id: record && (record._id || record.id) ? String(record._id || record.id) : ''
     }
-    return outcome
+    this._pendingQuickDelete = pendingDelete
+    try {
+      const outcome = await recordCommands.quickDeleteMemory({
+        record,
+        authorLabel,
+        confirm: confirmation => homepageSheets(this).openConfirmation(confirmation),
+        isActive: () => !this.data.pageHidden && !this._unloaded,
+        onBusyChange: busy => this.setDayActionBusy(busy)
+      })
+      if (outcome && outcome.kind === 'success' && this.isCurrentHomeRoom()
+        && this.data.dayActionsVisible && this.data.selectedDate === pendingDelete.date) {
+        const currentDetail = this._dayDetailsByDate[this.data.selectedDate]
+        if (!currentDetail || currentDetail.periods.length + currentDetail.memories.length === 0) {
+          this.closeDayActions()
+        }
+      }
+      return outcome
+    } finally {
+      if (this._pendingQuickDelete === pendingDelete) this._pendingQuickDelete = null
+    }
   },
 
   onConfirmationAction(e) {

@@ -40,13 +40,21 @@ function leaveSheet(page, lifecycle, extra) {
 
 // 行顺序就是系统返回优先级。拖拽使用同一个 name，关闭按钮、拖拽与系统返回共用 close。
 // 生命周期键只有固定后缀：<name>Visible / <name>Mounted / <name>Phase。
-const CONFIRMATION_CLEAR = {
+const CONFIRMATION_PRIVATE_CLEAR = {
+  confirmationDateText: '',
+  confirmationContent: ''
+}
+
+const CONFIRMATION_SHELL_CLEAR = {
   confirmationName: '',
   confirmationTitle: '',
-  confirmationDateText: '',
-  confirmationContent: '',
   confirmationActions: [],
   confirmationHasDanger: false
+}
+
+const CONFIRMATION_CLEAR = {
+  ...CONFIRMATION_SHELL_CLEAR,
+  ...CONFIRMATION_PRIVATE_CLEAR
 }
 
 const registry = [
@@ -124,11 +132,16 @@ function homepageSheets(page) {
       }
       if (page.data[entry.phaseKey] === 'leaving') return
       entry.lifecycle.leave(page, () => {
-        page.setData(CONFIRMATION_CLEAR)
+        page.setData(CONFIRMATION_SHELL_CLEAR)
         settleConfirmation(value)
-      }, extra)
+      }, { ...extra, ...CONFIRMATION_PRIVATE_CLEAR })
     }
-    const close = (entry, extra = {}) => {
+    const isCovered = entry => {
+      const index = sheets.indexOf(entry)
+      return index > 0 && sheets.slice(0, index).some(upper => upper.lifecycle.isMounted(page))
+    }
+    const closeEntry = (entry, extra = {}) => {
+      if (!entry) return
       if (entry.name === 'confirmation') return finishConfirmation(entry, null, extra)
       return entry.close(page, entry.lifecycle, extra)
     }
@@ -150,8 +163,8 @@ function homepageSheets(page) {
             Object.assign(patch, entry.lifecycle.dismissPatch(), entry.clear)
           }
         }
-        if (Object.keys(patch).length) {
-          page.setData(decoratePage(page, { ...patch, selectedDayDetail: null, monthlyRecap: null }))
+        if (Object.keys(patch).length || page.data.dayActionBusy) {
+          page.setData(decoratePage(page, { ...patch, selectedDayDetail: null, monthlyRecap: null, dayActionBusy: false }))
         }
         settleConfirmation(null)
       },
@@ -185,15 +198,25 @@ function homepageSheets(page) {
       refreshVinyl() {
         renderVinyl(page)
       },
+      isCovered(name) {
+        const entry = find(name)
+        return Boolean(entry && isCovered(entry))
+      },
       close(name) {
-        close(find(name))
+        const entry = find(name)
+        if (!entry || isCovered(entry)) return
+        closeEntry(entry)
       },
       dragRelease(detail) {
         const entry = detail && find(detail.sheet)
         if (!entry || page.data[entry.phaseKey] !== 'open') return
+        if (isCovered(entry)) {
+          page.setData(dragClearPatch(entry, 'reset'))
+          return
+        }
         const action = decideSheetDragRelease(detail.displacement, detail.elapsed, detail.panelHeight, detail.velocity)
         const extra = dragClearPatch(entry, action)
-        if (action === 'close') close(entry, extra)
+        if (action === 'close') closeEntry(entry, extra)
         else page.setData(extra)
       },
       dragCancel(detail) {
@@ -205,7 +228,7 @@ function homepageSheets(page) {
         dismissSheetOnSystemBack(page, {
           dismissTop() {
             const entry = sheets.find(sheet => page.data[sheet.mountedKey] && page.data[sheet.phaseKey] !== 'leaving')
-            if (entry) close(entry)
+            if (entry) closeEntry(entry)
           },
           isMounted: () => sheets.some(entry => entry.lifecycle.isMounted(page))
         })

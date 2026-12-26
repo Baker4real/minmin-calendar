@@ -242,3 +242,59 @@ test('shouldClearCachedRoom centralizes getMyRoom stale-cache decisions', () => 
     msg: '临时业务失败'
   }, ''), false)
 })
+
+test('isMissingRecordFailure classifies structured, raw and translated missing-record failures without logging', () => {
+  const errors = []
+  const originalError = console.error
+  console.error = (...args) => errors.push(args.join(' '))
+  try {
+    assert.equal(roomAccess.isMissingRecordFailure({
+      kind: 'business-failure',
+      errorCode: 'RECORD_NOT_FOUND',
+      message: 'missing'
+    }), true)
+    assert.equal(roomAccess.isMissingRecordFailure({
+      code: -1,
+      errorCode: 'RECORD_NOT_FOUND',
+      msg: 'missing'
+    }), true)
+    assert.equal(roomAccess.isMissingRecordFailure({
+      kind: 'business-failure',
+      errorCode: 'VALIDATION_ERROR',
+      message: '备注里包含“记录不存在”'
+    }), false)
+    assert.equal(roomAccess.isMissingRecordFailure({
+      kind: 'business-failure',
+      message: '记录不存在'
+    }), true)
+    assert.equal(roomAccess.isMissingRecordFailure({
+      kind: 'business-failure',
+      message: '记录不存在或无权删除'
+    }), true)
+    assert.equal(roomAccess.isMissingRecordFailure({
+      code: -1,
+      msg: '记录不存在或无权修改'
+    }), true)
+    assert.equal(roomAccess.isMissingRecordFailure({
+      kind: 'business-failure',
+      message: '这条记录已经不在了，请返回列表查看'
+    }), true)
+    assert.equal(roomAccess.isMissingRecordFailure({
+      kind: 'retryable-failure',
+      message: '记录不存在'
+    }), false)
+    assert.equal(roomAccess.isMissingRecordFailure({
+      kind: 'success',
+      message: '记录不存在'
+    }), false)
+    assert.equal(roomAccess.isMissingRecordFailure({
+      kind: 'business-failure',
+      message: '参数错误'
+    }), false)
+    assert.equal(roomAccess.isMissingRecordFailure(null), false)
+    assert.equal(roomAccess.isMissingRecordFailure({}), false)
+    assert.deepEqual(errors, [])
+  } finally {
+    console.error = originalError
+  }
+})

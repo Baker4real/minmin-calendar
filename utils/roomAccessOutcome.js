@@ -11,12 +11,27 @@ const STALE_ROOM_ERROR_CODES = [
   'NO_ACTIVE_ROOM'
 ]
 
+const MISSING_RECORD_ERROR_CODES = [
+  'RECORD_NOT_FOUND'
+]
+
 function isStaleRoomFailure(result) {
   const errorCode = getErrorCode(result)
   if (errorCode) return STALE_ROOM_ERROR_CODES.includes(errorCode)
 
   const message = String(result && result.msg ? result.msg : '')
   return STALE_ROOM_MESSAGES.some(text => message === text || message.startsWith(`${text}：`))
+}
+
+function isMissingRecordFailure(outcome) {
+  if (!outcome || typeof outcome !== 'object') return false
+  if (outcome.kind && outcome.kind !== 'business-failure') return false
+  const errorCode = getErrorCode(outcome)
+  if (errorCode) return MISSING_RECORD_ERROR_CODES.includes(errorCode)
+  const raw = outcome.message != null ? outcome.message : outcome.msg
+  const text = raw == null ? '' : String(raw).trim()
+  if (!text) return false
+  return text === USER_FAILURE_COPY.missing || classifyUserFailure(text) === 'missing'
 }
 
 function shouldClearCachedRoom(result, roomCode) {
@@ -241,6 +256,7 @@ module.exports = {
   buildRoomDisplayStateFromAccessOutcome,
   buildRoomDisplayState,
   buildRoomRepairAction,
+  isMissingRecordFailure,
   isStaleRoomFailure,
   presentUserFailure,
   shouldClearCachedRoom
