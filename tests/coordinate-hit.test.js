@@ -32,3 +32,12 @@ test('coordinate-hit still fails when the retry fails too', async () => {
   await assert.rejects(screenshotWithRetry(page, {}, { warn: () => {} }), /Unable to capture screenshot/)
   assert.equal(calls, 2)
 })
+
+test('actionFixtures extracts the real split memory row without placing inline delete on period rows', () => {
+  const { actionFixtures } = require('./tools/actionHitTest.cjs')
+  const { dayDetail } = actionFixtures(path.resolve(__dirname, '..'))
+  assert.match(dayDetail, /class="day-detail-row period-detail"/)
+  assert.match(dayDetail, /class="day-detail-memory-item"/)
+  assert.match(dayDetail, /class="detail-row-main memory-detail/)
+  assert.match(dayDetail, /class="detail-delete-btn/)
+})

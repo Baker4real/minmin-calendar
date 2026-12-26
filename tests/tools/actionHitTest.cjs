@@ -11,10 +11,20 @@ const SELECTORS = new Set([
   '.quick-btn.btn-ghost.btn-ghost-hover', '.quick-ghost-surface', '.quick-icon', '.quick-text',
   '.quick-btn.btn-ghost .quick-text', '.button-primary', '.button-outline',
   '.nav-bar', '.nav-title', '.nav-back', '.nav-back-surface', '.nav-back-icon',
-  '.ui-icon', '.ui-icon-left', '.ui-icon-36', '.ui-icon-circle.ui-icon-left',
+  '.ui-icon', '.ui-icon-left', '.ui-icon-right', '.ui-icon-36', '.ui-icon-24', '.ui-icon-circle.ui-icon-left',
   '.nav-back:active', '.nav-back.nav-back-hover', '.nav-back:active .nav-back-surface',
   '.nav-back.nav-back-hover .nav-back-surface', '.header-gradient',
-  '.header-gradient::before', '.header-gradient::after'
+  '.header-gradient::before', '.header-gradient::after',
+  '.sheet-host', '.sheet-host.home-confirmation-sheet', '.day-sheet-mask', '.day-sheet-mask.sheet-open',
+  '.sheet-slide', '.sheet-slide.sheet-open', '.day-action-sheet', '.sheet-body',
+  '.sheet-slide.sheet-open .sheet-body', '.day-detail-list', '.day-detail-row',
+  '.day-detail-row:active', '.day-detail-row.day-detail-row-hover',
+  '.day-detail-memory-item', '.detail-row-main', '.detail-row-main:active', '.detail-row-main.detail-row-main-hover',
+  '.detail-delete-btn', '.detail-delete-btn:active', '.detail-delete-btn.detail-delete-btn-hover',
+  '.detail-delete-icon', '.detail-marker', '.memory-facet', '.detail-copy', '.detail-arrow',
+  '.detail-title', '.period-detail .detail-title', '.memory-detail .detail-title',
+  '.detail-sequence', '.detail-author', '.detail-main', '.detail-main-empty', '.memory-detail .detail-main',
+  '.text-pair-title', '.text-pair-desc'
 ])
 
 function htmlFragment(source) {
@@ -34,6 +44,59 @@ function editNavbarFragment(root, pagePath, title) {
   return fragment
 }
 
+function dayDetailFragment(root) {
+  const wxml = readSource(path.join(root, 'pages/index/index.wxml'), 'utf8')
+  const detailStart = wxml.indexOf('<view wx:if="{{daySheetMode == \'detail\'}}"')
+  const actionsStart = wxml.indexOf('<view wx:if="{{selectedDayDetail.actions && selectedDayDetail.actions.length}}"', detailStart)
+  assert.ok(detailStart >= 0 && actionsStart > detailStart, 'day-detail fixture must use the actual dayActionsSheetBody rows')
+  const detailWxml = wxml.slice(detailStart, actionsStart)
+  const memoryStart = detailWxml.indexOf('<view\n      wx:for="{{selectedDayDetail.memories}}"')
+  assert.ok(memoryStart > 0, 'day-detail fixture must contain the split memory row template')
+  const periodWxml = detailWxml.slice(detailWxml.indexOf('<view\n      wx:for="{{selectedDayDetail.periods}}"'), memoryStart)
+  const memoryWxml = detailWxml.slice(memoryStart, detailWxml.lastIndexOf('</view>'))
+  assert.doesNotMatch(periodWxml, /detail-delete-btn|onDayMemoryDeleteTap/, 'period detail row must not include inline delete')
+  assert.match(memoryWxml, /class="day-detail-memory-item"/)
+  assert.match(memoryWxml, /class="detail-row-main memory-detail/)
+  assert.match(memoryWxml, /class="detail-delete-btn/)
+
+  const renderMemoryRow = ({ recordId, sequenceLabel, authorLabel, note, isEmptyNote }) => htmlFragment(memoryWxml)
+    .replace(/\s+wx:(?:for|key|if)="[^"]*"/g, '')
+    .replaceAll("{{dayActionBusy ? 'disabled' : ''}}", '')
+    .replaceAll("{{item.isEmptyNote ? 'detail-main-empty' : ''}}", isEmptyNote ? 'detail-main-empty' : '')
+    .replaceAll('{{selectedDayDetail.revision}}', '1')
+    .replaceAll('{{item.recordId}}', recordId)
+    .replaceAll('{{item.ariaLabel}}', `编辑欢乐时光，${sequenceLabel}`)
+    .replaceAll('{{item.deleteAriaLabel}}', `删除欢乐时光，${sequenceLabel}`)
+    .replaceAll('{{dayActionBusy}}', 'false')
+    .replaceAll('{{item.sequenceLabel}}', sequenceLabel)
+    .replaceAll('{{item.authorLabel}}', authorLabel)
+    .replaceAll('{{item.note}}', note)
+
+  const periodHtml = htmlFragment(periodWxml)
+    .replace(/\s+wx:(?:for|key|if)="[^"]*"/g, '')
+    .replaceAll('{{selectedDayDetail.revision}}', '1')
+    .replaceAll('{{item.recordId}}', 'p1')
+    .replaceAll('{{item.ariaLabel}}', '编辑这次经期')
+    .replaceAll('{{item.authorLabel}}', '我记的')
+    .replaceAll('{{item.range}}', '6月1日–6月5日')
+    .replaceAll('{{item.note}}', '')
+    .replaceAll('{{item.metaText}}', '')
+
+  return [
+    '<div class="sheet-host"><div class="sheet-slide sheet-open"><div class="day-action-sheet"><div class="sheet-body"><div class="day-detail-list">',
+    periodHtml,
+    renderMemoryRow({ recordId: 'm1', sequenceLabel: '第 1\u00a0次', authorLabel: '我记的', note: '未写正文', isEmptyNote: true }),
+    renderMemoryRow({
+      recordId: 'm2',
+      sequenceLabel: '第 2\u00a0次',
+      authorLabel: 'TA 记的',
+      note: '这是一段很长且没有空格的欢乐时光正文测试用于验证窄屏下编辑主区不会挤压或覆盖右侧快捷删除按钮',
+      isEmptyNote: false
+    }),
+    '</div></div></div></div></div>'
+  ].join('')
+}
+
 function actionFixtures(root) {
   const wxml = readSource(path.join(root, 'pages/index/index.wxml'), 'utf8')
   const quickStart = wxml.indexOf('<view class="quick-actions">')
@@ -47,7 +110,8 @@ function actionFixtures(root) {
     { key: 'period', title: '补记经期', fragment: editNavbarFragment(root, 'pages/period/edit/edit.wxml', '补记经期') },
     { key: 'memory', title: '补记欢乐时光', fragment: editNavbarFragment(root, 'pages/memory/edit/edit.wxml', '补记欢乐时光') }
   ]
-  return { quick, backs }
+  const dayDetail = dayDetailFragment(root)
+  return { quick, backs, dayDetail }
 }
 
 function actionCss(root, width) {
@@ -89,7 +153,7 @@ async function runActionHitTest(browser, out, screenshot = (page, options) => pa
   try {
     for (const width of [320, 375, 390, 430]) {
       const css = actionCss(root, width)
-      const record = { viewport: { width, height: 932 }, quick: [], back: [] }
+      const record = { viewport: { width, height: 932 }, quick: [], back: [], dayMemoryDelete: null }
 
       const quickPage = await browser.newPage({ viewport: { width, height: 932 } })
       await quickPage.setContent(`<body class="page" style="margin:0">${fixtures.quick}<div id="period-result" hidden></div><div id="memory-result" hidden></div><style>${css}</style></body>`)
@@ -180,6 +244,83 @@ async function runActionHitTest(browser, out, screenshot = (page, options) => pa
         await backPage.close()
         console.log(`PASS ${width}x932 ${fixture.key} edit back geometry, centered title and center/edge coordinate clicks; interception negative control`)
       }
+
+      const detailPage = await browser.newPage({ viewport: { width, height: 932 } })
+      await detailPage.setContent(`<body class="page" style="margin:0;--safe-bottom:0px">${fixtures.dayDetail}<style>${css}</style></body>`)
+      await detailPage.evaluate(() => {
+        window.__detailHits = []
+        document.querySelectorAll('.detail-row-main').forEach(el => {
+          el.addEventListener('click', () => window.__detailHits.push(`edit:${el.getAttribute('data-id')}`))
+        })
+        document.querySelectorAll('.detail-delete-btn').forEach(el => {
+          el.addEventListener('click', () => window.__detailHits.push(`delete:${el.getAttribute('data-id')}`))
+        })
+      })
+      assert.equal(await detailPage.locator('.period-detail .detail-delete-btn').count(), 0, `${width}px: period row must never render an inline delete button`)
+      const listBox = await detailPage.locator('.day-detail-list').boundingBox()
+      assert.ok(listBox && listBox.width > 0, `${width}px: day-detail-list box must exist`)
+      const rowEvidence = []
+      const memoryItems = detailPage.locator('.day-detail-memory-item')
+      const memoryCount = await memoryItems.count()
+      assert.equal(memoryCount, 2, `${width}px: expected both short and long memory rows`)
+      for (let index = 0; index < memoryCount; index += 1) {
+        const row = memoryItems.nth(index)
+        const main = row.locator('.detail-row-main')
+        const del = row.locator('.detail-delete-btn')
+        const id = await main.getAttribute('data-id')
+        const mainBox = await main.boundingBox()
+        const deleteBox = await del.boundingBox()
+        assert.ok(mainBox && deleteBox, `${width}px ${id}: edit and delete bounding boxes must exist`)
+        assert.ok(mainBox.width > 0 && mainBox.height >= 43.98, `${width}px ${id}: edit row height ${mainBox.height}px below 44px`)
+        assert.ok(deleteBox.width >= 43.98 && deleteBox.height >= 43.98, `${width}px ${id}: delete button ${JSON.stringify(deleteBox)} below 44x44px touch floor`)
+        assert.ok(mainBox.x + mainBox.width <= deleteBox.x + 0.01, `${width}px ${id}: edit and delete rects overlap (${mainBox.x + mainBox.width} > ${deleteBox.x})`)
+        assert.ok(mainBox.x >= listBox.x - 0.02 && deleteBox.x + deleteBox.width <= listBox.x + listBox.width + 0.02, `${width}px ${id}: row overflows day-detail-list`)
+
+        const restEdgeMain = await detailPage.evaluate(({ x, y }) => {
+          const el = document.elementFromPoint(x, y)
+          return el ? Boolean(el.closest('.detail-row-main')) && !el.closest('.detail-delete-btn') : false
+        }, { x: mainBox.x + mainBox.width - 1, y: mainBox.y + mainBox.height / 2 })
+        const restEdgeDelete = await detailPage.evaluate(({ x, y }) => {
+          const el = document.elementFromPoint(x, y)
+          return el ? Boolean(el.closest('.detail-delete-btn')) && !el.closest('.detail-row-main') : false
+        }, { x: deleteBox.x + 1, y: deleteBox.y + deleteBox.height / 2 })
+        assert.equal(restEdgeMain, true, `${width}px ${id}: 1px inside main right edge must target only .detail-row-main`)
+        assert.equal(restEdgeDelete, true, `${width}px ${id}: 1px inside delete left edge must target only .detail-delete-btn`)
+
+        const probes = [
+          { name: 'main-center', point: { x: mainBox.x + mainBox.width / 2, y: mainBox.y + mainBox.height / 2 }, expected: [`edit:${id}`] },
+          { name: 'main-right-boundary', point: { x: mainBox.x + mainBox.width - 6, y: mainBox.y + mainBox.height / 2 }, expected: [`edit:${id}`] },
+          { name: 'delete-center', point: { x: deleteBox.x + deleteBox.width / 2, y: deleteBox.y + deleteBox.height / 2 }, expected: [`delete:${id}`] },
+          { name: 'delete-left-boundary', point: { x: deleteBox.x + 2, y: deleteBox.y + deleteBox.height / 2 }, expected: [`delete:${id}`] }
+        ]
+        const clicks = []
+        for (const probe of probes) {
+          await detailPage.evaluate(() => { window.__detailHits = [] })
+          await detailPage.mouse.click(probe.point.x, probe.point.y)
+          const hits = await detailPage.evaluate(() => window.__detailHits.slice())
+          assert.deepEqual(hits, probe.expected, `${width}px ${id} ${probe.name}: unexpected hits ${JSON.stringify(hits)}`)
+          clicks.push({ probe: probe.name, point: probe.point, hits })
+        }
+        rowEvidence.push({ id, mainBox, deleteBox, gapPx: Number((deleteBox.x - (mainBox.x + mainBox.width)).toFixed(2)), clicks })
+      }
+      await screenshot(detailPage, { path: path.join(out, `day-memory-delete-${width}.png`) })
+      // Negative control: upper home-confirmation-sheet host (z-index 66 > 60) blocks both targets underneath
+      await detailPage.evaluate(() => {
+        window.__detailHits = []
+        const upper = document.createElement('div')
+        upper.className = 'sheet-host home-confirmation-sheet'
+        const mask = document.createElement('div')
+        mask.className = 'day-sheet-mask sheet-open'
+        upper.append(mask)
+        document.body.append(upper)
+      })
+      for (const point of [rowEvidence[0].clicks[0].point, rowEvidence[0].clicks[2].point]) {
+        await detailPage.mouse.click(point.x, point.y)
+      }
+      assert.deepEqual(await detailPage.evaluate(() => window.__detailHits), [], `${width}px: upper confirmation sheet must intercept hits to dayActions underneath`)
+      record.dayMemoryDelete = { rows: rowEvidence, negativeControl: true }
+      await detailPage.close()
+      console.log(`PASS ${width}x932 day-detail memory dual hit-targets (>=44px delete, disjoint center/edge clicks, confirmation-layer negative control)`)
 
       evidence.push(record)
     }

@@ -316,6 +316,7 @@ test('month navigation, sheet dismiss, quick record and sheet actions are screen
   assert.equal(byHandler('closeMonthPicker', 'day-sheet-mask').attrs['aria-label'], '关闭月份选择')
   assert.equal(byHandler('closeDayActions', 'day-sheet-mask').attrs['aria-label'], '关闭当日操作')
   assert.equal(byHandler('closeInfoSheet', 'day-sheet-mask').attrs['aria-label'], '关闭{{infoSheetName}}')
+  assert.equal(byHandler('onConfirmationMask', 'day-sheet-mask').attrs['aria-label'], '关闭{{confirmationName}}')
 
   // 每个 sheet 的 × 关闭按钮
   for (const button of elements.filter((element) => element.classes.includes('sheet-close'))) {
@@ -332,6 +333,11 @@ test('month navigation, sheet dismiss, quick record and sheet actions are screen
   for (const row of elements.filter((element) => element.attrs.bindtap === 'onDayRecordTap')) {
     assert.equal(row.attrs['aria-label'], '{{item.ariaLabel}}')
   }
+  const memoryDeletes = elements.filter((element) => element.attrs.bindtap === 'onDayMemoryDeleteTap')
+  assert.equal(memoryDeletes.length, 1)
+  assert.equal(memoryDeletes[0].attrs['aria-role'], 'button')
+  assert.equal(memoryDeletes[0].attrs['aria-label'], '{{item.deleteAriaLabel}}')
+  assert.equal(memoryDeletes[0].attrs['aria-disabled'], '{{dayActionBusy}}')
 
   // 月份格是单选，点一下即跳转；真实当月额外读作「本月」
   const jumpOption = byHandler('selectJumpMonth', 'jump-option')
@@ -391,11 +397,33 @@ test('day detail record rows show edit arrows while meaning blocks stay borderle
   const elements = elementsOf(file)
   const rows = elements.filter((element) => element.attrs.bindtap === 'onDayRecordTap')
   const arrows = elements.filter((element) => element.classes.includes('detail-arrow'))
+  const periodRow = rows.find((row) => row.classes.includes('period-detail'))
+  const memoryMain = rows.find((row) => row.classes.includes('memory-detail'))
+  const deleteButtons = elements.filter((element) => element.attrs.bindtap === 'onDayMemoryDeleteTap')
 
   assert.equal(rows.length, 2)
   assert.equal(arrows.length, 2)
+  assert.ok(periodRow && memoryMain)
+  assert.equal(periodRow.attrs['hover-class'], 'day-detail-row-hover')
+  assert.equal(memoryMain.classes.includes('detail-row-main'), true)
+  assert.equal(memoryMain.attrs['hover-class'], 'detail-row-main-hover')
+  assert.equal(memoryMain.attrs['aria-disabled'], '{{dayActionBusy}}')
+  assert.equal(deleteButtons.length, 1, 'only memory rows expose an inline delete button')
+  const [deleteBtn] = deleteButtons
+  assert.equal(deleteBtn.classes.includes('detail-delete-btn'), true)
+  assert.equal(deleteBtn.attrs['hover-class'], 'detail-delete-btn-hover')
+  assert.equal(deleteBtn.attrs['aria-role'], 'button')
+  assert.equal(deleteBtn.attrs['aria-label'], '{{item.deleteAriaLabel}}')
+  assert.equal(deleteBtn.attrs['aria-disabled'], '{{dayActionBusy}}')
+  assert.equal(deleteBtn.parent, memoryMain.parent, 'memory edit and delete targets are non-overlapping siblings')
+  assert.equal(deleteBtn.parent.classes.includes('day-detail-memory-item'), true)
+  assert.notEqual(deleteBtn.parent, periodRow)
+  assert.equal(periodRow.children.some((child) => child.classes.includes('detail-delete-btn')), false)
+  const deleteIcon = deleteBtn.children.find((child) => child.classes.includes('detail-delete-icon'))
+  assert.ok(deleteIcon, 'inline delete button renders its dedicated SVG mask icon')
+  assert.equal(deleteIcon.attrs['aria-hidden'], 'true')
+  assert.equal(deleteIcon.classes.includes('ui-icon'), false)
   for (const row of rows) {
-    assert.equal(row.attrs['hover-class'], 'day-detail-row-hover')
     assert.ok(row.children.some((child) => child.classes.includes('detail-arrow')))
   }
   for (const arrow of arrows) {
@@ -404,6 +432,8 @@ test('day detail record rows show edit arrows while meaning blocks stay borderle
   }
   assert.equal((readPage(file).match(/<view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"><\/view>/g) || []).length, 2)
   assertPressScaleInBand('pages/index/index.wxss', '.day-detail-row')
+  assertPressScaleInBand('pages/index/index.wxss', '.detail-row-main')
+  assertPressScaleInBand('pages/index/index.wxss', '.detail-delete-btn')
 
   const detailArrow = declsOf('pages/index/index.wxss', '.detail-arrow')
   const recordArrow = declsOf('pages/period/period.wxss', '.item-arrow')

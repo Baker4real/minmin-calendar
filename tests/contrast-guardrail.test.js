@@ -540,6 +540,21 @@ test('day detail authors use secondary neutral text above 4.5:1 on sheet row com
   }
 })
 
+test('day detail inline memory delete icon clears 4.5:1 at rest and 3:1 when pressed on every sheet composite', () => {
+  const file = 'pages/index/index.wxss'
+  const color = exactDeclaration(file, '.detail-delete-btn', 'color')
+  assert.equal(color, WARNING_RED)
+  const iconPaint = layerPaint(color)
+  const pressedTint = layerPaint(surfaceFill(readSource(file), '.detail-delete-btn:active'))
+  for (const panel of stackSurfaces([['pages/shared/confirmation-sheet.wxss', '.day-action-sheet']])) {
+    const restRatio = contrastOn(iconPaint, panel)
+    assert.ok(restRatio >= 4.5, `rest inline delete icon on ${toHex(panel)} is ${restRatio.toFixed(2)}:1, below 4.5:1`)
+    const pressedSurface = composite(panel, pressedTint, pressedTint.a)
+    const pressedRatio = contrastOn(iconPaint, pressedSurface)
+    assert.ok(pressedRatio >= 3, `pressed inline delete icon on ${toHex(pressedSurface)} is ${pressedRatio.toFixed(2)}:1, below 3:1`)
+  }
+})
+
 test('monthly recap date badges keep semantic text above 4.5:1 on their sheet composite', () => {
   const cases = [
     ['period', '.recap-date-badge', 'var(--aurora-pink)'],

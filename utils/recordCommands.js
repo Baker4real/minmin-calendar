@@ -585,6 +585,55 @@ function quickAddMemory({ date, isActive = () => true, onBusyChange = () => {} }
   })
 }
 
+function isMissingRecordFailure(outcome) {
+  if (!outcome || outcome.kind !== 'business-failure' || !outcome.message) return false
+  return outcome.message === roomAccessOutcome.presentUserFailure('记录不存在', { error() {} })
+}
+
+// 无表单行内快捷删除（ADR-0008 / ADR-0009 / ADR-0010）：经应用内确认层核对后原地删除，复用对称删除回读。
+function quickDeleteMemory({ record, authorLabel = '', confirm, isActive = () => true, onBusyChange = () => {} } = {}) {
+  const config = EDIT_KINDS.memory
+  const targetId = record && (record._id || record.id) ? String(record._id || record.id) : ''
+  if (!targetId || typeof confirm !== 'function') return Promise.resolve({ kind: 'invalid' })
+  const originRoom = room.getRoomCode()
+  return runQuickOperation({
+    originRoom,
+    onBusyChange,
+    async task() {
+      const confirmed = await confirm(buildDeleteConfirmation({
+        kind: 'memory',
+        id: targetId,
+        record,
+        authorLabel,
+        today: util.formatDate(new Date())
+      }))
+      if (!isActive() || confirmed !== 'confirm') return { kind: 'cancelled' }
+      if (originRoom && room.getRoomCode() !== originRoom) {
+        roomRecordsSync.readCurrentRoom()
+        return { kind: 'superseded' }
+      }
+      const { client, isCurrentRoom } = createMutationClient(originRoom)
+      const outcome = await runCommand({
+        wxApi: wx,
+        isActive,
+        isCurrentRoom,
+        action: () => client.remove(config.collection, targetId),
+        refetch: () => client.list(config.collection),
+        reconcile: { id: targetId },
+        operation: 'delete',
+        successTitle: '已删除',
+        navigateBack: false
+      })
+      if (outcome.kind === 'success' && isCurrentRoom()) {
+        roomRecordsSync.applyRecordChange(recordPageSync.deletedRecordChange({ collection: config.collection, id: targetId }))
+      } else if (isMissingRecordFailure(outcome) && isCurrentRoom()) {
+        await roomRecordsSync.load()
+      }
+      return outcome
+    }
+  })
+}
+
 // 缓存缺失时可能异步解析到另一房间。发送前核对来源，回读复用同一次解析。
 function createMutationClient(formRoom) {
   const resolver = createRoomResolver()
@@ -804,5 +853,6 @@ function getErrorMessage(error) {
 
 module.exports = {
   openRecordEditSession,
-  quickAddMemory
+  quickAddMemory,
+  quickDeleteMemory
 }

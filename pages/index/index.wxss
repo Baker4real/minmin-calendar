@@ -1794,6 +1794,78 @@ button.home-share-invite {
   background: rgba(255,255,255,0.13);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
+.day-detail-memory-item {
+  display: flex;
+  align-items: stretch;
+  gap: 8rpx;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+.detail-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8rpx;
+  padding: 34rpx 8rpx 34rpx 4rpx;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  background: transparent;
+  transition: background-color var(--duration-press) ease, transform var(--duration-press) var(--ease-out);
+}
+.detail-row-main:active,
+.detail-row-main.detail-row-main-hover {
+  transform: scale(0.98);
+  background: rgba(255,255,255,0.13);
+  transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
+}
+.detail-row-main.disabled,
+.detail-delete-btn.disabled {
+  opacity: 0.48;
+}
+.detail-row-main:active.disabled,
+.detail-row-main.detail-row-main-hover.disabled {
+  transform: none;
+  background: transparent;
+}
+.detail-delete-btn {
+  flex: 0 0 auto;
+  align-self: center;
+  min-width: max(88rpx, 44px);
+  min-height: max(88rpx, 44px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  color: var(--color-danger);
+  background-color: transparent;
+  transition: background-color var(--duration-press) ease, transform var(--duration-press) var(--ease-out);
+}
+.detail-delete-btn:active,
+.detail-delete-btn.detail-delete-btn-hover {
+  transform: scale(0.95);
+  background-color: rgba(249,115,115,0.12);
+  transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
+}
+.detail-delete-btn:active.disabled,
+.detail-delete-btn.detail-delete-btn-hover.disabled {
+  transform: none;
+  background-color: transparent;
+}
+.detail-delete-icon {
+  display: inline-block;
+  width: 34rpx;
+  height: 34rpx;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6'/%3E%3C/svg%3E");
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  pointer-events: none;
+}
 .detail-meaning-list {
   display: flex;
   flex-direction: column;
@@ -2271,6 +2343,8 @@ button.home-share-invite {
   .sheet-action,
   .sheet-action.sheet-action-quick-memory,
   .day-detail-row,
+  .detail-row-main,
+  .detail-delete-btn,
   .day-detail-fade,
   .day-cell,
   .welcome-heart-rose,
@@ -2343,6 +2417,10 @@ button.home-share-invite {
   .sheet-action.sheet-action-hover.sheet-action-quick-memory,
   .day-detail-row:active,
   .day-detail-row.day-detail-row-hover,
+  .detail-row-main:active,
+  .detail-row-main.detail-row-main-hover,
+  .detail-delete-btn:active,
+  .detail-delete-btn.detail-delete-btn-hover,
   .copy-recap:active,
   .copy-recap.copy-recap-hover {
     transition: none;

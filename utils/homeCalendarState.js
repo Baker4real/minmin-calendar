@@ -565,6 +565,7 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
       .map(({ memory, index }) => {
         const authorLabel = cycle.recordAuthorLabel(memory, { paired: roomPaired === true })
         const sequenceLabel = (memorySequences[index] && memorySequences[index].sequenceLabel) || ''
+        const dateText = util.formatDisplayDate(memory.date, { today })
         const rawNote = String(memory.note || '').trim()
         const isEmptyNote = !rawNote
         return withAuthorLabel({
@@ -574,11 +575,18 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
           isEmptyNote,
           note: isEmptyNote ? cycle.MEMORY_EMPTY_NOTE : String(memory.note),
           ariaLabel: cycle.memoryEditAriaLabel({
-            dateText: util.formatDisplayDate(memory.date, { today }),
+            dateText,
             sequenceLabel,
             note: memory.note,
             authorLabel
-          })
+          }),
+          deleteAriaLabel: joinAriaParts([
+            '删除欢乐时光',
+            dateText,
+            sequenceLabel,
+            cycle.recordNoteSummary(memory.note) || cycle.MEMORY_EMPTY_NOTE,
+            authorLabel
+          ])
         }, authorLabel)
       })
     const meanings = buildDayMeanings(day).filter(isDayDetailSentence)

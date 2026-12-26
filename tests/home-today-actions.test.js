@@ -809,3 +809,444 @@ test('quick-memory reconciles timeouts on synced memories via knownIds snapshot,
   assert.equal(failRefetchApp.rendered(failRefetchHome).dayActionBusy, false)
   assert.equal(failRefetchApp.rendered(failRefetchHome).daySheetMode, 'actions')
 })
+
+test('day detail inline memory delete opens confirmation above dayActions, blocks period ids, obscures dayActions, and cancels cleanly across all five exit paths with zero writes', async t => {
+  const { readRaw } = require('./sourceFiles')
+  const { evaluateWxmlExpression } = require('./wxmlTemplate')
+  const records = jadeCalendar()
+  records.memories = [
+    { _id: 'm-june3', date: '2026-06-03', note: '经期同日散步', createdByMe: true },
+    { _id: 'm-12-a', date: '2026-06-12', note: '第一次晚风', createdByMe: true },
+    { _id: 'm-12-b', date: '2026-06-12', note: '', createdByMe: false }
+  ]
+  const { app, home } = await openHome(t, records)
+  const writes = () => app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action !== 'list')
+
+  // Period row has no deleteAriaLabel and tapping onDayMemoryDeleteTap with a period id does nothing
+  await tap(app, 'onDayTap', { date: '2026-06-03' })
+  await tap(app, 'openSelectedDay')
+  const june3Detail = app.rendered(home).selectedDayDetail
+  assert.equal(june3Detail.periods[0].deleteAriaLabel, undefined)
+  assert.equal(june3Detail.memories[0].deleteAriaLabel, '删除欢乐时光，6月3⁠日，经期同日散步，我记的')
+  await tap(app, 'onDayMemoryDeleteTap', { id: june3Detail.periods[0].recordId, revision: june3Detail.revision })
+  assert.equal(app.rendered(home).confirmationMounted, false)
+  assert.deepEqual(writes(), [])
+  await tap(app, 'closeDayActions')
+  await app.advance(200)
+
+  // June 12 with two memories: check deleteAriaLabel & confirmation sheet content + all 5 cancel paths
+  await tap(app, 'onDayTap', { date: '2026-06-12' })
+  await tap(app, 'openSelectedDay')
+  const detail = app.rendered(home).selectedDayDetail
+  assert.deepEqual(detail.memories.map(item => item.deleteAriaLabel), [
+    '删除欢乐时光，6月12⁠日，第 1\u00a0次，第一次晚风，我记的',
+    '删除欢乐时光，6月12⁠日，第 2\u00a0次，未写正文，TA 记的'
+  ])
+
+  const dayActionsCall = wxmlOpeningTags(readRaw('pages/index/index.wxml')).find(tag =>
+    tag.tag === 'template' && (tag.attrs.data || '').includes("sheetId: 'dayActions'")
+  )
+  const isDayActionsCovered = () => {
+    const scope = evaluateWxmlExpression(dayActionsCall.attrs.data.slice(1, -1), app.rendered(home))
+    return Boolean(scope.sheetCovered)
+  }
+
+  const exits = [
+    { name: 'cancel button', run: () => app.dispatch(home, 'onConfirmationAction', { timeStamp: 200, currentTarget: { dataset: { action: 'cancel' } } }) },
+    { name: 'close button', run: () => app.dispatch(home, 'onConfirmationClose') },
+    { name: 'mask', run: () => app.dispatch(home, 'onConfirmationMask') },
+    {
+      name: 'drag-close',
+      run: async () => {
+        const currentTarget = { dataset: { sheet: 'confirmation' } }
+        const touch = { identifier: 1, pageX: 100, pageY: 100 }
+        app.dispatch(home, 'sheetDrag.touchStart', { currentTarget, touches: [touch], timeStamp: 100 })
+        app.dispatch(home, 'sheetDrag.touchMove', { currentTarget, touches: [{ ...touch, pageY: 220 }], timeStamp: 120 })
+        await app.advance(60)
+        app.dispatch(home, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [{ ...touch, pageY: 220 }], timeStamp: 180 })
+      }
+    },
+    { name: 'system back', run: () => app.dispatch(home, 'onSheetSystemBack') }
+  ]
+
+  for (const exit of exits) {
+    const rev = app.rendered(home).selectedDayDetail.revision
+    const pending = app.dispatch(home, 'onDayMemoryDeleteTap', {
+      timeStamp: 150,
+      currentTarget: { dataset: { id: 'm-12-b', revision: rev } }
+    })
+    await app.settle()
+
+    const open = app.rendered(home)
+    assert.equal(open.confirmationMounted, true, `${exit.name}: confirmation mounted`)
+    assert.equal(open.confirmationPhase, 'open', `${exit.name}: confirmation open`)
+    assert.equal(open.confirmationName, '删除欢乐时光确认')
+    assert.equal(open.confirmationTitle, '删除这条欢乐时光？')
+    assert.equal(open.confirmationDateText, '6月12⁠日 · 第 2\u00a0次')
+    assert.equal(open.confirmationContent, '未写正文；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录')
+    assert.deepEqual(open.confirmationActions, [
+      { id: 'confirm', text: '删除', kind: 'danger' },
+      { id: 'cancel', text: '取消', kind: 'secondary' }
+    ])
+    assert.equal(open.confirmationHasDanger, true)
+    assert.equal(open.dayActionBusy, true)
+    assert.equal(isDayActionsCovered(), true, `${exit.name}: dayActions marked covered while confirmation is mounted`)
+    assert.equal(app.wx.modals.length, 0, 'uses in-app confirmation sheet instead of native showModal')
+    assert.equal(app.tabBar.visible, false)
+
+    // Stale pre-open tap timestamp and taps targeting obscured dayActions underneath are ignored
+    const navBefore = app.navigation.length
+    await app.dispatch(home, 'onConfirmationAction', { timeStamp: 100, currentTarget: { dataset: { action: 'confirm' } } })
+    await tap(app, 'onDayRecordTap', { kind: 'memory', id: 'm-12-a', revision: rev })
+    await tap(app, 'onDayActionTap', { action: 'quick-memory', revision: rev })
+    await tap(app, 'onDayMemoryDeleteTap', { id: 'm-12-a', revision: rev })
+    assert.equal(app.rendered(home).confirmationPhase, 'open', `${exit.name}: stale confirm timestamp is ignored`)
+    assert.equal(app.navigation.length, navBefore)
+
+    await exit.run()
+    await app.settle()
+    assert.equal(app.rendered(home).confirmationPhase, 'leaving', `${exit.name}: confirmation enters leaving`)
+    assert.equal(isDayActionsCovered(), true, `${exit.name}: dayActions stays covered through leaving`)
+    // Late confirm during leaving cannot hijack the cancel
+    await app.dispatch(home, 'onConfirmationAction', { timeStamp: 300, currentTarget: { dataset: { action: 'confirm' } } })
+    await app.advance(200)
+    await pending
+    await app.settle()
+
+    const after = app.rendered(home)
+    assert.equal(after.confirmationMounted, false, `${exit.name}: confirmation unmounted`)
+    assert.equal(after.confirmationName, '')
+    assert.equal(after.confirmationTitle, '')
+    assert.equal(after.confirmationDateText, '')
+    assert.equal(after.confirmationContent, '')
+    assert.deepEqual(after.confirmationActions, [])
+    assert.equal(after.confirmationHasDanger, false)
+    assert.equal(after.dayActionsMounted, true, `${exit.name}: dayActions remains open underneath`)
+    assert.equal(after.dayActionsPhase, 'open')
+    assert.equal(isDayActionsCovered(), false, `${exit.name}: dayActions becomes uncovered again`)
+    assert.equal(after.pageObscured, true)
+    assert.equal(after.sheetExitGuard, true)
+    assert.equal(app.tabBar.visible, false)
+    assert.equal(after.dayActionBusy, false)
+    assert.deepEqual(writes(), [], `${exit.name}: zero cloud writes`)
+  }
+})
+
+test('day detail inline memory delete refreshes remaining rows in-place with recomputed sequence, closes dayActions when last record is removed, reconciles weak-network timeouts, and refreshes on partner-already-deleted', async t => {
+  const records = jadeCalendar()
+  records.memories = [
+    { _id: 'm-j3', date: '2026-06-03', note: '经期里的一条', createdByMe: true },
+    { _id: 'm-12-1', date: '2026-06-12', note: '第一条', createdByMe: true },
+    { _id: 'm-12-2', date: '2026-06-12', note: '', createdByMe: false },
+    { _id: 'm-12-3', date: '2026-06-12', note: '第三条', createdByMe: true },
+    { _id: 'm-20-1', date: '2026-06-20', note: '对方先删的', createdByMe: false },
+    { _id: 'm-20-2', date: '2026-06-20', note: '留下的另一条', createdByMe: true }
+  ]
+  const { app, home } = await openHome(t, records)
+  const removeRoute = app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } })
+  const memoryListRoute = app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } })
+
+  async function confirmInlineDelete(id) {
+    const rev = app.rendered(home).selectedDayDetail.revision
+    const task = app.dispatch(home, 'onDayMemoryDeleteTap', {
+      timeStamp: 100,
+      currentTarget: { dataset: { id, revision: rev } }
+    })
+    await app.settle()
+    await app.dispatch(home, 'onConfirmationAction', {
+      timeStamp: 200,
+      currentTarget: { dataset: { action: 'confirm' } }
+    })
+    await app.advance(200)
+    await app.settle()
+    return { task }
+  }
+
+  // 1. Delete 1st of 3 memories on June 12 -> stays in detail, remaining recomputed to 第 1 次 / 第 2 次
+  await tap(app, 'onDayTap', { date: '2026-06-12' })
+  await tap(app, 'openSelectedDay')
+  removeRoute.replyOnce({ code: 0 })
+  await (await confirmInlineDelete('m-12-1')).task
+  await app.settle()
+  const after1 = app.rendered(home)
+  assert.equal(after1.dayActionsVisible, true)
+  assert.equal(after1.daySheetMode, 'detail')
+  assert.deepEqual(after1.selectedDayDetail.memories.map(r => [r.recordId, r.sequenceLabel, r.note]), [
+    ['m-12-2', '第 1\u00a0次', '未写正文'],
+    ['m-12-3', '第 2\u00a0次', '第三条']
+  ])
+  assert.equal(after1.days.find(d => d.date === '2026-06-12').memoryCountLabel, '2')
+  assert.equal(app.wx.toasts.at(-1).title, '已删除')
+  assert.equal(app.platformCalls.vibrateShort, undefined, 'delete stays silent')
+
+  // 2. Delete 1 more -> 1 left, stays in detail and drops sequenceLabel
+  removeRoute.replyOnce({ code: 0 })
+  await (await confirmInlineDelete('m-12-2')).task
+  await app.settle()
+  const after2 = app.rendered(home)
+  assert.equal(after2.dayActionsVisible, true)
+  assert.equal(after2.daySheetMode, 'detail')
+  assert.deepEqual(after2.selectedDayDetail.memories.map(r => [r.recordId, r.sequenceLabel]), [['m-12-3', undefined]])
+  assert.equal(after2.days.find(d => d.date === '2026-06-12').isMemory, true)
+  assert.equal(after2.days.find(d => d.date === '2026-06-12').memoryCountLabel, '')
+
+  // 3. Delete the LAST record on June 12 -> auto-closes dayActions back to Home calendar and removes heart
+  removeRoute.replyOnce({ code: 0 })
+  await (await confirmInlineDelete('m-12-3')).task
+  await app.settle()
+  assert.equal(app.rendered(home).dayActionsPhase, 'leaving', 'deleting last record closes dayActions')
+  await app.advance(200)
+  await app.settle()
+  const afterLast = app.rendered(home)
+  assert.equal(afterLast.dayActionsMounted, false)
+  assert.equal(afterLast.selectedDayDetail, null)
+  assert.equal(afterLast.pageObscured, false)
+  assert.equal(app.tabBar.visible, true)
+  assert.equal(afterLast.days.find(d => d.date === '2026-06-12').isMemory, false)
+  assert.equal(app.wx.toasts.at(-1).title, '已删除')
+
+  // 4. Day with Period + 1 Memory (June 3) -> deleting Memory keeps dayActions open showing the Period
+  await tap(app, 'onDayTap', { date: '2026-06-03' })
+  await tap(app, 'openSelectedDay')
+  removeRoute.replyOnce({ code: 0 })
+  await (await confirmInlineDelete('m-j3')).task
+  await app.settle()
+  const afterMixed = app.rendered(home)
+  assert.equal(afterMixed.dayActionsVisible, true)
+  assert.equal(afterMixed.daySheetMode, 'detail')
+  assert.equal(afterMixed.selectedDayDetail.periods.length, 1)
+  assert.equal(afterMixed.selectedDayDetail.memories.length, 0)
+  assert.equal(afterMixed.days.find(d => d.date === '2026-06-03').isMemory, false)
+  assert.equal(afterMixed.days.find(d => d.date === '2026-06-03').isPeriod, true)
+  await tap(app, 'closeDayActions')
+  await app.advance(200)
+
+  // 5. Partner already deleted (`记录不存在或无权删除`) -> safe failure toast + silent sync removes stale row
+  await tap(app, 'onDayTap', { date: '2026-06-20' })
+  await tap(app, 'openSelectedDay')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(r => r.recordId), ['m-20-1', 'm-20-2'])
+  removeRoute.replyOnce({ code: -1, msg: '记录不存在或无权删除' })
+  memoryListRoute.replyOnce(listed([{ _id: 'm-20-2', date: '2026-06-20', note: '留下的另一条', createdByMe: true }], 'paired'))
+  await (await confirmInlineDelete('m-20-1')).task
+  await app.settle()
+  assert.equal(app.wx.toasts.at(-1).title, '这条记录已经不在了，请返回列表查看')
+  assert.equal(app.rendered(home).dayActionsVisible, true)
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(r => [r.recordId, r.sequenceLabel]), [['m-20-2', undefined]])
+  assert.equal(app.rendered(home).dayActionBusy, false)
+
+  // 6. Weak-network timeout 3-way read-back on June 20 (`m-20-2`):
+  // 6a. Timeout + list still contains m-20-2 -> delete-not-applied modal, keeps row, retryable
+  removeRoute.reject(new Error('request:fail timeout'))
+  memoryListRoute.replyOnce(listed([{ _id: 'm-20-2', date: '2026-06-20', note: '留下的另一条', createdByMe: true }], 'paired'))
+  const { task: notApplied } = await confirmInlineDelete('m-20-2')
+  assert.equal(app.wx.modals.at(-1).title, '删除失败')
+  assert.equal(app.wx.modals.at(-1).content, '没有删除成功，请重试')
+  app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+  await notApplied
+  await app.settle()
+  assert.equal(app.rendered(home).dayActionBusy, false)
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(r => r.recordId), ['m-20-2'])
+
+  // 6b. Timeout + list also fails -> refresh-check modal, keeps row, retryable
+  memoryListRoute.reject(new Error('list timeout'))
+  const { task: refetchFailed } = await confirmInlineDelete('m-20-2')
+  assert.equal(app.wx.modals.at(-1).title, '删除失败')
+  assert.equal(app.wx.modals.at(-1).content, '还不确定有没有删掉。回到列表刷新看看')
+  app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+  await refetchFailed
+  await app.settle()
+  assert.equal(app.rendered(home).dayActionBusy, false)
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(r => r.recordId), ['m-20-2'])
+
+  // 6c. Timeout + list confirms m-20-2 is GONE -> treats as success, shows '已删除', auto-closes dayActions
+  memoryListRoute.replyOnce(listed([], 'paired'))
+  await (await confirmInlineDelete('m-20-2')).task
+  await app.settle()
+  assert.equal(app.wx.toasts.at(-1).title, '已删除')
+  assert.equal(app.rendered(home).dayActionsPhase, 'leaving')
+  await app.advance(200)
+  await app.settle()
+  assert.equal(app.rendered(home).dayActionsMounted, false)
+  assert.equal(app.rendered(home).days.find(d => d.date === '2026-06-20').isMemory, false)
+})
+
+test('home confirmation open during onHide, onUnload, room switch, or room access loss dismisses both sheets, wipes all private copy, restores tabBar, and writes nothing', async t => {
+  const recordCommands = require('../utils/recordCommands')
+  const busyEvents = []
+  const invalid = await recordCommands.quickDeleteMemory({
+    record: null,
+    confirm: async () => 'confirm',
+    onBusyChange: state => busyEvents.push(state)
+  })
+  assert.equal(invalid.kind, 'invalid')
+  assert.deepEqual(busyEvents, [], 'invalid record never toggles busy lock')
+
+  const makeRecords = secret => {
+    const records = jadeCalendar()
+    records.memories = [{ _id: 'secret-1', date: '2026-06-12', note: secret, createdByMe: true }]
+    return records
+  }
+
+  // 1. onHide while confirmation is open
+  {
+    const { app, home } = await openHome(t, makeRecords('切后台私密正文'))
+    await tap(app, 'onDayTap', { date: '2026-06-12' })
+    await tap(app, 'openSelectedDay')
+    const rev = app.rendered(home).selectedDayDetail.revision
+    const pending = app.dispatch(home, 'onDayMemoryDeleteTap', { currentTarget: { dataset: { id: 'secret-1', revision: rev } } })
+    await app.settle()
+    assert.equal(app.rendered(home).confirmationMounted, true)
+    assert.match(app.rendered(home).confirmationContent, /切后台私密正文/)
+    assert.equal(app.tabBar.visible, false)
+
+    app.hide()
+    await pending
+    await app.settle()
+
+    const hidden = app.rendered(home)
+    assert.equal(hidden.confirmationMounted, false)
+    assert.equal(hidden.dayActionsMounted, false)
+    assert.equal(hidden.selectedDayDetail, null)
+    assert.equal(hidden.confirmationContent, '')
+    assert.equal(hidden.confirmationTitle, '')
+    assert.equal(hidden.confirmationDateText, '')
+    assert.equal(hidden.confirmationHasDanger, false)
+    assert.equal(hidden.pageObscured, false)
+    assert.equal(hidden.sheetExitGuard, false)
+    assert.equal(hidden.dayActionBusy, false)
+    assert.equal(app.tabBar.visible, true)
+    assert.doesNotMatch(JSON.stringify(hidden), /切后台私密正文/)
+    assert.deepEqual(app.cloud.calls.filter(c => c.data?.action !== 'list'), [])
+    app.teardown()
+  }
+
+  // 2. onUnload while confirmation is open
+  {
+    const { app, home } = await openHome(t, makeRecords('卸载私密正文'))
+    await tap(app, 'onDayTap', { date: '2026-06-12' })
+    await tap(app, 'openSelectedDay')
+    const rev = app.rendered(home).selectedDayDetail.revision
+    const pending = app.dispatch(home, 'onDayMemoryDeleteTap', { currentTarget: { dataset: { id: 'secret-1', revision: rev } } })
+    await app.settle()
+    assert.equal(app.rendered(home).confirmationMounted, true)
+
+    home.onUnload()
+    await pending
+    await app.settle()
+
+    const unloaded = app.rendered(home)
+    assert.equal(unloaded.confirmationMounted, false)
+    assert.equal(unloaded.dayActionsMounted, false)
+    assert.equal(unloaded.selectedDayDetail, null)
+    assert.equal(unloaded.confirmationContent, '')
+    assert.equal(app.tabBar.visible, true)
+    assert.doesNotMatch(JSON.stringify(unloaded), /卸载私密正文/)
+    assert.deepEqual(app.cloud.calls.filter(c => c.data?.action !== 'list'), [])
+    app.teardown()
+  }
+
+  // 3. Room switch while confirmation is open -> confirming immediately dismisses both sheets with zero writes
+  {
+    const { app, home } = await openHome(t, makeRecords('换房私密正文'))
+    await tap(app, 'onDayTap', { date: '2026-06-12' })
+    await tap(app, 'openSelectedDay')
+    const rev = app.rendered(home).selectedDayDetail.revision
+    const pending = app.dispatch(home, 'onDayMemoryDeleteTap', {
+      timeStamp: 100,
+      currentTarget: { dataset: { id: 'secret-1', revision: rev } }
+    })
+    await app.settle()
+    assert.equal(app.rendered(home).confirmationMounted, true)
+
+    app.wx.setStorageSync('roomCode', 'ROOM02')
+    await app.dispatch(home, 'onConfirmationAction', {
+      timeStamp: 200,
+      currentTarget: { dataset: { action: 'confirm' } }
+    })
+    await pending
+    await app.settle()
+
+    const switched = app.rendered(home)
+    assert.equal(switched.confirmationMounted, false)
+    assert.equal(switched.dayActionsMounted, false)
+    assert.equal(switched.selectedDayDetail, null)
+    assert.equal(switched.confirmationContent, '')
+    assert.equal(switched.dayActionBusy, false)
+    assert.equal(app.tabBar.visible, true)
+    assert.doesNotMatch(JSON.stringify(switched), /换房私密正文/)
+    assert.deepEqual(app.cloud.calls.filter(c => c.data?.action !== 'list'), [])
+    app.teardown()
+  }
+
+  // 3b. Room switch DURING in-flight remove drops stale result, dismisses dayActions, clears plaintext, and writes nothing to new room
+  {
+    const { app, home } = await openHome(t, makeRecords('删除途中换房正文'))
+    await tap(app, 'onDayTap', { date: '2026-06-12' })
+    await tap(app, 'openSelectedDay')
+    const rev = app.rendered(home).selectedDayDetail.revision
+    const pendingRemove = app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } }).defer()
+
+    const pending = app.dispatch(home, 'onDayMemoryDeleteTap', {
+      timeStamp: 100,
+      currentTarget: { dataset: { id: 'secret-1', revision: rev } }
+    })
+    await app.settle()
+    await app.dispatch(home, 'onConfirmationAction', {
+      timeStamp: 200,
+      currentTarget: { dataset: { action: 'confirm' } }
+    })
+    await app.advance(200)
+    await app.settle()
+    assert.equal(app.rendered(home).dayActionBusy, true)
+
+    app.wx.setStorageSync('roomCode', 'ROOM02')
+    pendingRemove.resolve({ code: 0 })
+    await pending
+    await app.settle()
+
+    const afterMidSwitch = app.rendered(home)
+    assert.equal(afterMidSwitch.dayActionsMounted, false)
+    assert.equal(afterMidSwitch.selectedDayDetail, null)
+    assert.equal(afterMidSwitch.dayActionBusy, false)
+    assert.equal(app.tabBar.visible, true)
+    assert.doesNotMatch(JSON.stringify(afterMidSwitch), /删除途中换房正文/)
+    assert.deepEqual(app.wx.toasts, [], 'superseded delete shows no toast')
+    assert.deepEqual(app.wx.modals, [], 'superseded delete shows no modal')
+    app.teardown()
+  }
+
+  // 4. Server access loss (`ROOM_ACCESS_DENIED` -> `getMyRoom` null) mid-delete dismisses dayActions, wipes plaintext, restores tabBar and prompts rebind
+  {
+    const { app, home } = await openHome(t, makeRecords('失权删除私密正文'))
+    await tap(app, 'onDayTap', { date: '2026-06-12' })
+    await tap(app, 'openSelectedDay')
+    const rev = app.rendered(home).selectedDayDetail.revision
+    app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } })
+      .reply({ code: -1, errorCode: 'ROOM_ACCESS_DENIED', msg: '无权访问该房间' })
+    app.cloud.when('getMyRoom').reply({ code: 0, room: null })
+
+    const pending = app.dispatch(home, 'onDayMemoryDeleteTap', {
+      timeStamp: 100,
+      currentTarget: { dataset: { id: 'secret-1', revision: rev } }
+    })
+    await app.settle()
+    await app.dispatch(home, 'onConfirmationAction', {
+      timeStamp: 200,
+      currentTarget: { dataset: { action: 'confirm' } }
+    })
+    await app.advance(200)
+    await app.settle()
+
+    assert.equal(app.rendered(home).dayActionsMounted, false)
+    assert.equal(app.rendered(home).selectedDayDetail, null)
+    assert.equal(app.tabBar.visible, true)
+    assert.doesNotMatch(JSON.stringify(app.rendered(home)), /失权删除私密正文/)
+    assert.equal(app.wx.modals.at(-1).title, '已不在这个房间')
+    assert.equal(app.wx.modals.at(-1).confirmText, '去绑定')
+    app.respond('showModal', app.wx.modals.length - 1, { confirm: false })
+    await pending
+    await app.settle()
+    assert.equal(app.rendered(home).dayActionBusy, false)
+    app.teardown()
+  }
+})

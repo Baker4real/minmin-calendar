@@ -36,6 +36,7 @@ async function main() {
   const staleEvidence = [
     'evidence.json', 'action-evidence.json',
     ...widths.map(width => `nav-${width}.png`),
+    ...widths.map(width => `day-memory-delete-${width}.png`),
     ...widths.flatMap(width => ['period', 'memory'].map(kind => `back-${kind}-${width}.png`))
   ]
   for (const name of staleEvidence) fs.rmSync(path.join(out, name), { force: true })

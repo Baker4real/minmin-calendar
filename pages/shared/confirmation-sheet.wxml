@@ -138,21 +138,38 @@
     <view
       wx:for="{{selectedDayDetail.memories}}"
       wx:key="key"
-      class="day-detail-row memory-detail"
-      data-kind="memory"
-      data-revision="{{selectedDayDetail.revision}}"
-      data-id="{{item.recordId}}"
-      bindtap="onDayRecordTap"
-      aria-role="button"
-      aria-label="{{item.ariaLabel}}"
-      hover-start-time="20" hover-stay-time="70" hover-class="day-detail-row-hover"
+      class="day-detail-memory-item"
     >
-      <view class="detail-marker memory-facet" aria-hidden="true"></view>
-      <view class="detail-copy">
-        <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.sequenceLabel}}" class="detail-sequence"> · {{item.sequenceLabel}}</text><text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
-        <text class="text-pair-desc detail-main {{item.isEmptyNote ? 'detail-main-empty' : ''}}">{{item.note}}</text>
+      <view
+        class="detail-row-main memory-detail {{dayActionBusy ? 'disabled' : ''}}"
+        data-kind="memory"
+        data-revision="{{selectedDayDetail.revision}}"
+        data-id="{{item.recordId}}"
+        bindtap="onDayRecordTap"
+        aria-role="button"
+        aria-label="{{item.ariaLabel}}"
+        aria-disabled="{{dayActionBusy}}"
+        hover-start-time="20" hover-stay-time="70" hover-class="detail-row-main-hover"
+      >
+        <view class="detail-marker memory-facet" aria-hidden="true"></view>
+        <view class="detail-copy">
+          <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.sequenceLabel}}" class="detail-sequence"> · {{item.sequenceLabel}}</text><text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
+          <text class="text-pair-desc detail-main {{item.isEmptyNote ? 'detail-main-empty' : ''}}">{{item.note}}</text>
+        </view>
+        <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>
       </view>
-      <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>
+      <view
+        class="detail-delete-btn {{dayActionBusy ? 'disabled' : ''}}"
+        data-id="{{item.recordId}}"
+        data-revision="{{selectedDayDetail.revision}}"
+        bindtap="onDayMemoryDeleteTap"
+        aria-role="button"
+        aria-label="{{item.deleteAriaLabel}}"
+        aria-disabled="{{dayActionBusy}}"
+        hover-start-time="20" hover-stay-time="70" hover-class="detail-delete-btn-hover"
+      >
+        <view class="detail-delete-icon" aria-hidden="true"></view>
+      </view>
     </view>
   </view>
 
