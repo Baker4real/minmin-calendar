@@ -530,6 +530,61 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   }
 }
 
+// 首页当日快捷增删共用同一在途锁，按来源房间隔离：同房连点防重发，换房后旧请求不阻塞新房。
+let activeQuickOperation = null
+
+async function runQuickOperation({ originRoom, onBusyChange = () => {}, task }) {
+  if (activeQuickOperation && activeQuickOperation.originRoom === originRoom) {
+    return { kind: 'busy' }
+  }
+  const operation = { originRoom }
+  activeQuickOperation = operation
+  onBusyChange(true)
+  try {
+    return await task()
+  } finally {
+    if (activeQuickOperation === operation) {
+      activeQuickOperation = null
+      onBusyChange(false)
+    }
+  }
+}
+
+// 无表单快速记一次（ADR-0008 / ADR-0010）：原地直接写入一条当日无正文欢乐时光，不跳转也不返回。
+function quickAddMemory({ date, isActive = () => true, onBusyChange = () => {} } = {}) {
+  const config = EDIT_KINDS.memory
+  const fieldErrors = config.validate({ date }, util.formatDate(new Date()))
+  if (fieldErrors) return Promise.resolve({ kind: 'validation', fieldErrors })
+  const originRoom = room.getRoomCode()
+  return runQuickOperation({
+    originRoom,
+    onBusyChange,
+    async task() {
+      const payload = config.buildPayload({ date, note: '' })
+      // 只在新增前留本房间的身份快照。未同步时无法排除同日同内容的历史记录。
+      const knownIds = roomRecordsSync.getSyncedRecordIds(config.collection)
+      const { client, isCurrentRoom } = createMutationClient(originRoom)
+      const outcome = await runCommand({
+        wxApi: wx,
+        isActive,
+        isCurrentRoom,
+        action: () => client.add(config.collection, payload),
+        refetch: () => client.list(config.collection),
+        reconcile: { id: '', fields: payload, knownIds },
+        operation: 'save',
+        successTitle: config.successTitle,
+        successIcon: config.successIcon,
+        navigateBack: false
+      })
+      if (outcome.kind === 'success' && isCurrentRoom()) {
+        const change = recordPageSync.savedRecordChange({ collection: config.collection, isEdit: false, outcome })
+        if (change) roomRecordsSync.applyRecordChange(change)
+      }
+      return outcome
+    }
+  })
+}
+
 // 缓存缺失时可能异步解析到另一房间。发送前核对来源，回读复用同一次解析。
 function createMutationClient(formRoom) {
   const resolver = createRoomResolver()
@@ -558,7 +613,7 @@ function createMutationClient(formRoom) {
 
 async function runCommand(options) {
   const {
-    render,
+    render = () => {},
     wxApi,
     isActive,
     isCurrentRoom,
@@ -569,6 +624,7 @@ async function runCommand(options) {
     mergedTitle,
     mergedContent,
     successDelay,
+    navigateBack = true,
     operation,
     refetch,
     reconcile
@@ -591,6 +647,9 @@ async function runCommand(options) {
     if (resolved.title) title = resolved.title
   }
 
+  if (outcome.kind === 'room-repair' || outcome.kind === 'no-room') {
+    roomRecordsSync.readCurrentRoom()
+  }
   if (outcome.kind !== 'room-repair' && !isCurrentRoom()) {
     render({ [loadingKey]: false })
     return { kind: 'superseded' }
@@ -608,9 +667,13 @@ async function runCommand(options) {
   if (outcome.kind === 'success') {
     if (operation === 'save') wxApi.vibrateShort({ type: 'light' })
     safeShowToast(wxApi, { title, ...(successIcon ? { icon: successIcon } : {}) })
-    setTimeout(() => { if (isActive()) wxApi.navigateBack() }, successDelay)
-    // 已提交、等待返回：清掉「保存中/删除中」，但保持不可点，直到 navigateBack
-    render({ [loadingKey]: false, submitted: true })
+    if (navigateBack) {
+      setTimeout(() => { if (isActive()) wxApi.navigateBack() }, successDelay)
+      // 已提交、等待返回：清掉「保存中/删除中」，但保持不可点，直到 navigateBack
+      render({ [loadingKey]: false, submitted: true })
+    } else {
+      render({ [loadingKey]: false })
+    }
     return outcome
   }
 
@@ -740,5 +803,6 @@ function getErrorMessage(error) {
 }
 
 module.exports = {
-  openRecordEditSession
+  openRecordEditSession,
+  quickAddMemory
 }

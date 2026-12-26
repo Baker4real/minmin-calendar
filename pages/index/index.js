@@ -3,6 +3,7 @@ const cycle = require('../../utils/cycle')
 const roomRecordsSync = require('../../utils/roomRecordsSync')
 const roomAccessOutcome = require('../../utils/roomAccessOutcome')
 const wxPrompts = require('../../utils/wxPrompts')
+const recordCommands = require('../../utils/recordCommands')
 const recordEditRoute = require('../../utils/recordEditRoute')
 const { buildHomeCalendarState, buildDaySelection, JUMP_YEAR_MIN, JUMP_YEAR_MAX } = require('../../utils/homeCalendarState')
 const { computeCalendarRowHeight } = require('../../utils/calendarRowHeight')
@@ -139,6 +140,7 @@ const homePage = withPageVisibility({
   _periodSheenDate: '',
   // 首次 onShow 没有弹层且 tabBar 已恢复时量一次；此后所有日历提交共用这份视口（#239）
   _pageViewport: null,
+  _unloaded: false,
 
   data: {
     safeTop: safeArea.getSafeTop(),
@@ -182,6 +184,7 @@ const homePage = withPageVisibility({
     recapEntryRevision: 0,
     daySheetMode: 'actions',
     dayDetailFade: false,
+    dayActionBusy: false,
     selectedDate: '',
     selectedDateLabel: '',
     selectedDaySummary: '',
@@ -211,6 +214,7 @@ const homePage = withPageVisibility({
   },
 
   onLoad() {
+    this._unloaded = false
     this.refreshReducedMotion()
     this.syncRoomSharing(false)
     // 全应用共用一份 Room 记录（#193）：加载时订阅、卸载时退订，订阅回调只更新渲染数据。
@@ -444,6 +448,7 @@ const homePage = withPageVisibility({
       hasLoadedHomeData: hasHomeData,
       roomStatus: state.roomStatus,
       partnerInvite: this.updateInvitation(blocked ? '' : state.roomStatus),
+      ...(invalidated ? { dayActionBusy: false } : {}),
       ...(showLocal ? roomRecordsSync.refreshRetryFields('all') : state.retry)
     }
     if (blocked) {
@@ -922,7 +927,7 @@ const homePage = withPageVisibility({
   },
 
   dayDetailForTap(e) {
-    if (!this.isCurrentHomeRoom()) return null
+    if (!this.isCurrentHomeRoom() || this.data.dayActionBusy) return null
     const { monthPickerMounted, infoSheetMounted, selectedDayDetail, dayActionsPhase } = this.data
     if (monthPickerMounted || infoSheetMounted || !acceptsPanelTap(dayActionsPhase, selectedDayDetail, e)) return null
     return selectedDayDetail.isFuture ? null : selectedDayDetail
@@ -932,10 +937,27 @@ const homePage = withPageVisibility({
     const action = e.currentTarget.dataset.action
     const detail = this.dayDetailForTap(e)
     if (!detail || !detail.actions.some(item => item.key === action)) return
+    if (action === 'quick-memory') {
+      return this.runDayQuickAdd(this.data.selectedDate)
+    }
     const entry = action === 'period' ? detail.periodAction : action === 'memory' ? detail.memoryAction : null
     if (!entry) return
     this.closeDayActions()
     this.openProjectedEntry(entry)
+  },
+
+  runDayQuickAdd(date) {
+    return recordCommands.quickAddMemory({
+      date,
+      isActive: () => !this.data.pageHidden && !this._unloaded,
+      onBusyChange: busy => this.setDayActionBusy(busy)
+    })
+  },
+
+  setDayActionBusy(busy) {
+    const next = Boolean(busy)
+    if (this._unloaded || this.data.dayActionBusy === next) return
+    this.setData({ dayActionBusy: next })
   },
 
   onDayRecordTap(e) {
@@ -1007,6 +1029,7 @@ const homePage = withPageVisibility({
   },
 
   onUnload() {
+    this._unloaded = true
     this.invalidateCopyRecap()
     homepageSheets(this).dismiss({ all: true })
     this.cancelPeriodSheen()

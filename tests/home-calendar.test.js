@@ -108,7 +108,7 @@ test('Jade day panels preserve every record id, prediction and dated action with
       } else {
         const prefix = date === '2026-06-22' ? '记' : '补记'
         const labels = periods.length ? [] : [prefix + '经期']
-        assert.deepEqual(detail.actions.map(item => item.label), [...labels, prefix + '欢乐时光'])
+        assert.deepEqual(detail.actions.map(item => item.label), [...labels, '快速记一次', prefix + '欢乐时光'])
         const periodTarget = new URL(detail.periodAction.url, 'https://local').searchParams
         assert.equal(periodTarget.get('startDate'), periods.length ? (month === '05' ? '2026-05-04' : '2026-06-01') : date)
         assert.equal(periodTarget.get('id') || '', periods[0] || '')
@@ -343,7 +343,7 @@ test('Jade starts on today, selects on first tap and opens only on an untimed re
   await app.advance(60000)
   await tap(app, home, 'onDayTap', { date: '2026-06-22' })
   assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
-  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '记欢乐时光'])
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '快速记一次', '记欢乐时光'])
   await closeSheet(app, home, 'dayActions')
   browsing('2026-06-22', '6月22⁠日 周一')
   await tap(app, home, 'onDayTap', { date: '2026-06-03' })
@@ -449,7 +449,7 @@ test('Jade day summary routes past backfill, same-day twin memories, today with 
   await app.advance(60000)
   await tap(app, home, 'onDayTap', { date: '2026-06-16' })
   assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
-  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['补记经期', '补记欢乐时光'])
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['补记经期', '快速记一次', '补记欢乐时光'])
   await closeSheet(app, home, 'dayActions')
   assert.equal(app.rendered(home).selectedDate, '2026-06-16')
   assert.equal(app.rendered(home).selectedDayDetail, null)
@@ -831,7 +831,7 @@ test('record notifications refresh the day details and removed rows do not leak 
   await day(app, home, '2026-06-04')
   assert.deepEqual(app.rendered(home).selectedDayDetail.periods, [])
   assert.deepEqual(app.rendered(home).selectedDayDetail.memories, [])
-  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['补记经期', '补记欢乐时光'])
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['补记经期', '快速记一次', '补记欢乐时光'])
   assert.equal(visible('day-detail-list', app.rendered(home)), false)
 })
 
@@ -917,8 +917,8 @@ for (const roomStatus of ['paired', 'waiting', null, 'archived']) {
     assert.deepEqual(names, [
       '编辑这次经期，6月1⁠日–6月3⁠日，已结束' + (paired ? '，我记的' : ''),
       '编辑这次经期，6月2⁠日–6月2⁠日，已结束' + (paired ? '，TA 记的' : ''),
-      '编辑欢乐时光，6月2⁠日，散步' + (paired ? '，TA 记的' : ''),
-      '编辑欢乐时光，6月2⁠日' + (paired ? '，我记的' : '')
+      '编辑欢乐时光，6月2⁠日，第 1\u00a0次，散步' + (paired ? '，TA 记的' : ''),
+      '编辑欢乐时光，6月2⁠日，第 2\u00a0次' + (paired ? '，我记的' : '')
     ])
     assert.deepEqual(detail.periods.map(item => item.authorLabel || ''), paired ? ['我记的', 'TA 记的'] : ['', ''])
     await closeSheet(app, home, 'dayActions')
@@ -1227,7 +1227,7 @@ test('real day rows open their own editor and blank days offer dated actions', a
     await back(app)
     await app.advance(200)
   }
-  for (const [date, labels] of [['2026-06-10', ['补记经期', '补记欢乐时光']], ['2026-06-26', ['记经期', '记欢乐时光']]]) {
+  for (const [date, labels] of [['2026-06-10', ['补记经期', '快速记一次', '补记欢乐时光']], ['2026-06-26', ['记经期', '快速记一次', '记欢乐时光']]]) {
     await day(app, home, date)
     assert.equal(visible('day-detail-list', app.rendered(home)), false)
     assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), labels)
@@ -1302,7 +1302,7 @@ test('refreshing an open day switches between actions and details when its first
     assert.equal(data.selectedDate, date)
     assert.equal(visible('day-detail-list', data), Boolean(rows.length))
     assert.equal(data.dayDetailFade, Boolean(rows.length))
-    assert.deepEqual(data.selectedDayDetail.actions.map(item => item.key), rows.length ? ['memory'] : ['period', 'memory'])
+    assert.deepEqual(data.selectedDayDetail.actions.map(item => item.key), rows.length ? ['quick-memory', 'memory'] : ['period', 'quick-memory', 'memory'])
     await closeSheet(app, home, 'dayActions')
   }
 })
@@ -1402,7 +1402,7 @@ test('Jade keeps the chosen day after a month change and midnight while forecast
   await closeSheet(app, home, 'dayActions')
   await day(app, home, '2026-08-01')
   assert.equal(app.rendered(home).homeStatus.countdownText, '还有 9 天')
-  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '记欢乐时光'])
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '快速记一次', '记欢乐时光'])
 })
 
 test('Jade holds a month-only landing across midnight until today resumes following', async t => {
@@ -1530,7 +1530,7 @@ test('Jade uses one date for the today button, month picker and future restricti
   assert.deepEqual(data.jumpMonths.filter(item => item.isRealTodayMonth).map(item => item.value), [11])
   await app.advance(200)
   await tap(app, home, 'openSelectedDay')
-  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '记欢乐时光'])
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['记经期', '快速记一次', '记欢乐时光'])
 })
 
 test('a calendar render samples today once even when the system clock crosses midnight during projection', async t => {

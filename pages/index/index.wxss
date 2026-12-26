@@ -1666,6 +1666,39 @@ button.home-share-invite {
   background: rgba(255,255,255,0.13);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
+.sheet-action.sheet-action-quick-memory {
+  background: rgba(157,226,207,0.14);
+  border-color: rgba(157,226,207,0.45);
+  transition: background-color var(--duration-press) ease, border-color var(--duration-press) ease, transform var(--duration-press) var(--ease-out);
+}
+.sheet-action:active.sheet-action-quick-memory,
+.sheet-action.sheet-action-hover.sheet-action-quick-memory {
+  transform: scale(0.98);
+  background: rgba(157,226,207,0.20);
+  border-color: rgba(157,226,207,0.58);
+  transition: background-color var(--duration-press-in) ease, border-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
+}
+.sheet-action.sheet-action-quick-memory .sheet-action-icon {
+  background: var(--aurora-bg);
+}
+.sheet-action.sheet-action-quick-memory .sheet-action-title {
+  color: var(--color-memory);
+  font-weight: var(--font-weight-control);
+}
+.sheet-action.disabled {
+  opacity: 0.48;
+}
+.sheet-action:active.disabled,
+.sheet-action.sheet-action-hover.disabled {
+  transform: none;
+  background: rgba(255,255,255,0.075);
+}
+.sheet-action:active.sheet-action-quick-memory.disabled,
+.sheet-action.sheet-action-hover.sheet-action-quick-memory.disabled {
+  transform: none;
+  background: rgba(157,226,207,0.14);
+  border-color: rgba(157,226,207,0.45);
+}
 .sheet-action-icon {
   flex: 0 0 auto;
   width: 54rpx;
@@ -1837,6 +1870,9 @@ button.home-share-invite {
 .memory-detail .detail-title {
   color: var(--color-memory);
 }
+.detail-sequence {
+  font-variant-numeric: tabular-nums;
+}
 .detail-author {
   color: var(--text-secondary);
 }
@@ -1847,6 +1883,12 @@ button.home-share-invite {
   line-height: var(--line-height-body);
   color: rgba(255,255,255,0.85);
   overflow-wrap: normal;
+}
+.detail-main-empty {
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
 }
 .detail-meta {
   min-width: 0;
@@ -1868,11 +1910,12 @@ button.home-share-invite {
 }
 .compact-actions {
   flex-direction: row;
+  flex-wrap: wrap;
   gap: 16rpx;
   margin-top: 16rpx;
 }
 .sheet-action.compact {
-  flex: 1;
+  flex: 1 1 260rpx;
   min-height: 88rpx;
   justify-content: center;
 }
@@ -2226,6 +2269,7 @@ button.home-share-invite {
   .jump-year-step,
   .jump-today,
   .sheet-action,
+  .sheet-action.sheet-action-quick-memory,
   .day-detail-row,
   .day-detail-fade,
   .day-cell,
@@ -2295,6 +2339,8 @@ button.home-share-invite {
   .jump-option.jump-option-hover,
   .sheet-action:active,
   .sheet-action.sheet-action-hover,
+  .sheet-action:active.sheet-action-quick-memory,
+  .sheet-action.sheet-action-hover.sheet-action-quick-memory,
   .day-detail-row:active,
   .day-detail-row.day-detail-row-hover,
   .copy-recap:active,
