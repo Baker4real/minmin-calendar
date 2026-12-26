@@ -4,6 +4,8 @@
 // 换算口径：750rpx = 视口宽。流光丝缎将清爽槽位升至 20rpx 后行高上限同步增加 8rpx，下限是 44px 触控高度；
 // 格内内容放不下时行高停在内容最小高度，不裁切、不缩字，记录入口改由页面自然滚动触达。
 
+const { formatMemoryCountLabel } = require('./cycle')
+
 const ROW_CAP_RPX = { full: 160, compact: 156 }
 const ROW_FLOOR_PX = 44
 const DIAL_FLOOR_PX = 128
@@ -108,10 +110,7 @@ const INFO_ROW_BORDER_PX = { grid: 1, workday: 1, predict: 1 }
 function memoryCountLabelOf(day) {
   if (!day || (!day.isMemory && !(day.memoryCount > 0))) return ''
   if (typeof day.memoryCountLabel === 'string' && day.memoryCountLabel) return day.memoryCountLabel
-  const count = Number(day.memoryCount) || 0
-  if (count > 9) return '9+'
-  if (count >= 2) return String(count)
-  return ''
+  return formatMemoryCountLabel(day.memoryCount)
 }
 
 function infoRowFits(day, viewportWidth) {

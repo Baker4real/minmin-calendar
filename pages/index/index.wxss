@@ -1794,6 +1794,14 @@ button.home-share-invite {
   background: rgba(255,255,255,0.13);
   transition: background-color var(--duration-press-in) ease, transform var(--duration-press-in) var(--ease-out);
 }
+.day-detail-row.disabled {
+  opacity: 0.48;
+}
+.day-detail-row:active.disabled,
+.day-detail-row.day-detail-row-hover.disabled {
+  transform: none;
+  background: transparent;
+}
 .day-detail-memory-item {
   display: flex;
   align-items: stretch;
@@ -2417,6 +2425,8 @@ button.home-share-invite {
   .sheet-action.sheet-action-hover.sheet-action-quick-memory,
   .day-detail-row:active,
   .day-detail-row.day-detail-row-hover,
+  .day-detail-row:active.disabled,
+  .day-detail-row.day-detail-row-hover.disabled,
   .detail-row-main:active,
   .detail-row-main.detail-row-main-hover,
   .detail-delete-btn:active,

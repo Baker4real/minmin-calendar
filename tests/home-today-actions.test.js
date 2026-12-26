@@ -529,8 +529,11 @@ test('quick-memory writes in-place on empty and occupied days with busy lock, se
   const { app, home } = await openHome(t, records)
   const addRoute = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
   const addCalls = () => app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action === 'add')
-  const actionTag = wxmlOpeningTags(readSource('pages/index/index.wxml')).find(tag => tag.attrs.bindtap === 'onDayActionTap')
+  const homeTags = wxmlOpeningTags(readSource('pages/index/index.wxml'))
+  const actionTag = homeTags.find(tag => tag.attrs.bindtap === 'onDayActionTap')
+  const periodRowTag = homeTags.find(tag => tag.classes.includes('day-detail-row') && tag.classes.includes('period-detail'))
   assert.ok(actionTag, 'expected .sheet-action template node')
+  assert.ok(periodRowTag, 'expected .day-detail-row.period-detail template node')
 
   // 1. Empty historical day (2026-06-16): rapid taps issue one cloud add and lock mutually exclusive actions
   await tap(app, 'onDayTap', { date: '2026-06-16' })
@@ -545,6 +548,8 @@ test('quick-memory writes in-place on empty and occupied days with busy lock, se
   const busyScope = { ...app.rendered(home), item: app.rendered(home).selectedDayDetail.actions[1] }
   assert.equal(renderWxmlAttribute(actionTag.attrs['aria-disabled'], busyScope), 'true')
   assert.match(renderWxmlAttribute(actionTag.attrs.class, busyScope), /\bdisabled\b/)
+  assert.equal(renderWxmlAttribute(periodRowTag.attrs['aria-disabled'], busyScope), 'true')
+  assert.match(renderWxmlAttribute(periodRowTag.attrs.class, busyScope), /\bdisabled\b/)
 
   // Rapid taps on quick-memory, memory, and period are ignored while in flight
   const navBefore = app.navigation.length
@@ -571,6 +576,8 @@ test('quick-memory writes in-place on empty and occupied days with busy lock, se
 
   const afterFirst = app.rendered(home)
   assert.equal(afterFirst.dayActionBusy, false)
+  assert.equal(renderWxmlAttribute(periodRowTag.attrs['aria-disabled'], afterFirst), 'false')
+  assert.doesNotMatch(renderWxmlAttribute(periodRowTag.attrs.class, afterFirst), /\bdisabled\b/)
   assert.equal(afterFirst.dayActionsVisible, true, 'stays inside the day panel')
   assert.equal(afterFirst.dayActionsPhase, 'open')
   assert.equal(afterFirst.daySheetMode, 'detail', 'empty day transitions in-place to detail mode')
@@ -905,7 +912,14 @@ test('day detail inline memory delete opens confirmation above dayActions, block
 
     await exit.run()
     await app.settle()
-    assert.equal(app.rendered(home).confirmationPhase, 'leaving', `${exit.name}: confirmation enters leaving`)
+    const leaving = app.rendered(home)
+    assert.equal(leaving.confirmationPhase, 'leaving', `${exit.name}: confirmation enters leaving`)
+    assert.equal(leaving.confirmationDateText, '', `${exit.name}: private confirmationDateText clears on leave start`)
+    assert.equal(leaving.confirmationContent, '', `${exit.name}: private confirmationContent clears on leave start`)
+    assert.equal(leaving.confirmationTitle, '删除这条欢乐时光？', `${exit.name}: shell title stays until unmount`)
+    assert.equal(leaving.confirmationName, '删除欢乐时光确认', `${exit.name}: shell name stays until unmount`)
+    assert.equal(leaving.confirmationActions.length, 2, `${exit.name}: shell actions stay until unmount`)
+    assert.equal(leaving.confirmationHasDanger, true, `${exit.name}: shell danger flag stays until unmount`)
     assert.equal(isDayActionsCovered(), true, `${exit.name}: dayActions stays covered through leaving`)
     // Late confirm during leaving cannot hijack the cancel
     await app.dispatch(home, 'onConfirmationAction', { timeStamp: 300, currentTarget: { dataset: { action: 'confirm' } } })
@@ -1100,6 +1114,7 @@ test('home confirmation open during onHide, onUnload, room switch, or room acces
     assert.equal(app.tabBar.visible, false)
 
     app.hide()
+    assert.equal(home.data.dayActionBusy, false, 'onHide dismiss resets dayActionBusy synchronously')
     await pending
     await app.settle()
 
@@ -1131,6 +1146,7 @@ test('home confirmation open during onHide, onUnload, room switch, or room acces
     assert.equal(app.rendered(home).confirmationMounted, true)
 
     home.onUnload()
+    assert.equal(home.data.dayActionBusy, false, 'onUnload dismiss resets dayActionBusy synchronously')
     await pending
     await app.settle()
 
@@ -1139,9 +1155,34 @@ test('home confirmation open during onHide, onUnload, room switch, or room acces
     assert.equal(unloaded.dayActionsMounted, false)
     assert.equal(unloaded.selectedDayDetail, null)
     assert.equal(unloaded.confirmationContent, '')
+    assert.equal(unloaded.dayActionBusy, false)
     assert.equal(app.tabBar.visible, true)
     assert.doesNotMatch(JSON.stringify(unloaded), /卸载私密正文/)
     assert.deepEqual(app.cloud.calls.filter(c => c.data?.action !== 'list'), [])
+    app.teardown()
+  }
+
+  // 2b. onHide during in-flight quick-add dismisses dayActions and resets dayActionBusy synchronously (before add settles)
+  {
+    const { app, home } = await openHome(t, makeRecords('在途快记切后台'))
+    await tap(app, 'onDayTap', { date: '2026-06-16' })
+    await tap(app, 'openSelectedDay')
+    const inFlightAdd = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).defer()
+    const adding = app.dispatch(home, 'onDayActionTap', {
+      currentTarget: { dataset: { action: 'quick-memory', revision: app.rendered(home).selectedDayDetail.revision } }
+    })
+    await app.settle()
+    assert.equal(app.rendered(home).dayActionBusy, true)
+    app.hide()
+    assert.equal(home.data.dayActionsMounted, false)
+    assert.equal(home.data.dayActionBusy, false, 'onHide during in-flight quick-add resets dayActionBusy synchronously')
+    await app.settle()
+    assert.equal(app.rendered(home).dayActionsMounted, false)
+    assert.equal(app.rendered(home).dayActionBusy, false, 'rendered dayActionBusy stays false while add is still in-flight')
+    inFlightAdd.resolve({ code: 0, id: 'bg-add', record: { _id: 'bg-add', date: '2026-06-16', note: '', createdByMe: true } })
+    await adding
+    await app.settle()
+    assert.equal(app.rendered(home).dayActionBusy, false)
     app.teardown()
   }
 
@@ -1247,6 +1288,392 @@ test('home confirmation open during onHide, onUnload, room switch, or room acces
     await pending
     await app.settle()
     assert.equal(app.rendered(home).dayActionBusy, false)
+    app.teardown()
+  }
+})
+
+test('upper sheet on Home shields lower sheets from close taps and drag-close, while fast last-memory delete still auto-closes dayActions', async t => {
+  async function dragSheetDown(targetApp, targetPage, sheet) {
+    const currentTarget = { dataset: { sheet } }
+    const startTouch = { identifier: 1, pageX: 100, pageY: 100 }
+    targetApp.dispatch(targetPage, 'sheetDrag.touchStart', { currentTarget, touches: [startTouch], timeStamp: 100 })
+    targetApp.dispatch(targetPage, 'sheetDrag.touchMove', { currentTarget, touches: [{ ...startTouch, pageY: 220 }], timeStamp: 120 })
+    await targetApp.advance(60)
+    targetApp.dispatch(targetPage, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [{ ...startTouch, pageY: 220 }], timeStamp: 180 })
+    await targetApp.advance(16)
+    await targetApp.settle()
+  }
+
+  const records = jadeCalendar()
+  records.memories = [
+    { _id: 'm-shield-1', date: '2026-06-12', note: '上层遮挡校验', createdByMe: true }
+  ]
+  const { app, home } = await openHome(t, records)
+
+  // 1. Open dayActions and start dragging it before confirmation opens on top
+  await tap(app, 'onDayTap', { date: '2026-06-12' })
+  await tap(app, 'openSelectedDay')
+  assert.equal(app.rendered(home).dayActionsPhase, 'open')
+
+  const dayDragTarget = { dataset: { sheet: 'dayActions' } }
+  const touch = { identifier: 1, pageX: 100, pageY: 100 }
+  app.dispatch(home, 'sheetDrag.touchStart', { currentTarget: dayDragTarget, touches: [touch], timeStamp: 100 })
+  app.dispatch(home, 'sheetDrag.touchMove', { currentTarget: dayDragTarget, touches: [{ ...touch, pageY: 220 }], timeStamp: 120 })
+
+  const rev = app.rendered(home).selectedDayDetail.revision
+  const deletePrompt = app.dispatch(home, 'onDayMemoryDeleteTap', {
+    timeStamp: 150,
+    currentTarget: { dataset: { id: 'm-shield-1', revision: rev } }
+  })
+  await app.settle()
+  assert.equal(app.rendered(home).confirmationPhase, 'open')
+
+  // While confirmation is open: lower closeDayActions is ignored and lower drag release only resets inline transform
+  await app.dispatch(home, 'closeDayActions')
+  await app.settle()
+  assert.equal(app.rendered(home).dayActionsPhase, 'open', 'closeDayActions ignored while confirmation is open')
+  assert.equal(app.rendered(home).dayActionsVisible, true)
+
+  await app.advance(60)
+  app.dispatch(home, 'sheetDrag.touchEnd', { currentTarget: dayDragTarget, changedTouches: [{ ...touch, pageY: 220 }], timeStamp: 180 })
+  await app.advance(16)
+  await app.settle()
+  assert.equal(app.rendered(home).dayActionsPhase, 'open', 'lower sheet dragRelease must not close dayActions while confirmation is open')
+  assert.equal(app.rendered(home).sheetDragClear.dayActions.action, 'reset')
+  assert.equal(app.viewStyle(home, '.sheet-slide-dayActions').transform, '')
+
+  // While confirmation is leaving: stale closeDayActions and lower dragRelease must not close dayActions
+  await app.dispatch(home, 'onSheetSystemBack')
+  await app.settle()
+  assert.equal(app.rendered(home).confirmationPhase, 'leaving')
+  assert.equal(app.rendered(home).confirmationMounted, true)
+
+  await app.dispatch(home, 'closeDayActions')
+  await dragSheetDown(app, home, 'dayActions')
+  assert.equal(app.rendered(home).dayActionsPhase, 'open', 'dayActions stays open while confirmation is leaving')
+  assert.equal(app.rendered(home).sheetDragClear.dayActions.action, 'reset')
+  assert.equal(app.viewStyle(home, '.sheet-slide-dayActions').transform, '')
+
+  await app.advance(200)
+  await deletePrompt
+  await app.settle()
+  assert.equal(app.rendered(home).confirmationMounted, false)
+  assert.equal(app.rendered(home).dayActionsPhase, 'open')
+
+  // 2. Positive control: confirming fast last-memory delete still auto-closes dayActions cleanly
+  app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } }).replyOnce({ code: 0 })
+  const confirmTask = app.dispatch(home, 'onDayMemoryDeleteTap', {
+    timeStamp: 300,
+    currentTarget: { dataset: { id: 'm-shield-1', revision: app.rendered(home).selectedDayDetail.revision } }
+  })
+  await app.settle()
+  await app.dispatch(home, 'onConfirmationAction', {
+    timeStamp: 350,
+    currentTarget: { dataset: { action: 'confirm' } }
+  })
+  await app.settle()
+  assert.equal(app.rendered(home).confirmationPhase, 'leaving')
+  assert.equal(app.rendered(home).confirmationDateText, '', 'confirm leave immediately clears private dateText')
+  assert.equal(app.rendered(home).confirmationContent, '', 'confirm leave immediately clears private content')
+  assert.equal(app.rendered(home).confirmationTitle, '删除这条欢乐时光？', 'confirm leave keeps shell title until unmount')
+  await app.advance(200)
+  await confirmTask
+  await app.settle()
+  assert.equal(app.rendered(home).confirmationMounted, false)
+  assert.equal(app.rendered(home).dayActionsPhase, 'leaving', 'fast delete still auto-closes dayActions')
+  await app.advance(200)
+  await app.settle()
+  assert.equal(app.rendered(home).dayActionsMounted, false)
+
+  // 3. Registry-wide guard: infoSheet mounted above monthPicker shields closeMonthPicker & lower dragRelease
+  await tap(app, 'openMonthPicker')
+  assert.equal(app.rendered(home).monthPickerPhase, 'open')
+  await tap(app, 'openLegendSheet')
+  assert.equal(app.rendered(home).infoSheetPhase, 'open')
+  await app.dispatch(home, 'closeMonthPicker')
+  await dragSheetDown(app, home, 'monthPicker')
+  assert.equal(app.rendered(home).monthPickerPhase, 'open', 'infoSheet above shields closeMonthPicker and dragRelease')
+  assert.equal(app.rendered(home).sheetDragClear.monthPicker.action, 'reset')
+  assert.equal(app.viewStyle(home, '.sheet-slide-monthPicker').transform, '')
+  await tap(app, 'closeInfoSheet')
+  await app.advance(200)
+  await app.settle()
+  assert.equal(app.rendered(home).infoSheetMounted, false)
+  assert.equal(app.rendered(home).monthPickerPhase, 'open')
+  await tap(app, 'closeMonthPicker')
+  await app.advance(200)
+  await app.settle()
+  assert.equal(app.rendered(home).monthPickerMounted, false)
+
+  // 4. Registry-wide guard: confirmation mounted above infoSheet shields closeInfoSheet & lower dragRelease
+  const records2 = jadeCalendar()
+  records2.memories = [{ _id: 'm-shield-2', date: '2026-06-12', note: '上层确认', createdByMe: true }]
+  const { app: app2, home: home2 } = await openHome(t, records2)
+  await tap(app2, 'onDayTap', { date: '2026-06-12' })
+  await tap(app2, 'openSelectedDay')
+  const prompt2 = app2.dispatch(home2, 'onDayMemoryDeleteTap', {
+    timeStamp: 100,
+    currentTarget: { dataset: { id: 'm-shield-2', revision: app2.rendered(home2).selectedDayDetail.revision } }
+  })
+  await app2.settle()
+  await tap(app2, 'openLegendSheet')
+  assert.equal(app2.rendered(home2).confirmationPhase, 'open')
+  assert.equal(app2.rendered(home2).infoSheetPhase, 'open')
+  await app2.dispatch(home2, 'closeInfoSheet')
+  await dragSheetDown(app2, home2, 'infoSheet')
+  assert.equal(app2.rendered(home2).infoSheetPhase, 'open', 'confirmation above shields closeInfoSheet and dragRelease')
+  assert.equal(app2.rendered(home2).sheetDragClear.infoSheet.action, 'reset')
+  assert.equal(app2.viewStyle(home2, '.sheet-slide-infoSheet').transform, '')
+  await app2.dispatch(home2, 'onConfirmationClose')
+  await app2.advance(200)
+  await prompt2
+  await app2.settle()
+  await tap(app2, 'closeInfoSheet')
+  await app2.advance(200)
+  assert.equal(app2.rendered(home2).infoSheetMounted, false)
+})
+
+test('quick-delete on Date A never closes Date B when user switches sheets mid-flight, and last-record delete closes without flashing empty actions mode', async t => {
+  // 1. Cross-day race (S-H2 / Spec C1): delete Date A's only memory -> switch to empty Date B while remove is in-flight -> Date B stays open
+  {
+    const records = jadeCalendar()
+    records.memories = [{ _id: 'm-race-a', date: '2026-06-12', note: '甲日唯一', createdByMe: true }]
+    const { app, home } = await openHome(t, records)
+    const removeDeferred = app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } }).defer()
+
+    await tap(app, 'onDayTap', { date: '2026-06-12' })
+    await tap(app, 'openSelectedDay')
+    const revA = app.rendered(home).selectedDayDetail.revision
+    const deleteTask = app.dispatch(home, 'onDayMemoryDeleteTap', {
+      timeStamp: 100,
+      currentTarget: { dataset: { id: 'm-race-a', revision: revA } }
+    })
+    await app.settle()
+    await app.dispatch(home, 'onConfirmationAction', {
+      timeStamp: 200,
+      currentTarget: { dataset: { action: 'confirm' } }
+    })
+    await app.advance(200)
+    await app.settle()
+    assert.equal(app.rendered(home).confirmationMounted, false)
+    assert.equal(app.rendered(home).dayActionBusy, true)
+
+    // User closes Date A's sheet and opens empty Date B while remove is still in-flight
+    await tap(app, 'closeDayActions')
+    await app.advance(200)
+    await app.settle()
+    assert.equal(app.rendered(home).dayActionsMounted, false)
+
+    await tap(app, 'onDayTap', { date: '2026-06-16' })
+    await tap(app, 'openSelectedDay')
+    assert.equal(app.rendered(home).selectedDate, '2026-06-16')
+    assert.equal(app.rendered(home).dayActionsVisible, true)
+    assert.equal(app.rendered(home).dayActionsPhase, 'open')
+    assert.equal(app.rendered(home).daySheetMode, 'actions')
+
+    // Date A's remove now resolves -> Date B's sheet MUST stay open
+    removeDeferred.resolve({ code: 0 })
+    await deleteTask
+    await app.settle()
+
+    const after = app.rendered(home)
+    assert.equal(after.selectedDate, '2026-06-16')
+    assert.equal(after.dayActionsVisible, true, 'Date B sheet must remain open after Date A delete finishes')
+    assert.equal(after.dayActionsPhase, 'open')
+    assert.equal(after.dayActionsMounted, true)
+    assert.equal(after.dayActionBusy, false)
+    assert.equal(after.days.find(d => d.date === '2026-06-12').isMemory, false, 'Date A heart is still removed')
+    app.teardown()
+  }
+
+  // 2. No intermediate actions-mode flash (S-J4): deleting the last memory on the open day never renders daySheetMode: 'actions' before unmount
+  {
+    const records = jadeCalendar()
+    records.memories = [{ _id: 'm-flash-only', date: '2026-06-12', note: '最后一条', createdByMe: true }]
+    const { app, home } = await openHome(t, records)
+    app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } }).replyOnce({ code: 0 })
+
+    await tap(app, 'onDayTap', { date: '2026-06-12' })
+    await tap(app, 'openSelectedDay')
+    assert.equal(app.rendered(home).daySheetMode, 'detail')
+
+    const startIndex = home.setDataCalls.length
+    const deleteTask = app.dispatch(home, 'onDayMemoryDeleteTap', {
+      timeStamp: 100,
+      currentTarget: { dataset: { id: 'm-flash-only', revision: app.rendered(home).selectedDayDetail.revision } }
+    })
+    await app.settle()
+    await app.dispatch(home, 'onConfirmationAction', {
+      timeStamp: 200,
+      currentTarget: { dataset: { action: 'confirm' } }
+    })
+    await app.advance(200)
+    await deleteTask
+    await app.settle()
+
+    assert.equal(app.rendered(home).dayActionsPhase, 'leaving')
+    assert.equal(app.rendered(home).dayActionsMounted, true)
+    assert.equal(app.rendered(home).selectedDayDetail, null)
+    const mountedPatches = home.setDataCalls.slice(startIndex)
+    assert.equal(
+      mountedPatches.some(patch => patch.daySheetMode === 'actions'),
+      false,
+      'must not flash daySheetMode: "actions" while dayActions is still mounted'
+    )
+
+    await app.advance(200)
+    await app.settle()
+    assert.equal(app.rendered(home).dayActionsMounted, false)
+    assert.equal(app.rendered(home).days.find(d => d.date === '2026-06-12').isMemory, false)
+    app.teardown()
+  }
+})
+
+test('Home quick-delete clears the deleted memory edit draft on confirmed success while preserving it on cancel or failure', async t => {
+  const records = jadeCalendar()
+  records.memories = [
+    { _id: 'm-draft-1', date: '2026-06-12', note: '原正文一', createdByMe: true },
+    { _id: 'm-draft-2', date: '2026-06-12', note: '原正文二', createdByMe: true }
+  ]
+  const { app, home } = await openHome(t, records)
+  const targetDraftKey = 'recordDraft:memories:m-draft-1'
+  const siblingDraftKey = 'recordDraft:memories:m-draft-2'
+  const newDraftKey = 'recordDraft:memories:new:bound'
+  const targetDraft = JSON.stringify({ date: '2026-06-12', note: '未保存修改' })
+  const siblingDraft = JSON.stringify({ date: '2026-06-12', note: '另一条草稿' })
+  const newDraft = JSON.stringify({ date: '2026-06-16', note: '新建草稿', roomCode: 'ROOM01' })
+  app.wx.setStorageSync(targetDraftKey, targetDraft)
+  app.wx.setStorageSync(siblingDraftKey, siblingDraft)
+  app.wx.setStorageSync(newDraftKey, newDraft)
+
+  await tap(app, 'onDayTap', { date: '2026-06-12' })
+  await tap(app, 'openSelectedDay')
+
+  // 1. Cancel preserves target draft
+  const cancelTask = app.dispatch(home, 'onDayMemoryDeleteTap', {
+    timeStamp: 100,
+    currentTarget: { dataset: { id: 'm-draft-1', revision: app.rendered(home).selectedDayDetail.revision } }
+  })
+  await app.settle()
+  await app.dispatch(home, 'onConfirmationAction', {
+    timeStamp: 150,
+    currentTarget: { dataset: { action: 'cancel' } }
+  })
+  await app.advance(200)
+  await cancelTask
+  await app.settle()
+  assert.equal(app.wx.getStorageSync(targetDraftKey), targetDraft, 'cancelled quick-delete preserves draft')
+
+  // 2. Failure preserves target draft
+  const removeRoute = app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } })
+  removeRoute.replyOnce({ code: -1, msg: '服务器忙' })
+  const failTask = app.dispatch(home, 'onDayMemoryDeleteTap', {
+    timeStamp: 200,
+    currentTarget: { dataset: { id: 'm-draft-1', revision: app.rendered(home).selectedDayDetail.revision } }
+  })
+  await app.settle()
+  await app.dispatch(home, 'onConfirmationAction', {
+    timeStamp: 250,
+    currentTarget: { dataset: { action: 'confirm' } }
+  })
+  await app.advance(200)
+  await failTask
+  await app.settle()
+  assert.equal(app.wx.getStorageSync(targetDraftKey), targetDraft, 'failed quick-delete preserves draft')
+
+  // 3. Confirmed delete clears target draft and leaves sibling & new-record drafts intact
+  removeRoute.replyOnce({ code: 0 })
+  const okTask = app.dispatch(home, 'onDayMemoryDeleteTap', {
+    timeStamp: 300,
+    currentTarget: { dataset: { id: 'm-draft-1', revision: app.rendered(home).selectedDayDetail.revision } }
+  })
+  await app.settle()
+  await app.dispatch(home, 'onConfirmationAction', {
+    timeStamp: 350,
+    currentTarget: { dataset: { action: 'confirm' } }
+  })
+  await app.advance(200)
+  await okTask
+  await app.settle()
+  assert.equal(app.wx.getStorageSync(targetDraftKey), '', 'confirmed quick-delete clears target record draft')
+  assert.equal(app.wx.getStorageSync(siblingDraftKey), siblingDraft, 'sibling memory draft remains untouched')
+  assert.equal(app.wx.getStorageSync(newDraftKey), newDraft, 'new-record draft remains untouched')
+})
+
+test('partner-already-deleted on the day last memory (1 -> 0) shows safe failure copy and silently refreshes away the stale row, including when Home hides mid-flight', async t => {
+  // 1. Visible Home: partner already deleted the day's ONLY memory (1 -> 0)
+  {
+    const records = jadeCalendar()
+    records.memories = [{ _id: 'm-last-gone', date: '2026-06-20', note: '对方刚删掉的唯一一条', createdByMe: false }]
+    const { app, home } = await openHome(t, records)
+    await tap(app, 'onDayTap', { date: '2026-06-20' })
+    await tap(app, 'openSelectedDay')
+    assert.equal(app.rendered(home).daySheetMode, 'detail')
+    assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(r => r.recordId), ['m-last-gone'])
+
+    const listsBefore = app.cloud.calls.filter(c => c.name === 'dataOp' && c.data.action === 'list').length
+    app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } })
+      .replyOnce({ code: -1, msg: '记录不存在或无权删除' })
+    app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } })
+      .replyOnce(listed([], 'paired'))
+
+    const task = app.dispatch(home, 'onDayMemoryDeleteTap', {
+      timeStamp: 100,
+      currentTarget: { dataset: { id: 'm-last-gone', revision: app.rendered(home).selectedDayDetail.revision } }
+    })
+    await app.settle()
+    await app.dispatch(home, 'onConfirmationAction', {
+      timeStamp: 200,
+      currentTarget: { dataset: { action: 'confirm' } }
+    })
+    await app.advance(200)
+    await task
+    await app.settle()
+
+    const after = app.rendered(home)
+    assert.equal(app.wx.toasts.at(-1).title, '这条记录已经不在了，请返回列表查看')
+    assert.ok(app.cloud.calls.filter(c => c.name === 'dataOp' && c.data.action === 'list').length > listsBefore, 'triggers silent refresh')
+    assert.equal(after.dayActionsVisible, true)
+    assert.equal(after.daySheetMode, 'actions', 'emptied day switches cleanly to actions after silent refresh')
+    assert.deepEqual(after.selectedDayDetail.memories, [], 'stale row is cleared')
+    assert.equal(after.days.find(d => d.date === '2026-06-20').isMemory, false, 'stale calendar heart is removed')
+    assert.equal(after.dayActionBusy, false)
+    assert.doesNotMatch(JSON.stringify(after), /对方刚删掉的唯一一条/)
+    app.teardown()
+  }
+
+  // 2. Hidden Home (!isActive() skips handleFailureOutcome): missing-record failure still triggers silent refresh
+  {
+    const records = jadeCalendar()
+    records.memories = [{ _id: 'm-hidden-gone', date: '2026-06-20', note: '切后台时对方删掉', createdByMe: false }]
+    const { app, home } = await openHome(t, records)
+    await tap(app, 'onDayTap', { date: '2026-06-20' })
+    await tap(app, 'openSelectedDay')
+    const removeDeferred = app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } }).defer()
+    app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).replyOnce(listed([], 'paired'))
+
+    const task = app.dispatch(home, 'onDayMemoryDeleteTap', {
+      timeStamp: 100,
+      currentTarget: { dataset: { id: 'm-hidden-gone', revision: app.rendered(home).selectedDayDetail.revision } }
+    })
+    await app.settle()
+    await app.dispatch(home, 'onConfirmationAction', {
+      timeStamp: 200,
+      currentTarget: { dataset: { action: 'confirm' } }
+    })
+    await app.advance(200)
+    await app.settle()
+    const listsBefore = app.cloud.calls.filter(c => c.name === 'dataOp' && c.data.action === 'list').length
+
+    // Hide Home before remove resolves so !isActive() skips handleFailureOutcome
+    app.hide()
+    removeDeferred.resolve({ code: -1, msg: '记录不存在或无权删除' })
+    await task
+    await app.settle()
+
+    assert.equal(app.wx.toasts.length, 0, 'hidden page does not show toast')
+    assert.ok(app.cloud.calls.filter(c => c.name === 'dataOp' && c.data.action === 'list').length > listsBefore, 'silent refresh still runs when hidden')
+    assert.equal(app.rendered(home).days.find(d => d.date === '2026-06-20').isMemory, false)
     app.teardown()
   }
 })

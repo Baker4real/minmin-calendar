@@ -65,6 +65,25 @@ test('cycle same-day sequence helper derives dynamic sequences, recomputes on de
   assert.deepEqual(cycle.deriveMemorySameDaySequence(null), [])
 })
 
+test('cycle formatMemoryCountLabel owns the single same-day count badge threshold (0-1 empty, 2-9 digits, 10+ 9+)', () => {
+  for (const [input, expected] of [
+    [0, ''],
+    [1, ''],
+    [-2, ''],
+    [NaN, ''],
+    [null, ''],
+    [undefined, ''],
+    [2, '2'],
+    [3, '3'],
+    ['3', '3'],
+    [9, '9'],
+    [10, '9+'],
+    [99, '9+']
+  ]) {
+    assert.equal(cycle.formatMemoryCountLabel(input), expected, `count=${String(input)}`)
+  }
+})
+
 test('cycle memoryEditAriaLabel accepts optional sequenceLabel while preserving backward compatibility', () => {
   assert.equal(
     cycle.memoryEditAriaLabel({ dateText: '6月12⁠日', note: '散步', authorLabel: '我记的' }),

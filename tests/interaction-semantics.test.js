@@ -405,6 +405,7 @@ test('day detail record rows show edit arrows while meaning blocks stay borderle
   assert.equal(arrows.length, 2)
   assert.ok(periodRow && memoryMain)
   assert.equal(periodRow.attrs['hover-class'], 'day-detail-row-hover')
+  assert.equal(periodRow.attrs['aria-disabled'], '{{dayActionBusy}}')
   assert.equal(memoryMain.classes.includes('detail-row-main'), true)
   assert.equal(memoryMain.attrs['hover-class'], 'detail-row-main-hover')
   assert.equal(memoryMain.attrs['aria-disabled'], '{{dayActionBusy}}')

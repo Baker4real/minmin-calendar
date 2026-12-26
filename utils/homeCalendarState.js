@@ -338,12 +338,6 @@ function recordFeedbackKind(collection, previous, saved, mode) {
   return periodCoverage.getPeriodStatus(previous) !== 'known-end' && periodCoverage.getPeriodStatus(saved) === 'known-end' ? 'period' : ''
 }
 
-function formatMemoryCountLabel(count) {
-  if (count > 9) return '9+'
-  if (count >= 2) return String(count)
-  return ''
-}
-
 function buildHomeCalendarDays({ year, month, periods, memories, predictionWindow, today, periodsSynced }) {
   const periodRuns = periodCoverage.buildMergedPeriodRuns(periods, today)
   const memoryCounts = new Map()
@@ -366,7 +360,7 @@ function buildHomeCalendarDays({ year, month, periods, memories, predictionWindo
       isUnknownEndPeriod: !!owner && owner.status === 'unknown-end',
       isMemory: memoryCount > 0,
       memoryCount,
-      memoryCountLabel: formatMemoryCountLabel(memoryCount),
+      memoryCountLabel: cycle.formatMemoryCountLabel(memoryCount),
       isPredict: predictDates.has(day.date) && !isPeriod,
       lunarCellText: lunarCellLabel(day.lunarText),
       ...(HOLIDAY_CELL_LABELS[day.holidayName] ? { holidayShortName: HOLIDAY_CELL_LABELS[day.holidayName] } : {}),

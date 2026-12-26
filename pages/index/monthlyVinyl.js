@@ -1,3 +1,5 @@
+const { formatMemoryCountLabel } = require('../../utils/cycle')
+
 const TURN = Math.PI * 2
 const TOP = -Math.PI / 2
 const CORAL = '#FFAB9F'
@@ -158,12 +160,6 @@ function drawMonthlyVinyl({ node, width }, pixelRatio, vinyl) {
   }
 }
 
-function countBadgeLabel(count) {
-  if (count > 9) return '9+'
-  if (count >= 2) return String(count)
-  return ''
-}
-
 function drawBadgePill(ctx, cx, cy, width, height) {
   const radius = height / 2
   const halfFlat = Math.max(0, width / 2 - radius)
@@ -255,7 +251,7 @@ function drawVectorGlyph(ctx, glyph, cx, cy, scale = 1) {
 }
 
 function drawHeartCountBadge(ctx, theta, count) {
-  const label = countBadgeLabel(count)
+  const label = formatMemoryCountLabel(count)
   if (!label) return
   const bx = 246 * Math.cos(theta)
   const by = 246 * Math.sin(theta)

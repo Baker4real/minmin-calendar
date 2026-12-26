@@ -74,6 +74,8 @@ function dayDetailFragment(root) {
 
   const periodHtml = htmlFragment(periodWxml)
     .replace(/\s+wx:(?:for|key|if)="[^"]*"/g, '')
+    .replaceAll("{{dayActionBusy ? 'disabled' : ''}}", '')
+    .replaceAll('{{dayActionBusy}}', 'false')
     .replaceAll('{{selectedDayDetail.revision}}', '1')
     .replaceAll('{{item.recordId}}', 'p1')
     .replaceAll('{{item.ariaLabel}}', '编辑这次经期')

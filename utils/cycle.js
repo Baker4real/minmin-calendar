@@ -163,6 +163,15 @@ function recordNoteSummary(note) {
 const MEMORY_EMPTY_NOTE = '未写正文'
 const EMPTY_SAME_DAY_SEQUENCE = Object.freeze({ sequence: 0, sameDayCount: 0, sequenceLabel: '' })
 
+// 欢乐时光同日计数展示（ADR-0010）：1 条或以下为空，2–9 返回数字，超过 9 返回 '9+'。
+// 日历格、几何账本与月度唱片共用这一处，不在多处重复阈值判断。
+function formatMemoryCountLabel(count) {
+  const value = Number(count)
+  if (!Number.isFinite(value) || value < 2) return ''
+  if (value > 9) return '9+'
+  return String(Math.floor(value))
+}
+
 // 欢乐时光同日次序（ADR-0010）：同一公历日期仅 1 条时序号为空，有 2 条及以上时按输入顺序
 // 从 1 递增派生「第 1 次」「第 2 次」；序号不写入记录，删减或改日期后按现存列表动态重算。
 function deriveMemorySameDaySequence(memories) {
@@ -609,6 +618,7 @@ module.exports = {
   projectPeriodRange,
   getPeriodDuration,
   MEMORY_EMPTY_NOTE,
+  formatMemoryCountLabel,
   deriveMemorySameDaySequence,
   findMemorySameDaySequence,
   recordAuthorLabel,

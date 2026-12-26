@@ -555,6 +555,84 @@ test('day detail inline memory delete icon clears 4.5:1 at rest and 3:1 when pre
   }
 })
 
+test('quick-memory action title, empty detail note, memory sequence and calendar memory count clear 4.5:1 across rest and pressed surfaces', () => {
+  const indexFile = 'pages/index/index.wxss'
+  const periodFile = 'pages/period/period.wxss'
+
+  // 1. .sheet-action.sheet-action-quick-memory .sheet-action-title (rest & pressed/hover)
+  const quickTitleDeclared = exactDeclaration(indexFile, '.sheet-action.sheet-action-quick-memory .sheet-action-title', 'color')
+  assert.equal(quickTitleDeclared, LIGHT_HEART)
+  const quickTitle = layerPaint(quickTitleDeclared)
+  for (const [label, bgSelector] of [
+    ['rest', '.sheet-action.sheet-action-quick-memory'],
+    ['active', '.sheet-action:active.sheet-action-quick-memory'],
+    ['hover', '.sheet-action.sheet-action-hover.sheet-action-quick-memory']
+  ]) {
+    for (const surface of stackSurfaces([
+      ['pages/shared/confirmation-sheet.wxss', '.day-action-sheet'],
+      [indexFile, bgSelector]
+    ])) {
+      const ratio = contrastOn(quickTitle, surface)
+      assert.ok(ratio >= 4.5, `quick-memory title (${label}) on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+    }
+  }
+
+  // 2. .detail-main-empty (rest & pressed)
+  const emptyNoteDeclared = exactDeclaration(indexFile, '.detail-main-empty', 'color')
+  assert.equal(emptyNoteDeclared, 'var(--text-secondary)')
+  const emptyNote = layerPaint(emptyNoteDeclared)
+  for (const [label, rowSelector] of [
+    ['rest', '.detail-row-main'],
+    ['active', '.detail-row-main:active'],
+    ['hover', '.detail-row-main.detail-row-main-hover']
+  ]) {
+    for (const surface of stackSurfaces([
+      ['pages/shared/confirmation-sheet.wxss', '.day-action-sheet'],
+      [indexFile, rowSelector]
+    ])) {
+      const ratio = contrastOn(emptyNote, surface)
+      assert.ok(ratio >= 4.5, `.detail-main-empty (${label}) on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+    }
+  }
+
+  // 3. .memory-sequence in record tab (rest & pressed)
+  const seqDeclared = exactDeclaration(periodFile, '.memory-sequence', 'color')
+  assert.equal(seqDeclared, LIGHT_HEART)
+  const seqPaint = layerPaint(seqDeclared)
+  for (const [label, stack] of [
+    ['rest', [['app.wxss', '.premium-card']]],
+    ['active', [['app.wxss', '.premium-card'], [periodFile, '.list-item:active']]],
+    ['hover', [['app.wxss', '.premium-card'], [periodFile, '.list-item.list-item-hover']]]
+  ]) {
+    for (const surface of stackSurfaces(stack)) {
+      const ratio = contrastOn(seqPaint, surface)
+      assert.ok(ratio >= 4.5, `.memory-sequence (${label}) on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+    }
+  }
+
+  // 4. .memory-count in calendar cells (grid, workday wash, pressed cell, and legend sample)
+  const countDeclared = exactDeclaration(indexFile, '.memory-count', 'color')
+  assert.equal(countDeclared, LIGHT_HEART)
+  const countPaint = layerPaint(countDeclared)
+  const workdayWash = layerPaint(exactDeclaration(indexFile, '.day-cell.workday', 'background'))
+  const cellPressed = layerPaint(surfaceFill(readSource(indexFile), '.day-cell:active'))
+  const grid = gridSurface()
+  const countSurfaces = [
+    ['grid', grid],
+    ['workday', composite(grid, workdayWash, workdayWash.a)],
+    ['pressed cell', composite(grid, cellPressed, cellPressed.a)],
+    ...stackSurfaces([
+      [indexFile, '.day-sheet-mask'],
+      [indexFile, '.day-action-sheet'],
+      [indexFile, '.legend-sample.day-cell']
+    ]).map(surface => [`legend sample ${toHex(surface)}`, surface])
+  ]
+  for (const [label, surface] of countSurfaces) {
+    const ratio = contrastOn(countPaint, surface)
+    assert.ok(ratio >= 4.5, `.memory-count on ${label} (${toHex(surface)}) is ${ratio.toFixed(2)}:1, below 4.5:1`)
+  }
+})
+
 test('monthly recap date badges keep semantic text above 4.5:1 on their sheet composite', () => {
   const cases = [
     ['period', '.recap-date-badge', 'var(--aurora-pink)'],
