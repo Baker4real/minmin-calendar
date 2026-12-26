@@ -195,6 +195,9 @@ Page(withPageVisibility({
   memoryProjection(state, today) {
     const memories = state.collections.memories.records
       .map(memory => withAuthorLabel(memory, state.roomPaired))
+    const groups = memoryMonthGroups.buildMemoryMonthGroups(memories, { today })
+    // 删空或移空某月后同步清理页面内存里已不存在月份的旧展开键，避免误将剩余月份全部锁在收起态。
+    this.memoryMonthChoices = memoryMonthGroups.pruneMemoryMonthChoices(this.memoryMonthChoices, groups)
     // 欢乐时光月份分组：展开状态由页面内存选择推导；外层 0fr / 1fr 网格常驻，
     // 默认展开或首次点开的月份挂载记录行，访问过的月份由页面稀疏映射保留（#286）。
     const memoryContentMounts = preservedMemoryMounts(this.data)
@@ -202,10 +205,7 @@ Page(withPageVisibility({
       ...(memoryContentMounts ? { memoryContentMounts } : {}),
       memoryCount: memories.length,
       memoryYearCount: memories.filter(record => record.date.slice(0, 4) === today.slice(0, 4)).length,
-      memoryGroups: memoryMonthGroups.applyMemoryMonthExpansion(
-        memoryMonthGroups.buildMemoryMonthGroups(memories, { today }),
-        this.memoryMonthChoices
-      )
+      memoryGroups: memoryMonthGroups.applyMemoryMonthExpansion(groups, this.memoryMonthChoices)
     }
   },
 

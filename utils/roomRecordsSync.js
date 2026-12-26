@@ -396,7 +396,7 @@ function createRoomRecordsSync() {
       }
       if (!current.synced) syncedChanged = true
       current.synced = true
-      if (stableRecordListKey(current.records) !== stableRecordListKey(outcome.data)) {
+      if (stableRecordListKey(current.records, collection) !== stableRecordListKey(outcome.data, collection)) {
         current.records = outcome.data
         recordsChanged = true
       }
@@ -444,9 +444,9 @@ function createRoomRecordsSync() {
     const cleared = claimRoom(room.getRoomCode())
     const current = collections[collection]
     const before = current.records
-    const records = mergeRecordChange(before, record, mode)
+    const records = mergeRecordChange(before, record, mode, collection)
     const change = { collection, record, mode, before }
-    if (stableRecordListKey(records) === stableRecordListKey(before)) {
+    if (stableRecordListKey(records, collection) === stableRecordListKey(before, collection)) {
       publish(cleared, change)
       return
     }
@@ -487,12 +487,24 @@ function syncingPill() {
   return { kind: 'syncing', text: '已更新，正在同步', autoHide: false }
 }
 
-function mergeRecordChange(records, record, mode) {
+function mergeRecordChange(records, record, mode, collection) {
   const current = [...records]
   const recordId = record._id || record.id || ''
   const normalized = recordId && !record._id ? { ...record, _id: recordId } : { ...record }
   const index = recordId ? current.findIndex(item => (item._id || item.id || '') === recordId) : -1
   if (mode === 'remove') return index >= 0 ? current.filter((_, itemIndex) => itemIndex !== index) : current
+  if (collection === 'memories') {
+    if (index >= 0) {
+      const merged = { ...current[index], ...normalized }
+      if (current[index].date === merged.date) {
+        current[index] = merged
+        return current
+      }
+      current.splice(index, 1)
+      return insertMemoryInOrder(current, merged)
+    }
+    return insertMemoryInOrder(current, normalized)
+  }
   if (index >= 0) {
     current[index] = { ...current[index], ...normalized }
     return current
@@ -500,8 +512,39 @@ function mergeRecordChange(records, record, mode) {
   return [normalized, ...current]
 }
 
-function stableRecordListKey(records) {
+// 欢乐时光本地新增或改日期落位：同日已有记录时排在其后（与云端 createdAt 升序一致），
+// 否则按日期降序插到对应位置。
+function insertMemoryInOrder(records, normalized) {
+  const date = typeof normalized.date === 'string' ? normalized.date : ''
+  let lastSameDateIndex = -1
+  for (let i = 0; i < records.length; i += 1) {
+    if (records[i] && records[i].date === date) lastSameDateIndex = i
+  }
+  if (lastSameDateIndex >= 0) {
+    const next = [...records]
+    next.splice(lastSameDateIndex + 1, 0, normalized)
+    return next
+  }
+  const insertIndex = records.findIndex(item => (item && typeof item.date === 'string' ? item.date : '') < date)
+  const next = [...records]
+  if (insertIndex >= 0) next.splice(insertIndex, 0, normalized)
+  else next.push(normalized)
+  return next
+}
+
+function stableRecordListKey(records, collection) {
+  if (collection === 'memories') {
+    // 欢乐时光同日内顺序代表录入先后与同日次序，稳定按日期降序保留同日内相对顺序
+    return JSON.stringify(records.map(stableValue).sort(compareMemoryDatesDesc))
+  }
   return JSON.stringify(records.map(stableValue).sort(compareStableRecordValues))
+}
+
+function compareMemoryDatesDesc(left, right) {
+  const leftDate = left && typeof left.date === 'string' ? left.date : ''
+  const rightDate = right && typeof right.date === 'string' ? right.date : ''
+  if (leftDate === rightDate) return 0
+  return leftDate > rightDate ? -1 : 1
 }
 
 function stableValue(value) {

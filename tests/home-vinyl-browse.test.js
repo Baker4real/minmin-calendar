@@ -442,7 +442,11 @@ test('native buttons visit every recap row in list order without canvas, includi
   const { data, app } = surface
   const before = data()
   assert.equal(before.monthlyRecap.vinyl, null)
-  assert.deepEqual(before.monthlyRecap.highlightItems.slice(2, 4).map(item => item.summary), ['清晨沿河散步', '夜里看月亮'])
+  const nbsp = String.fromCharCode(0x00a0)
+  assert.deepEqual(before.monthlyRecap.highlightItems.slice(2, 4).map(item => item.summary), [
+    `第 1${nbsp}次，清晨沿河散步`,
+    `第 2${nbsp}次，夜里看月亮`
+  ])
   assertCurrent(before, 0, 1)
   for (const [direction, index, day] of [['prev', 0, 1], ['next', 1, 3], ['next', 2, 12], ['next', 3, 12], ['next', 4, 20], ['next', 4, 20], ['prev', 3, 12]]) {
     await step(surface, direction)

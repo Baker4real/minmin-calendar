@@ -155,7 +155,7 @@ test('RoomRecords rejects invalid Period record date ranges before updating', as
 
 test('RoomRecords update returns the canonical Memory record that was persisted', async () => {
   const db = createFakeDb({
-    memories: [{ _id: 'm1', roomCode: 'ROOM01', date: '2026-06-20', note: 'old' }]
+    memories: [{ _id: 'm1', roomCode: 'ROOM01', createdAt: '2026-06-20T08:00:00.000Z', date: '2026-06-20', note: 'old' }]
   })
   const records = createRoomRecords({ db, serverDate: () => SERVER_DATE })
 
@@ -163,7 +163,7 @@ test('RoomRecords update returns the canonical Memory record that was persisted'
     collection: 'memories',
     roomCode: 'ROOM01',
     id: 'm1',
-    data: { date: '2026-06-24', note: 'n'.repeat(503) }
+    data: { date: '2026-06-24', note: 'n'.repeat(503), createdAt: '2026-06-24T23:00:00.000Z' }
   })
 
   assert.deepEqual(result, {
@@ -176,6 +176,7 @@ test('RoomRecords update returns the canonical Memory record that was persisted'
     }
   })
   assert.equal(db.data.memories[0].note.length, 500)
+  assert.equal(db.data.memories[0].createdAt, '2026-06-20T08:00:00.000Z')
 })
 
 test('RoomRecords update returns canonical success when the SDK update result shape is unknown', async () => {
