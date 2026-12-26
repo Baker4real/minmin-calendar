@@ -7,8 +7,21 @@ const { withPageVisibility } = require('../../../utils/pageVisibility')
 const { getWindowWidth, getWindowHeight } = require('../../../utils/wxWindow')
 const { memoryNoteCursorSpacingPx, memoryNoteMinHeightPx } = require('../../../utils/memoryEditorLayout')
 
-const windowWidth = getWindowWidth() || 375
 const NOTE_LIMIT = 500
+
+function resolveNoteLayout(isEdit = false) {
+  const width = getWindowWidth() || 375
+  return {
+    noteCursorSpacing: memoryNoteCursorSpacingPx(width),
+    noteMinHeightPx: memoryNoteMinHeightPx({
+      windowWidth: width,
+      windowHeight: getWindowHeight() || 844,
+      navBarHeight: safeArea.getNavBarHeight(),
+      safeBottom: safeArea.getSafeBottom(),
+      isEdit
+    })
+  }
+}
 
 Page(withPageVisibility({
   data: {
@@ -19,22 +32,25 @@ Page(withPageVisibility({
     ...safeArea.getNavTitlePadding('back'),
     noteFocused: false,
     keyboardHeight: 0,
-    noteCursorSpacing: memoryNoteCursorSpacingPx(windowWidth),
-    noteMinHeightPx: memoryNoteMinHeightPx({
-      windowWidth,
-      windowHeight: getWindowHeight() || 844,
-      navBarHeight: safeArea.getNavBarHeight(),
-      safeBottom: safeArea.getSafeBottom()
-    }),
+    ...resolveNoteLayout(false),
     ...confirmationSheetData(),
     ...datePickerSheetData()
   },
 
   onLoad(options) {
+    const layout = resolveNoteLayout(Boolean(options && options.id))
+    let layoutApplied = false
     this._editSession = recordCommands.openRecordEditSession({
       kind: 'memory',
       route: options,
-      render: state => this.setData(state),
+      render: state => {
+        if (!layoutApplied) {
+          layoutApplied = true
+          this.setData({ ...layout, ...state })
+          return
+        }
+        this.setData(state)
+      },
       confirm: confirmation => confirmationSheet(this).open(confirmation)
     })
   },

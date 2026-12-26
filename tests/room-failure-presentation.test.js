@@ -15,14 +15,15 @@ const inline = (title, content, actionText, next) => ({ form: 'inline', title, c
 const segment = next => ({ form: 'segment', next })
 
 // One table owns the expected presentation at the platform seam. A lost read reply
-// is simply retryable: there is no mutation to reconcile. Saves distinguish a
-// successful read-back with no match from a read-back whose reply is also lost.
+// is simply retryable: there is no mutation to reconcile. Saves and deletes each
+// distinguish a successful read-back showing the mutation did not apply from a
+// read-back whose reply is also lost.
 const scenarios = [
   {
     failure: 'retryable',
     list: segment('retry'),
     save: modal('保存失败', '没有保存成功，请重试', 'check'),
-    delete: modal('删除失败', deleteAdvice, 'check'),
+    delete: modal('删除失败', '没有删除成功，请重试', 'check'),
     export: modal('导出失败', '导出失败，请检查网络', 'retry'),
     home: inline('日历加载失败', '网络不太稳定，请重试', '重试', 'retry')
   },
@@ -108,7 +109,11 @@ async function prepare(t, { operation, record }, failure, { missingModal = false
     const action = operation === 'save' ? 'update' : operation === 'delete' ? 'remove' : 'list'
     app.cloud.when({ name: 'dataOp', data: { action } })
       .reject(new Error(failure === 'unconfirmed' ? 'request:fail response lost' : 'network down'))
-    if (operation === 'save' && failure === 'unconfirmed') {
+    if (operation === 'delete' && failure === 'retryable') {
+      app.cloud.when({ name: 'dataOp', data: { action: 'list' } })
+        .reply({ code: 0, data: [{ _id: record.fields.id, ...record.fields }] })
+    }
+    if ((operation === 'save' || operation === 'delete') && failure === 'unconfirmed') {
       app.cloud.when({ name: 'dataOp', data: { action: 'list' } }).reject(new Error('request:fail response lost'))
     }
   }

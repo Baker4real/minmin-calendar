@@ -401,6 +401,43 @@ test('the auto-height memory textarea uses the viewport-dependent minimum from t
   assert.ok(heights[1] > heights[0] && heights[0] >= 140, `writing well did not grow: ${heights}`)
 })
 
+test('existing memory editor shortens the initial writing well so delete fits on the first screen while keeping the 280rpx floor', async () => {
+  const raw = readRawPageFile('pages/memory/edit/edit.wxml')
+  const field = wxmlOpeningTags(raw).find(tag => tag.tag === 'textarea' && tag.classes.includes('memory-note-input'))
+  assert.ok(field?.attrs.style, 'the writing well must receive its calculated minimum')
+  assert.match(raw, /<textarea\b[^>]*\sauto-height(?=\s|\/?>)/)
+  const viewports = [
+    { windowWidth: 320, windowHeight: 568, screenHeight: 568, statusBarHeight: 20, safeArea: { top: 20, bottom: 568 } },
+    { windowWidth: 375, windowHeight: 667, screenHeight: 667, statusBarHeight: 20, safeArea: { top: 20, bottom: 667 } },
+    { windowWidth: 390, windowHeight: 844, screenHeight: 844, statusBarHeight: 44, safeArea: { top: 44, bottom: 810 } },
+    { windowWidth: 430, windowHeight: 932, screenHeight: 932, statusBarHeight: 54, safeArea: { top: 54, bottom: 898 } }
+  ]
+
+  for (const windowInfo of viewports) {
+    const app = createMiniProgram({ windowInfo, storage: { roomCode: 'ROOM01' } })
+    try {
+      const createPage = app.launch('/pages/memory/edit/edit?date=2026-09-12')
+      await app.settle()
+      const createData = app.rendered(createPage)
+
+      app.wx.navigateTo({ url: '/pages/memory/edit/edit?id=existing&date=2026-09-12&note=%E7%9F%AD%E6%AD%A3%E6%96%87&authorLabel=TA%20%E8%AE%B0%E7%9A%84' })
+      await app.settle()
+      const editData = app.rendered(app.currentPage)
+      const style = renderWxmlAttribute(field.attrs.style, editData)
+      const minimum = /(?:^|;)\s*min-height:\s*([\d.]+)px\s*(?:;|$)/.exec(style)
+      assert.ok(minimum, `expected pixel min-height at ${windowInfo.windowWidth}px, got ${style}`)
+      assert.equal(Number(minimum[1]), editData.noteMinHeightPx)
+      assert.equal(editData.isEdit, true)
+      const floorPx = Math.round(280 * windowInfo.windowWidth / 750 * 100) / 100
+      assert.ok(editData.noteMinHeightPx >= floorPx, `${windowInfo.windowWidth}px edit min-height ${editData.noteMinHeightPx} < ${floorPx}`)
+      assert.ok(
+        editData.noteMinHeightPx < createData.noteMinHeightPx,
+        `${windowInfo.windowWidth}px edit min-height (${editData.noteMinHeightPx}) must be shorter than create (${createData.noteMinHeightPx})`
+      )
+    } finally { app.teardown() }
+  }
+})
+
 test('memory journal letter and writing well rest directly on the premium card', () => {
   const rules = parseWxssRules(readRawPageFile('pages/memory/edit/edit.wxss'))
   const letter = rules.find(rule => rule.selectors.includes('.memory-date-letter'))
