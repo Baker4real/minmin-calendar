@@ -310,7 +310,7 @@ test('Jade keeps ongoing completion priority, unsynced today ARIA, covered-day a
   await tap(app, 'onDayTap', { date: '2026-06-10' })
   await tap(app, 'openSelectedDay')
   const blankRev = app.rendered(home).selectedDayDetail.revision
-  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['补记经期', '补记欢乐时光'])
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions.map(item => item.label), ['补记经期', '快速记一次', '补记欢乐时光'])
   await tap(app, 'onDayActionTap', { action: 'period', revision: blankRev })
   assert.equal(app.navigation.at(-1).url, '/pages/period/edit/edit?startDate=2026-06-10')
   assert.equal(app.rendered(app.currentPage).isEdit, false)
@@ -421,4 +421,391 @@ test('Jade keeps today, cells and quick targets consistent across midnight with 
   assert.doesNotMatch(JSON.stringify(unsyncedAfter), /经期第\s*\d+\s*天/)
   await tap(unsyncedApp, 'quickPeriod')
   assert.equal(unsyncedApp.navigation.at(-1).url, '/pages/period/edit/edit?id=local-live&startDate=2026-06-20&endDate=2026-06-23&status=known-end&intent=complete')
+})
+
+test('day sheet exposes quick-memory on today and past empty/detail panels, keeps future read-only, and keeps bottom & record-tab entries navigating to the editor', async t => {
+  const records = jadeCalendar()
+  const { app, home } = await openHome(t, records)
+
+  // Today (June 22) empty day panel: actions mode includes 快速记一次 alongside 记经期 and 记欢乐时光
+  await tap(app, 'openSelectedDay')
+  assert.equal(app.rendered(home).daySheetMode, 'actions')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions, [
+    { key: 'period', label: '记经期' },
+    { key: 'quick-memory', label: '快速记一次' },
+    { key: 'memory', label: '记欢乐时光' }
+  ])
+  await tap(app, 'closeDayActions')
+  await app.advance(200)
+
+  // Past empty day panel (June 16): actions mode includes 快速记一次 alongside 补记经期 and 补记欢乐时光
+  await tap(app, 'onDayTap', { date: '2026-06-16' })
+  await tap(app, 'openSelectedDay')
+  assert.equal(app.rendered(home).daySheetMode, 'actions')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions, [
+    { key: 'period', label: '补记经期' },
+    { key: 'quick-memory', label: '快速记一次' },
+    { key: 'memory', label: '补记欢乐时光' }
+  ])
+  await tap(app, 'closeDayActions')
+  await app.advance(200)
+
+  // Past detail panel with memories only (June 12): detail mode keeps 快速记一次 alongside 补记经期 & 补记欢乐时光
+  await tap(app, 'onDayTap', { date: '2026-06-12' })
+  await tap(app, 'openSelectedDay')
+  assert.equal(app.rendered(home).daySheetMode, 'detail')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions, [
+    { key: 'period', label: '补记经期' },
+    { key: 'quick-memory', label: '快速记一次' },
+    { key: 'memory', label: '补记欢乐时光' }
+  ])
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories.map(item => item.sequenceLabel), [
+    '第 1\u00a0次',
+    '第 2\u00a0次'
+  ])
+  await tap(app, 'closeDayActions')
+  await app.advance(200)
+
+  // Past detail panel covered by period (June 3): suppresses period, keeps 快速记一次 + 补记欢乐时光
+  await tap(app, 'onDayTap', { date: '2026-06-03' })
+  await tap(app, 'openSelectedDay')
+  assert.equal(app.rendered(home).daySheetMode, 'detail')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions, [
+    { key: 'quick-memory', label: '快速记一次' },
+    { key: 'memory', label: '补记欢乐时光' }
+  ])
+  await tap(app, 'closeDayActions')
+  await app.advance(200)
+
+  // Future day panel (June 28): notice only, zero actions, tapping quick-memory writes nothing
+  await tap(app, 'onDayTap', { date: '2026-06-28' })
+  await tap(app, 'openSelectedDay')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions, [])
+  assert.equal(app.rendered(home).selectedDayDetail.futureNotice.title, '未来日期不能新增记录')
+  const writesBeforeFuture = app.cloud.calls.filter(call => call.data?.action !== 'list').length
+  await tap(app, 'onDayActionTap', { action: 'quick-memory', revision: app.rendered(home).selectedDayDetail.revision })
+  assert.equal(app.cloud.calls.filter(call => call.data?.action !== 'list').length, writesBeforeFuture)
+  await tap(app, 'closeDayActions')
+  await app.advance(200)
+
+  // Today detail panel (after adding a memory on today): shows 快速记一次 alongside 记经期 & 记欢乐时光
+  app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).replyOnce({
+    code: 0,
+    id: 'today-m1',
+    record: { _id: 'today-m1', date: '2026-06-22', note: '', createdByMe: true }
+  })
+  await tap(app, 'jumpToToday')
+  await tap(app, 'openSelectedDay')
+  await tap(app, 'onDayActionTap', { action: 'quick-memory', revision: app.rendered(home).selectedDayDetail.revision })
+  assert.equal(app.rendered(home).daySheetMode, 'detail')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.actions, [
+    { key: 'period', label: '记经期' },
+    { key: 'quick-memory', label: '快速记一次' },
+    { key: 'memory', label: '记欢乐时光' }
+  ])
+  await tap(app, 'closeDayActions')
+  await app.advance(200)
+
+  // Home bottom quickMemory and Record tab addMemory still navigate to the editor without direct cloud writes
+  const writesBeforeEntries = app.cloud.calls.filter(call => call.data?.action !== 'list').length
+  await tap(app, 'quickMemory')
+  assert.equal(app.navigation.at(-1).url, '/pages/memory/edit/edit?date=2026-06-22')
+  assert.equal(app.currentPage.route, 'pages/memory/edit/edit')
+  await tap(app, 'goBack')
+  app.wx.switchTab({ url: '/pages/period/period' })
+  await app.settle()
+  const recordTab = app.currentPage
+  await app.dispatch(recordTab, 'selectSegment', { currentTarget: { dataset: { segment: 'memory' } } })
+  await app.settle()
+  await app.dispatch(recordTab, 'addMemory')
+  await app.settle()
+  assert.equal(app.navigation.at(-1).url, '/pages/memory/edit/edit?date=2026-06-22')
+  assert.equal(app.currentPage.route, 'pages/memory/edit/edit')
+  assert.equal(app.cloud.calls.filter(call => call.data?.action !== 'list').length, writesBeforeEntries)
+})
+
+test('quick-memory writes in-place on empty and occupied days with busy lock, sequence recomputation, 未写正文, toast, haptic and heart feedback', async t => {
+  const records = jadeCalendar()
+  const { app, home } = await openHome(t, records)
+  const addRoute = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
+  const addCalls = () => app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action === 'add')
+  const actionTag = wxmlOpeningTags(readSource('pages/index/index.wxml')).find(tag => tag.attrs.bindtap === 'onDayActionTap')
+  assert.ok(actionTag, 'expected .sheet-action template node')
+
+  // 1. Empty historical day (2026-06-16): rapid taps issue one cloud add and lock mutually exclusive actions
+  await tap(app, 'onDayTap', { date: '2026-06-16' })
+  await tap(app, 'openSelectedDay')
+  assert.equal(app.rendered(home).daySheetMode, 'actions')
+  const rev1 = app.rendered(home).selectedDayDetail.revision
+  const firstAdd = addRoute.defer()
+  const firstPending = app.dispatch(home, 'onDayActionTap', { currentTarget: { dataset: { action: 'quick-memory', revision: rev1 } } })
+  await app.settle()
+
+  assert.equal(app.rendered(home).dayActionBusy, true)
+  const busyScope = { ...app.rendered(home), item: app.rendered(home).selectedDayDetail.actions[1] }
+  assert.equal(renderWxmlAttribute(actionTag.attrs['aria-disabled'], busyScope), 'true')
+  assert.match(renderWxmlAttribute(actionTag.attrs.class, busyScope), /\bdisabled\b/)
+
+  // Rapid taps on quick-memory, memory, and period are ignored while in flight
+  const navBefore = app.navigation.length
+  await tap(app, 'onDayActionTap', { action: 'quick-memory', revision: rev1 })
+  await tap(app, 'onDayActionTap', { action: 'memory', revision: rev1 })
+  await tap(app, 'onDayActionTap', { action: 'period', revision: rev1 })
+  assert.equal(addCalls().length, 1, 'rapid taps produce only one cloud add')
+  assert.deepEqual(addCalls()[0].data, {
+    action: 'add',
+    collection: 'memories',
+    data: { date: '2026-06-16', note: '' },
+    id: '',
+    roomCode: 'ROOM01'
+  })
+  assert.equal(app.navigation.length, navBefore, 'mutually exclusive editor actions stay blocked while busy')
+
+  firstAdd.resolve({
+    code: 0,
+    id: 'quick-1',
+    record: { _id: 'quick-1', date: '2026-06-16', note: '', createdByMe: true }
+  })
+  await firstPending
+  await app.settle()
+
+  const afterFirst = app.rendered(home)
+  assert.equal(afterFirst.dayActionBusy, false)
+  assert.equal(afterFirst.dayActionsVisible, true, 'stays inside the day panel')
+  assert.equal(afterFirst.dayActionsPhase, 'open')
+  assert.equal(afterFirst.daySheetMode, 'detail', 'empty day transitions in-place to detail mode')
+  assert.equal(afterFirst.dayDetailFade, true)
+  assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 0, 'never navigates back')
+  assert.equal(afterFirst.selectedDayDetail.memories.length, 1)
+  assert.equal(afterFirst.selectedDayDetail.memories[0].recordId, 'quick-1')
+  assert.equal(afterFirst.selectedDayDetail.memories[0].note, '未写正文')
+  assert.equal(afterFirst.selectedDayDetail.memories[0].isEmptyNote, true)
+  assert.equal(afterFirst.selectedDayDetail.memories[0].sequenceLabel, undefined)
+  assert.equal(afterFirst.selectedDayDetail.memories[0].authorLabel, '我记的')
+  assert.equal(afterFirst.days.find(day => day.date === '2026-06-16').isMemory, true)
+  assert.equal(afterFirst.days.find(day => day.date === '2026-06-16').memoryCountLabel, '')
+  assert.equal(afterFirst.recordFeedback['2026-06-16'], 'memory')
+  assert.deepEqual(app.wx.toasts.at(-1), { title: '已存进你们的欢乐时光', icon: 'none' })
+  assert.deepEqual(app.platformCalls.vibrateShort, [{ type: 'light' }])
+
+  // 2. Occupied day (second quick-add on 2026-06-16): blocks row edit taps while busy, promotes to 第 1 次 → 第 2 次
+  const rev2 = afterFirst.selectedDayDetail.revision
+  const secondAdd = addRoute.defer()
+  const secondPending = app.dispatch(home, 'onDayActionTap', { currentTarget: { dataset: { action: 'quick-memory', revision: rev2 } } })
+  await app.settle()
+  assert.equal(app.rendered(home).dayActionBusy, true)
+  await tap(app, 'onDayRecordTap', { kind: 'memory', id: 'quick-1', revision: rev2 })
+  await tap(app, 'onDayActionTap', { action: 'quick-memory', revision: rev2 })
+  assert.equal(app.navigation.length, navBefore, 'row edit taps are ignored while quick-add is in flight')
+  assert.equal(addCalls().length, 2)
+
+  secondAdd.resolve({
+    code: 0,
+    id: 'quick-2',
+    record: { _id: 'quick-2', date: '2026-06-16', note: '', createdByMe: true }
+  })
+  await secondPending
+  await app.settle()
+
+  const afterSecond = app.rendered(home)
+  assert.equal(afterSecond.dayActionBusy, false)
+  assert.equal(afterSecond.daySheetMode, 'detail')
+  assert.deepEqual(afterSecond.selectedDayDetail.memories.map(row => ({
+    id: row.recordId,
+    seq: row.sequenceLabel,
+    note: row.note,
+    empty: row.isEmptyNote
+  })), [
+    { id: 'quick-1', seq: '第 1\u00a0次', note: '未写正文', empty: true },
+    { id: 'quick-2', seq: '第 2\u00a0次', note: '未写正文', empty: true }
+  ])
+  assert.equal(afterSecond.days.find(day => day.date === '2026-06-16').memoryCountLabel, '2')
+  assert.equal(afterSecond.recordFeedback['2026-06-16'], 'memory')
+  assert.equal(app.wx.toasts.length, 2)
+  assert.deepEqual(app.wx.toasts.at(-1), { title: '已存进你们的欢乐时光', icon: 'none' })
+  assert.equal(app.platformCalls.vibrateShort.length, 2)
+})
+
+test('quick-memory reconciles timeouts on synced memories via knownIds snapshot, never guesses when unsynced, and drops stale results on room switch or access loss', async t => {
+  // 1. Synced memories + timeout -> unique new identity confirms success, missing identity reports save-not-applied & permits retry
+  const syncedRecords = jadeCalendar()
+  syncedRecords.memories.push({ _id: 'known-blank', date: '2026-06-16', note: '', createdByMe: true })
+  const { app: syncedApp, home: syncedHome } = await openHome(t, syncedRecords)
+  await tap(syncedApp, 'onDayTap', { date: '2026-06-16' })
+  await tap(syncedApp, 'openSelectedDay')
+
+  // 1a. Timeout when server did NOT save (only known-blank exists) -> save-not-applied modal, zero fabricated record, retryable
+  const notAppliedAdd = syncedApp.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).defer()
+  const notAppliedList = syncedApp.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).defer()
+  const revA = syncedApp.rendered(syncedHome).selectedDayDetail.revision
+  const attemptA = syncedApp.dispatch(syncedHome, 'onDayActionTap', { currentTarget: { dataset: { action: 'quick-memory', revision: revA } } })
+  await syncedApp.advance(15000)
+  assert.equal(syncedApp.rendered(syncedHome).dayActionBusy, true)
+  notAppliedList.resolve(listed(syncedRecords.memories, 'paired'))
+  await syncedApp.settle()
+  assert.equal(syncedApp.wx.toasts.length, 0)
+  assert.equal(syncedApp.platformCalls.vibrateShort, undefined)
+  assert.equal(syncedApp.wx.modals.at(-1).title, '保存失败')
+  assert.equal(syncedApp.wx.modals.at(-1).content, '没有保存成功，请重试')
+  syncedApp.respond('showModal', syncedApp.wx.modals.length - 1, { confirm: true })
+  await attemptA
+  await syncedApp.settle()
+  assert.equal(syncedApp.rendered(syncedHome).dayActionBusy, false)
+  assert.deepEqual(syncedApp.rendered(syncedHome).selectedDayDetail.memories.map(r => r.recordId), ['known-blank'])
+  notAppliedAdd.resolve({ code: 0, id: 'ignored-late', record: { _id: 'ignored-late', date: '2026-06-16', note: '', createdByMe: true } })
+  await syncedApp.settle()
+
+  // 1b. Timeout when server DID save unique new identity -> read-back confirms success, appends 第 2 次
+  const confirmedAdd = syncedApp.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).defer()
+  const confirmedList = syncedApp.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).defer()
+  const revB = syncedApp.rendered(syncedHome).selectedDayDetail.revision
+  const attemptB = syncedApp.dispatch(syncedHome, 'onDayActionTap', { currentTarget: { dataset: { action: 'quick-memory', revision: revB } } })
+  await syncedApp.advance(15000)
+  const confirmedRecord = { _id: 'reconciled-2', date: '2026-06-16', note: '', createdByMe: true }
+  confirmedList.resolve(listed([...syncedRecords.memories, confirmedRecord], 'paired'))
+  await attemptB
+  await syncedApp.settle()
+  assert.equal(syncedApp.rendered(syncedHome).dayActionBusy, false)
+  assert.deepEqual(syncedApp.rendered(syncedHome).selectedDayDetail.memories.map(r => [r.recordId, r.sequenceLabel]), [
+    ['known-blank', '第 1\u00a0次'],
+    ['reconciled-2', '第 2\u00a0次']
+  ])
+  assert.equal(syncedApp.wx.toasts.at(-1).title, '已保存')
+  assert.equal(syncedApp.wx.toasts.at(-1).icon, 'none')
+  assert.deepEqual(syncedApp.platformCalls.vibrateShort, [{ type: 'light' }])
+  assert.equal(syncedApp.rendered(syncedHome).recordFeedback['2026-06-16'], 'memory')
+  confirmedAdd.resolve({ code: 0, id: 'reconciled-2', record: confirmedRecord })
+  await syncedApp.settle()
+  syncedApp.teardown()
+
+  // 2. Unsynced memories (periods loaded, memories list failed) + timeout -> NEVER guesses success even when read-back returns a matching record
+  const partialRecords = jadeCalendar()
+  const partialApp = createMiniProgram({ now: partialRecords.today + 'T12:00:00', storage: { roomCode: 'ROOM01' } })
+  t.after(() => partialApp.teardown())
+  partialApp.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'periods' } }).reply(listed(partialRecords.periods, 'paired'))
+  const partialMemList = partialApp.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).reject(new Error('memories offline'))
+  const partialHome = partialApp.launch('/pages/index/index')
+  await partialApp.settle()
+
+  await tap(partialApp, 'onDayTap', { date: '2026-06-16' })
+  await tap(partialApp, 'openSelectedDay')
+  assert.equal(partialApp.rendered(partialHome).daySheetMode, 'actions')
+  partialApp.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reject(new Error('request:fail timeout'))
+  // Even if read-back returns a matching blank record on that date, memories was unsynced so it cannot guess whether this record is historical
+  partialMemList.replyOnce(listed([{ _id: 'maybe-old', date: '2026-06-16', note: '', createdByMe: true }], 'paired'))
+  const partialRev = partialApp.rendered(partialHome).selectedDayDetail.revision
+  const partialPending = partialApp.dispatch(partialHome, 'onDayActionTap', { currentTarget: { dataset: { action: 'quick-memory', revision: partialRev } } })
+  await partialApp.settle()
+  assert.deepEqual(partialApp.wx.toasts, [])
+  assert.equal(partialApp.platformCalls.vibrateShort, undefined)
+  assert.equal(partialApp.wx.modals.at(-1).title, '保存失败')
+  assert.equal(partialApp.wx.modals.at(-1).content, '还不确定有没有存上。回到列表刷新看看，已经有了就不用再记')
+  partialApp.respond('showModal', partialApp.wx.modals.length - 1, { confirm: true })
+  await partialPending
+  await partialApp.settle()
+  assert.equal(partialApp.rendered(partialHome).dayActionBusy, false)
+  assert.equal(partialApp.rendered(partialHome).daySheetMode, 'actions', 'must not fabricate a local record')
+  assert.equal(partialApp.rendered(partialHome).days.find(d => d.date === '2026-06-16').isMemory, false)
+
+  // Retry succeeds cleanly once network recovers
+  partialApp.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).replyOnce({
+    code: 0,
+    id: 'retry-ok',
+    record: { _id: 'retry-ok', date: '2026-06-16', note: '', createdByMe: true }
+  })
+  await tap(partialApp, 'onDayActionTap', { action: 'quick-memory', revision: partialApp.rendered(partialHome).selectedDayDetail.revision })
+  assert.equal(partialApp.rendered(partialHome).daySheetMode, 'detail')
+  assert.deepEqual(partialApp.rendered(partialHome).selectedDayDetail.memories.map(r => r.recordId), ['retry-ok'])
+  partialApp.teardown()
+
+  // 3. Room switch mid-write drops stale result, never mutates new room, closes panel and clears private plaintext
+  const switchRecords = jadeCalendar()
+  switchRecords.memories = [{ _id: 'secret-a', date: '2026-06-12', note: '甲房私密正文', createdByMe: true }]
+  const { app: switchApp, home: switchHome } = await openHome(t, switchRecords)
+  await tap(switchApp, 'onDayTap', { date: '2026-06-12' })
+  await tap(switchApp, 'openSelectedDay')
+  assert.match(JSON.stringify(switchApp.rendered(switchHome)), /甲房私密正文/)
+  const staleAdd = switchApp.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).defer()
+  const switchPending = switchApp.dispatch(switchHome, 'onDayActionTap', {
+    currentTarget: { dataset: { action: 'quick-memory', revision: switchApp.rendered(switchHome).selectedDayDetail.revision } }
+  })
+  await switchApp.settle()
+  assert.equal(switchApp.rendered(switchHome).dayActionBusy, true)
+
+  switchApp.wx.setStorageSync('roomCode', 'ROOM02')
+  staleAdd.resolve({
+    code: 0,
+    id: 'stale-room-a',
+    record: { _id: 'stale-room-a', date: '2026-06-12', note: '', createdByMe: true }
+  })
+  await switchPending
+  await switchApp.settle()
+
+  const afterSwitch = switchApp.rendered(switchHome)
+  assert.equal(afterSwitch.dayActionsMounted, false, 'room switch dismisses day panel')
+  assert.equal(afterSwitch.selectedDayDetail, null, 'room switch clears private detail')
+  assert.equal(afterSwitch.dayActionBusy, false)
+  assert.doesNotMatch(JSON.stringify(afterSwitch), /甲房私密正文/, 'no old-room plaintext survives on Home')
+  assert.deepEqual(switchApp.wx.toasts, [], 'superseded write shows no toast')
+  assert.deepEqual(switchApp.wx.modals, [], 'superseded write shows no modal')
+  assert.equal(switchApp.platformCalls.vibrateShort, undefined)
+  assert.equal(afterSwitch.days.find(d => d.date === '2026-06-12').isMemory, false, 'stale add does not enter new room')
+  switchApp.teardown()
+
+  // 4. Server access loss (ROOM_ACCESS_DENIED -> getMyRoom null) mid-write closes panel, wipes plaintext and prompts rebind
+  const lostRecords = jadeCalendar()
+  lostRecords.memories = [{ _id: 'secret-lost', date: '2026-06-12', note: '失权前私密正文', createdByMe: true }]
+  const { app: lostApp, home: lostHome } = await openHome(t, lostRecords)
+  await tap(lostApp, 'onDayTap', { date: '2026-06-12' })
+  await tap(lostApp, 'openSelectedDay')
+  assert.match(JSON.stringify(lostApp.rendered(lostHome)), /失权前私密正文/)
+  lostApp.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
+    .reply({ code: -1, errorCode: 'ROOM_ACCESS_DENIED', msg: '无权访问该房间' })
+  lostApp.cloud.when('getMyRoom').reply({ code: 0, room: null })
+  const lostPending = lostApp.dispatch(lostHome, 'onDayActionTap', {
+    currentTarget: { dataset: { action: 'quick-memory', revision: lostApp.rendered(lostHome).selectedDayDetail.revision } }
+  })
+  await lostApp.settle()
+  assert.equal(lostApp.rendered(lostHome).dayActionsMounted, false, 'access loss immediately closes day panel')
+  assert.equal(lostApp.rendered(lostHome).selectedDayDetail, null, 'access loss immediately wipes private detail')
+  assert.doesNotMatch(JSON.stringify(lostApp.rendered(lostHome)), /失权前私密正文/)
+  assert.equal(lostApp.wx.modals.at(-1).title, '已不在这个房间')
+  assert.equal(lostApp.wx.modals.at(-1).confirmText, '去绑定')
+  lostApp.respond('showModal', lostApp.wx.modals.length - 1, { confirm: false })
+  await lostPending
+  await lostApp.settle()
+  assert.equal(lostApp.rendered(lostHome).dayActionBusy, false)
+  assert.deepEqual(lostApp.wx.toasts, [])
+  lostApp.teardown()
+
+  // 5. Synced read-back failure keeps unconfirmed prompt & permits retry; direct quickAddMemory rejects future/invalid dates
+  const failRefetchRecords = jadeCalendar()
+  const { app: failRefetchApp, home: failRefetchHome } = await openHome(t, failRefetchRecords)
+  const recordCommands = require('../utils/recordCommands')
+  for (const badDate of ['', '2026-02-31', '2026-06-28']) {
+    const busyEvents = []
+    const invalid = await recordCommands.quickAddMemory({
+      date: badDate,
+      onBusyChange: state => busyEvents.push(state)
+    })
+    assert.equal(invalid.kind, 'validation', `invalid date "${badDate}" rejected`)
+    assert.ok(invalid.fieldErrors.date)
+    assert.deepEqual(busyEvents, [], 'rejected date never toggles busy lock')
+  }
+
+  await tap(failRefetchApp, 'onDayTap', { date: '2026-06-16' })
+  await tap(failRefetchApp, 'openSelectedDay')
+  failRefetchApp.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reject(new Error('network timeout'))
+  failRefetchApp.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).reject(new Error('list timeout'))
+  const failPending = failRefetchApp.dispatch(failRefetchHome, 'onDayActionTap', {
+    currentTarget: { dataset: { action: 'quick-memory', revision: failRefetchApp.rendered(failRefetchHome).selectedDayDetail.revision } }
+  })
+  await failRefetchApp.settle()
+  assert.equal(failRefetchApp.wx.modals.at(-1).title, '保存失败')
+  assert.equal(failRefetchApp.wx.modals.at(-1).content, '还不确定有没有存上。回到列表刷新看看，已经有了就不用再记')
+  failRefetchApp.respond('showModal', failRefetchApp.wx.modals.length - 1, { confirm: true })
+  await failPending
+  await failRefetchApp.settle()
+  assert.equal(failRefetchApp.rendered(failRefetchHome).dayActionBusy, false)
+  assert.equal(failRefetchApp.rendered(failRefetchHome).daySheetMode, 'actions')
 })

@@ -425,7 +425,7 @@ function isDateString(value) {
 }
 
 function hasAddRecordAction(actions) {
-  return Array.isArray(actions) && actions.some(action => action && (action.key === 'period' || action.key === 'memory'))
+  return Array.isArray(actions) && actions.some(action => action && (action.key === 'period' || action.key === 'memory' || action.key === 'quick-memory'))
 }
 
 // 选日摘要与动作的唯一投影（#334）：
@@ -531,6 +531,7 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
   const periodKeys = buildStableDetailKeys(periods, 'period',
     (period, index) => buildPeriodDetailFingerprint(period, today, periodRanges[index]))
   const memoryKeys = buildStableDetailKeys(memories, 'memory', buildMemoryDetailFingerprint)
+  const memorySequences = cycle.deriveMemorySameDaySequence(memories)
 
   days.forEach(day => {
     if (!day || day.isEmpty || !day.date) return
@@ -563,12 +564,18 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
       .filter(({ memory }) => isDateString(memory.date) && memory.date === day.date)
       .map(({ memory, index }) => {
         const authorLabel = cycle.recordAuthorLabel(memory, { paired: roomPaired === true })
+        const sequenceLabel = (memorySequences[index] && memorySequences[index].sequenceLabel) || ''
+        const rawNote = String(memory.note || '').trim()
+        const isEmptyNote = !rawNote
         return withAuthorLabel({
           key: memoryKeys[index],
           recordId: recordIdentity(memory),
-          note: memory.note || '欢乐时光',
+          ...(sequenceLabel ? { sequenceLabel } : {}),
+          isEmptyNote,
+          note: isEmptyNote ? cycle.MEMORY_EMPTY_NOTE : String(memory.note),
           ariaLabel: cycle.memoryEditAriaLabel({
             dateText: util.formatDisplayDate(memory.date, { today }),
+            sequenceLabel,
             note: memory.note,
             authorLabel
           })
@@ -647,6 +654,10 @@ function buildDayRecordActions(day, today, suppressPeriod = false) {
       label: day.date === today ? '记经期' : '补记经期'
     })
   }
+  actions.push({
+    key: 'quick-memory',
+    label: '快速记一次'
+  })
   actions.push({
     key: 'memory',
     label: day.date === today ? '记欢乐时光' : '补记欢乐时光'

@@ -531,7 +531,7 @@ for (const scenario of firstScreenCases) {
           assert.deepEqual(detail.meanings, [])
           assert.deepEqual(detail.periods.map(item => item.range), scenario.range ? [scenario.range] : [])
           assert.deepEqual(detail.memories.map(item => item.note), hasMemory ? ['散步'] : [])
-          assert.deepEqual(detail.actions.map(item => item.label), scenario.count ? ['记欢乐时光'] : ['记经期', '记欢乐时光'])
+          assert.deepEqual(detail.actions.map(item => item.label), scenario.count ? ['快速记一次', '记欢乐时光'] : ['记经期', '快速记一次', '记欢乐时光'])
           assert.equal(detail.futureNotice, null)
           assert.equal(Object.hasOwn(detail, 'empty'), false)
           const future = state.dayDetailsByDate['2026-06-27']
@@ -586,7 +586,10 @@ test('homeCalendarState uses record rows on covered days and backfill actions wi
   assert.equal(covered.periods[0].recordId, 'finished')
   assert.ok(covered.periods[0].ariaLabel.startsWith('编辑这次经期'))
   assert.ok(covered.periods[0].ariaLabel.includes('6月1⁠日–6月5⁠日'))
-  assert.deepEqual(covered.actions, [{ key: 'memory', label: '补记欢乐时光' }])
+  assert.deepEqual(covered.actions, [
+    { key: 'quick-memory', label: '快速记一次' },
+    { key: 'memory', label: '补记欢乐时光' }
+  ])
   assert.equal(Object.hasOwn(covered, 'ongoingNotice'), false)
   assert.equal(covered.periodAction.url, '/pages/period/edit/edit?id=finished&startDate=2026-06-01&endDate=2026-06-05&status=known-end')
 
@@ -594,6 +597,7 @@ test('homeCalendarState uses record rows on covered days and backfill actions wi
   assert.deepEqual(earlierBlank.periods, [])
   assert.deepEqual(earlierBlank.actions, [
     { key: 'period', label: '补记经期' },
+    { key: 'quick-memory', label: '快速记一次' },
     { key: 'memory', label: '补记欢乐时光' }
   ])
   assert.equal(Object.hasOwn(earlierBlank, 'ongoingNotice'), false)
@@ -603,7 +607,10 @@ test('homeCalendarState uses record rows on covered days and backfill actions wi
 
   const today = state.dayDetailsByDate['2026-06-26']
   assert.equal(today.periods[0].recordId, 'ongoing')
-  assert.deepEqual(today.actions, [{ key: 'memory', label: '记欢乐时光' }])
+  assert.deepEqual(today.actions, [
+    { key: 'quick-memory', label: '快速记一次' },
+    { key: 'memory', label: '记欢乐时光' }
+  ])
 
   const future = state.dayDetailsByDate['2026-06-27']
   assert.deepEqual(future.actions, [])
@@ -863,6 +870,7 @@ test('buildHomeCalendarState does not restate today, period, or happy time in th
   assert.equal(detail.periods[0].recordId, '')
   assert.equal(detail.memories[0].recordId, 'memory-a')
   assert.deepEqual(detail.actions, [
+    { key: 'quick-memory', label: '快速记一次' },
     { key: 'memory', label: '记欢乐时光' }
   ])
 })
@@ -1333,6 +1341,7 @@ test('buildHomeCalendarState keeps dated record actions without an unreachable e
   assert.equal(Object.hasOwn(todayDetail, 'empty'), false)
   assert.deepEqual(todayDetail.actions, [
     { key: 'period', label: '记经期' },
+    { key: 'quick-memory', label: '快速记一次' },
     { key: 'memory', label: '记欢乐时光' }
   ])
 
@@ -1469,23 +1478,48 @@ test('day detail happy-time entries read out the date, a short note and the pair
   }).dayDetailsByDate['2026-08-12']
 
   const paired = detailFor(true)
+  assert.deepEqual(paired.memories.map(item => item.sequenceLabel), [
+    '第 1\u00a0次',
+    '第 2\u00a0次',
+    '第 3\u00a0次',
+    '第 4\u00a0次'
+  ])
   assert.deepEqual(paired.memories.map(item => item.ariaLabel), [
-    '编辑欢乐时光，8月12⁠日，一起散步，TA 记的',
-    '编辑欢乐时光，8月12⁠日，我记的',
-    '编辑欢乐时光，8月12⁠日',
-    '编辑欢乐时光，8月12⁠日，傍晚沿着河边慢慢走 聊了很多以后想去的地…，我记的'
+    '编辑欢乐时光，8月12⁠日，第 1\u00a0次，一起散步，TA 记的',
+    '编辑欢乐时光，8月12⁠日，第 2\u00a0次，我记的',
+    '编辑欢乐时光，8月12⁠日，第 3\u00a0次',
+    '编辑欢乐时光，8月12⁠日，第 4\u00a0次，傍晚沿着河边慢慢走 聊了很多以后想去的地…，我记的'
   ])
   assert.equal(paired.memories[0].note, '一起散步')
-  assert.equal(paired.memories[1].note, '欢乐时光')
+  assert.equal(paired.memories[0].isEmptyNote, false)
+  assert.equal(paired.memories[1].note, '未写正文')
+  assert.equal(paired.memories[1].isEmptyNote, true)
+  assert.equal(paired.memories[2].note, '未写正文')
+  assert.equal(paired.memories[2].isEmptyNote, true)
   assert.equal(paired.memories[3].note, '傍晚沿着河边慢慢走\n聊了很多以后想去的地方还买了两杯热可可')
+  assert.equal(paired.memories[3].isEmptyNote, false)
 
-  // 未配对：不新增作者
+  // 未配对：不新增作者，仍保留同日次序
   assert.deepEqual(detailFor(false).memories.map(item => item.ariaLabel), [
-    '编辑欢乐时光，8月12⁠日，一起散步',
-    '编辑欢乐时光，8月12⁠日',
-    '编辑欢乐时光，8月12⁠日',
-    '编辑欢乐时光，8月12⁠日，傍晚沿着河边慢慢走 聊了很多以后想去的地…'
+    '编辑欢乐时光，8月12⁠日，第 1\u00a0次，一起散步',
+    '编辑欢乐时光，8月12⁠日，第 2\u00a0次',
+    '编辑欢乐时光，8月12⁠日，第 3\u00a0次',
+    '编辑欢乐时光，8月12⁠日，第 4\u00a0次，傍晚沿着河边慢慢走 聊了很多以后想去的地…'
   ])
+
+  // 单条同日记录不带序号，空白备注仍落为「未写正文」
+  const solo = buildHomeCalendarState({
+    year: 2026,
+    month: 7,
+    periods: [],
+    memories: [{ _id: 'm-solo', date: '2026-08-12', note: '   ', createdByMe: true }],
+    today: '2026-08-13',
+    roomPaired: true
+  }).dayDetailsByDate['2026-08-12']
+  assert.equal(solo.memories[0].sequenceLabel, undefined)
+  assert.equal(solo.memories[0].note, '未写正文')
+  assert.equal(solo.memories[0].isEmptyNote, true)
+  assert.equal(solo.memories[0].ariaLabel, '编辑欢乐时光，8月12⁠日，我记的')
 })
 
 test('buildHomeCalendarState spells out a complete aria label for stacked markers', () => {
@@ -1984,6 +2018,7 @@ test('day detail names record actions by date and keeps workday sentences', () =
   })
   assert.deepEqual(past.dayDetailsByDate['2026-08-11'].actions, [
     { key: 'period', label: '补记经期' },
+    { key: 'quick-memory', label: '快速记一次' },
     { key: 'memory', label: '补记欢乐时光' }
   ])
 
@@ -2035,11 +2070,11 @@ test('a future day explains why it cannot be recorded and keeps its prediction a
 
   const today = state.dayDetailsByDate['2026-09-22']
   assert.equal(today.futureNotice, null)
-  assert.deepEqual(today.actions.map(item => item.label), ['记经期', '记欢乐时光'])
+  assert.deepEqual(today.actions.map(item => item.label), ['记经期', '快速记一次', '记欢乐时光'])
 
   const past = state.dayDetailsByDate['2026-09-10']
   assert.equal(past.futureNotice, null)
-  assert.deepEqual(past.actions.map(item => item.label), ['补记经期', '补记欢乐时光'])
+  assert.deepEqual(past.actions.map(item => item.label), ['补记经期', '快速记一次', '补记欢乐时光'])
 
   const pastWorkday = state.dayDetailsByDate['2026-09-20']
   assert.deepEqual(pastWorkday.meanings.map(item => item.key), ['workday'])

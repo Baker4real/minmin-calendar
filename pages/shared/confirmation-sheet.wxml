@@ -23,7 +23,7 @@
           data-sheet="{{sheetId}}" bind:scroll="{{sheetDrag.bodyScroll}}"
           bind:touchstart="{{sheetDrag.bodyStart}}" bind:touchmove="{{sheetDrag.touchMove}}"
           bind:touchend="{{sheetDrag.touchEnd}}" bind:touchcancel="{{sheetDrag.touchCancel}}">
-          <template is="{{bodyTemplate}}" data="{{year: year, month: month, jumpYear: jumpYear, jumpMonth: jumpMonth, jumpYearAtMin: jumpYearAtMin, jumpYearAtMax: jumpYearAtMax, jumpMonths: jumpMonths, selectedDayDetail: selectedDayDetail, daySheetMode: daySheetMode, dayDetailFade: dayDetailFade, periodBandSample: periodBandSample, calendarDensity: calendarDensity, infoSheetMode: infoSheetMode, predictionExplanation: predictionExplanation, monthlyRecap: monthlyRecap, legendItems: legendItems, helpTopics: helpTopics, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions, confirmationHasDanger: confirmationHasDanger, datePickerName: datePickerName, datePickerYears: datePickerYears, datePickerMonths: datePickerMonths, datePickerDays: datePickerDays, datePickerValue: datePickerValue, datePickerPicking: datePickerPicking, datePickerRowHeight: datePickerRowHeight, datePickerHeight: datePickerHeight, datePickerMaskHeight: datePickerMaskHeight, datePickerIndicatorTop: datePickerIndicatorTop, datePickerYearAria: datePickerYearAria, datePickerMonthAria: datePickerMonthAria, datePickerDayAria: datePickerDayAria, datePickerConfirmAria: datePickerConfirmAria}}" />
+          <template is="{{bodyTemplate}}" data="{{year: year, month: month, jumpYear: jumpYear, jumpMonth: jumpMonth, jumpYearAtMin: jumpYearAtMin, jumpYearAtMax: jumpYearAtMax, jumpMonths: jumpMonths, selectedDayDetail: selectedDayDetail, daySheetMode: daySheetMode, dayDetailFade: dayDetailFade, dayActionBusy: dayActionBusy, periodBandSample: periodBandSample, calendarDensity: calendarDensity, infoSheetMode: infoSheetMode, predictionExplanation: predictionExplanation, monthlyRecap: monthlyRecap, legendItems: legendItems, helpTopics: helpTopics, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions, confirmationHasDanger: confirmationHasDanger, datePickerName: datePickerName, datePickerYears: datePickerYears, datePickerMonths: datePickerMonths, datePickerDays: datePickerDays, datePickerValue: datePickerValue, datePickerPicking: datePickerPicking, datePickerRowHeight: datePickerRowHeight, datePickerHeight: datePickerHeight, datePickerMaskHeight: datePickerMaskHeight, datePickerIndicatorTop: datePickerIndicatorTop, datePickerYearAria: datePickerYearAria, datePickerMonthAria: datePickerMonthAria, datePickerDayAria: datePickerDayAria, datePickerConfirmAria: datePickerConfirmAria}}" />
         </scroll-view>
       </view>
     </view>
@@ -149,8 +149,8 @@
     >
       <view class="detail-marker memory-facet" aria-hidden="true"></view>
       <view class="detail-copy">
-        <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
-        <text class="text-pair-desc detail-main">{{item.note}}</text>
+        <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.sequenceLabel}}" class="detail-sequence"> · {{item.sequenceLabel}}</text><text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
+        <text class="text-pair-desc detail-main {{item.isEmptyNote ? 'detail-main-empty' : ''}}">{{item.note}}</text>
       </view>
       <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>
     </view>
@@ -160,12 +160,13 @@
     <view
       wx:for="{{selectedDayDetail.actions}}"
       wx:key="key"
-      class="sheet-action {{daySheetMode == 'detail' ? 'compact' : ''}}"
+      class="sheet-action {{dayActionBusy ? 'disabled' : ''}} {{daySheetMode == 'detail' ? 'compact' : ''}} {{item.key == 'quick-memory' ? 'sheet-action-quick-memory' : ''}}"
       data-action="{{item.key}}"
       data-revision="{{selectedDayDetail.revision}}"
       bindtap="onDayActionTap"
       aria-role="button"
       aria-label="{{item.label}}"
+      aria-disabled="{{dayActionBusy}}"
       hover-start-time="20" hover-stay-time="70" hover-class="sheet-action-hover"
     >
       <view wx:if="{{item.key == 'period'}}" class="sheet-action-icon sample-plate">
@@ -175,7 +176,7 @@
       <view class="sheet-action-copy">
         <text class="sheet-action-title">{{item.label}}</text>
       </view>
-      <view wx:if="{{daySheetMode != 'detail'}}" class="ui-icon ui-icon-right ui-icon-24 sheet-action-arrow" aria-hidden="true"></view>
+      <view wx:if="{{daySheetMode != 'detail' && item.key != 'quick-memory'}}" class="ui-icon ui-icon-right ui-icon-24 sheet-action-arrow" aria-hidden="true"></view>
     </view>
   </view>
 </template>
