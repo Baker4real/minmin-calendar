@@ -1522,6 +1522,53 @@ test('day detail happy-time entries read out the date, a short note and the pair
   assert.equal(solo.memories[0].ariaLabel, '编辑欢乐时光，8月12⁠日，我记的')
 })
 
+test('day detail happy-time rows expose deleteAriaLabel with date, sequence, note summary or 未写正文 and paired author, while period rows omit it', () => {
+  const memories = [
+    { _id: 'm-theirs', date: '2026-08-12', note: '一起散步', createdByMe: false },
+    { _id: 'm-blank', date: '2026-08-12', note: '', createdByMe: true },
+    { _id: 'm-spaces', date: '2026-08-12', note: ' \n ' },
+    { _id: 'm-long', date: '2026-08-12', note: '傍晚沿着河边慢慢走\n聊了很多以后想去的地方还买了两杯热可可', createdByMe: true }
+  ]
+  const periods = [
+    { _id: 'p1', startDate: '2026-08-12', endDate: '2026-08-14', status: 'known-end', note: '第一天', createdByMe: true }
+  ]
+  const detailFor = roomPaired => buildHomeCalendarState({
+    year: 2026,
+    month: 7,
+    periods,
+    memories,
+    today: '2026-08-13',
+    roomPaired
+  }).dayDetailsByDate['2026-08-12']
+
+  const paired = detailFor(true)
+  assert.equal(paired.periods[0].deleteAriaLabel, undefined)
+  assert.deepEqual(paired.memories.map(item => item.deleteAriaLabel), [
+    '删除欢乐时光，8月12⁠日，第 1\u00a0次，一起散步，TA 记的',
+    '删除欢乐时光，8月12⁠日，第 2\u00a0次，未写正文，我记的',
+    '删除欢乐时光，8月12⁠日，第 3\u00a0次，未写正文',
+    '删除欢乐时光，8月12⁠日，第 4\u00a0次，傍晚沿着河边慢慢走 聊了很多以后想去的地…，我记的'
+  ])
+
+  const unpaired = detailFor(false)
+  assert.deepEqual(unpaired.memories.map(item => item.deleteAriaLabel), [
+    '删除欢乐时光，8月12⁠日，第 1\u00a0次，一起散步',
+    '删除欢乐时光，8月12⁠日，第 2\u00a0次，未写正文',
+    '删除欢乐时光，8月12⁠日，第 3\u00a0次，未写正文',
+    '删除欢乐时光，8月12⁠日，第 4\u00a0次，傍晚沿着河边慢慢走 聊了很多以后想去的地…'
+  ])
+
+  const solo = buildHomeCalendarState({
+    year: 2026,
+    month: 7,
+    periods: [],
+    memories: [{ _id: 'm-solo', date: '2026-08-12', note: '   ', createdByMe: true }],
+    today: '2026-08-13',
+    roomPaired: true
+  }).dayDetailsByDate['2026-08-12']
+  assert.equal(solo.memories[0].deleteAriaLabel, '删除欢乐时光，8月12⁠日，未写正文，我记的')
+})
+
 test('buildHomeCalendarState spells out a complete aria label for stacked markers', () => {
   const periods = [
     period('2026-01-01', '2026-01-05'),

@@ -928,8 +928,8 @@ const homePage = withPageVisibility({
 
   dayDetailForTap(e) {
     if (!this.isCurrentHomeRoom() || this.data.dayActionBusy) return null
-    const { monthPickerMounted, infoSheetMounted, selectedDayDetail, dayActionsPhase } = this.data
-    if (monthPickerMounted || infoSheetMounted || !acceptsPanelTap(dayActionsPhase, selectedDayDetail, e)) return null
+    const { confirmationMounted, monthPickerMounted, infoSheetMounted, selectedDayDetail, dayActionsPhase } = this.data
+    if (confirmationMounted || monthPickerMounted || infoSheetMounted || !acceptsPanelTap(dayActionsPhase, selectedDayDetail, e)) return null
     return selectedDayDetail.isFuture ? null : selectedDayDetail
   },
 
@@ -982,6 +982,56 @@ const homePage = withPageVisibility({
 
   closeDayActions() {
     homepageSheets(this).close('dayActions')
+  },
+
+  onDayMemoryDeleteTap(e) {
+    const detail = this.dayDetailForTap(e)
+    if (!detail || this.data.daySheetMode !== 'detail') return
+    const recordId = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id
+    if (!recordId || !detail.memories.some(row => row.recordId === recordId)) return
+    const recordsState = roomRecordsSync.getState()
+    const record = recordsState.collections.memories.records.find(item => (item._id || item.id) === recordId)
+    if (!record) return
+    const authorLabel = cycle.recordAuthorLabel(record, { paired: recordsState.roomPaired })
+    this._confirmationStartedAt = e && e.timeStamp
+    return this.runDayQuickDelete(record, authorLabel)
+  },
+
+  async runDayQuickDelete(record, authorLabel) {
+    const outcome = await recordCommands.quickDeleteMemory({
+      record,
+      authorLabel,
+      confirm: confirmation => homepageSheets(this).openConfirmation(confirmation),
+      isActive: () => !this.data.pageHidden && !this._unloaded,
+      onBusyChange: busy => this.setDayActionBusy(busy)
+    })
+    if (outcome && outcome.kind === 'success' && this.isCurrentHomeRoom() && this.data.dayActionsVisible) {
+      const currentDetail = this._dayDetailsByDate[this.data.selectedDate]
+      if (!currentDetail || currentDetail.periods.length + currentDetail.memories.length === 0) {
+        this.closeDayActions()
+      }
+    }
+    return outcome
+  },
+
+  onConfirmationAction(e) {
+    const action = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.action
+    if (this.data.pageHidden && action !== 'cancel') return
+    const startedAt = this._confirmationStartedAt
+    if (Number.isFinite(startedAt) && Number.isFinite(e && e.timeStamp) && e.timeStamp < startedAt) return
+    if (action !== 'cancel') {
+      if (this.data.confirmationPhase !== 'open') return
+      if (!this.isCurrentHomeRoom()) return
+    }
+    homepageSheets(this).confirmationAction(action)
+  },
+
+  onConfirmationMask() {
+    homepageSheets(this).cancelConfirmation()
+  },
+
+  onConfirmationClose() {
+    homepageSheets(this).cancelConfirmation()
   },
 
   noop() {},

@@ -225,15 +225,19 @@ test('day details wrap full notes below author and status, before tags in the na
   const wxss = readIndexWxss()
   const period = wxml.slice(
     wxml.indexOf('class="day-detail-row period-detail"'),
-    wxml.indexOf('class="day-detail-row memory-detail"')
+    wxml.indexOf('class="day-detail-memory-item"')
   )
   assert.match(period, /<text wx:if="\{\{item\.note\}\}" class="text-pair-desc detail-meta detail-note">\{\{item\.note\}\}<\/text>/)
+  assert.doesNotMatch(period, /onDayMemoryDeleteTap|detail-delete-btn/)
   const order = ['authorLabel', 'range', 'note', 'metaText'].map(key => period.indexOf('{{item.' + key + '}}'))
   assert.ok(order.every((position, i) => position >= 0 && (!i || position > order[i - 1])))
   const sheet = wxml.slice(wxml.indexOf('sheet-slide-dayActions'))
   const body = sheet.slice(sheet.indexOf('<scroll-view'), sheet.indexOf('</scroll-view>'))
   assert.match(body, /class="sheet-body" scroll-y="\{\{true\}\}"/)
-  for (const kind of ['period', 'memory']) assert.ok(body.includes('day-detail-row ' + kind + '-detail'))
+  assert.ok(body.includes('day-detail-row period-detail'))
+  assert.ok(body.includes('day-detail-memory-item'))
+  assert.match(body, /class="detail-row-main memory-detail \{\{dayActionBusy \? 'disabled' : ''\}\}"/)
+  assert.match(body, /class="detail-delete-btn \{\{dayActionBusy \? 'disabled' : ''\}\}"[\s\S]*?bindtap="onDayMemoryDeleteTap"[\s\S]*?aria-label="\{\{item\.deleteAriaLabel\}\}"/)
   for (const selector of ['.detail-note', '.memory-detail .detail-main']) {
     const note = ruleBody(wxss, selector)
     assert.match(note, /white-space:\s*pre-wrap/)
@@ -251,6 +255,9 @@ test('day sheet separates meanings from records or actions and centers compact a
   assert.match(ruleBody(wxss, '.sheet-action.disabled'), /opacity:/)
   assert.match(ruleBody(wxss, '.detail-main-empty'), /color:\s*var\(--text-secondary\)/)
   assert.match(ruleBody(wxss, '.detail-sequence'), /font-variant-numeric:\s*tabular-nums/)
+  const deleteBtn = ruleBody(wxss, '.detail-delete-btn')
+  assert.match(deleteBtn, /min-width:\s*max\(88rpx,\s*44px\)/)
+  assert.match(deleteBtn, /min-height:\s*max\(88rpx,\s*44px\)/)
 })
 
 test('the homepage status keeps its geometry and switches between content-fit and right-grouped layouts', () => {
@@ -563,6 +570,8 @@ test('a disabled month arrow is dimmed and does not press', () => {
 })
 
 test('homepage sheets keep mounted phases, inert leave, layer order and system back markup', () => {
+  const { readRaw } = require('./sourceFiles')
+  const rawWxml = readRaw('pages/index/index.wxml')
   const wxml = readIndexWxml()
   const wxss = readIndexWxss()
   assert.match(wxml, /wx:if="\{\{monthPickerMounted\}\}"/)
@@ -570,11 +579,17 @@ test('homepage sheets keep mounted phases, inert leave, layer order and system b
   assert.match(wxml, /wx:if="\{\{dayActionsMounted\}\}"[\s\S]*?sheet-\{\{dayActionsPhase\}\}/)
   assert.doesNotMatch(wxml, /toolsMenuMounted|toolsMenuPhase/)
   assert.match(wxml, /wx:if="\{\{infoSheetMounted\}\}"[\s\S]*?sheet-\{\{infoSheetPhase\}\}/)
+  assert.match(wxml, /wx:if="\{\{confirmationMounted\}\}"[\s\S]*?sheet-\{\{confirmationPhase\}\}/)
+  assert.match(rawWxml, /sheetId: 'monthPicker'[\s\S]*?sheetCovered: confirmationMounted \|\| infoSheetMounted/)
+  assert.match(rawWxml, /sheetId: 'dayActions'[\s\S]*?sheetCovered: confirmationMounted \|\| monthPickerMounted \|\| infoSheetMounted/)
+  assert.match(rawWxml, /sheetId: 'infoSheet'[\s\S]*?sheetCovered: confirmationMounted/)
+  assert.match(rawWxml, /sheetId: 'confirmation'[\s\S]*?sheetHostClass: 'home-confirmation-sheet'/)
   assert.match(ruleBody(wxss, '.day-sheet-mask.sheet-leaving'), /pointer-events:\s*none/)
   assert.match(ruleBody(wxss, '.sheet-slide.sheet-leaving'), /pointer-events:\s*none/)
   assert.match(ruleBody(wxss, '.sheet-host'), /z-index:\s*60/)
   assert.match(ruleBody(wxss, '.sheet-host.month-jump-mask'), /z-index:\s*62/)
   assert.match(ruleBody(wxss, '.sheet-host.calendar-info-sheet'), /z-index:\s*64/)
+  assert.match(ruleBody(wxss, '.sheet-host.home-confirmation-sheet'), /z-index:\s*66/)
   const container = /<page-container\b[^>]*>/.exec(wxml)
   assert.ok(container)
   assert.match(container[0], /wx:if="\{\{sheetExitGuard\}\}"/)
@@ -596,7 +611,7 @@ test('homepage sheets keep mounted phases, inert leave, layer order and system b
   }
   assert.doesNotMatch(wxml, /infoSheetHandoff|sheet-handoff/)
   const cancellations = wxml.match(/bindtouchcancel="\{\{sheetDrag\.touchCancel\}\}"/g) || []
-  assert.equal(cancellations.length, 3)
+  assert.equal(cancellations.length, 4)
 })
 
 test('month jump sheet uses a bounded year stepper and immediate month selection', () => {

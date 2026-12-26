@@ -19,6 +19,9 @@
 .sheet-host.calendar-info-sheet {
   z-index: 64;
 }
+.sheet-host.home-confirmation-sheet {
+  z-index: 66;
+}
 .day-sheet-mask {
   position: absolute;
   top: 0;

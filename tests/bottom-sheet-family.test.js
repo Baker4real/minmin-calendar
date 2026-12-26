@@ -8,7 +8,7 @@ const { renderWxmlAttribute, wxmlOpeningTags } = require('./wxmlTemplate')
 
 const repoRoot = path.join(__dirname, '..')
 const pages = [
-  ['pages/index/index.wxml', 3],
+  ['pages/index/index.wxml', 4],
   ['pages/settings/settings.wxml', 2],
   ['pages/period/edit/edit.wxml', 2],
   ['pages/memory/edit/edit.wxml', 2],
@@ -325,7 +325,7 @@ test('shared bottom sheet calls keep template data flat for the WXML compiler', 
   ]
   for (const field of forwarded) assert.ok(shared.includes(`${field}: ${field}`), `${field} is forwarded to the selected body template`)
 
-  for (const file of ['pages/settings/settings.wxml', 'pages/period/edit/edit.wxml', 'pages/memory/edit/edit.wxml', 'pages/bind/bind.wxml']) {
+  for (const file of ['pages/index/index.wxml', 'pages/settings/settings.wxml', 'pages/period/edit/edit.wxml', 'pages/memory/edit/edit.wxml', 'pages/bind/bind.wxml']) {
     const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
     const confirmationSheet = wxmlOpeningTags(raw).find(tag =>
       tag.tag === 'template' && tag.attrs.is === 'sharedBottomSheet' && (tag.attrs.data || '').includes("sheetId: 'confirmation'")

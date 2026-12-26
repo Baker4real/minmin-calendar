@@ -1793,12 +1793,12 @@ test('only the open panel accepts edits, dated actions and copies, never a tap q
   const home = await launch(app)
   await tap(app, home, 'onDayTap', { date: '2026-06-03' })
   for (const [id, open] of Object.entries(privatePanels)) {
-    const controls = id === 'dayActions' ? ['period-detail', 'memory-detail', 'sheet-action'] : ['copy-recap']
+    const controls = id === 'dayActions' ? ['period-detail', 'memory-detail', 'detail-delete-btn', 'sheet-action'] : ['copy-recap']
     function sendTaps(data) {
       const detail = data.selectedDayDetail
       for (const name of controls) {
         const node = tagWith(name)
-        const item = detail && ({ 'period-detail': detail.periods[0], 'memory-detail': detail.memories[0], 'sheet-action': detail.actions[0] })[name]
+        const item = detail && ({ 'period-detail': detail.periods[0], 'memory-detail': detail.memories[0], 'detail-delete-btn': detail.memories[0], 'sheet-action': detail.actions[0] })[name]
         const dataset = {}
         for (const [key, binding] of Object.entries(node.attrs)) {
           if (key.startsWith('data-')) dataset[key.slice(5)] = renderWxmlAttribute(binding, { ...data, item })
@@ -2187,6 +2187,7 @@ test('real WXS same-frame A→B→A resets keep each sheet latest clear signal',
     app.viewStyle(home, '.sheet-slide-dayActions').transform
   ], ['', '', ''], 'no same-frame clear may be overwritten by another sheet or an older reset')
   assert.deepEqual(home.data.sheetDragClear, {
+    confirmation: { token: 0, action: '', sheet: 'confirmation' },
     monthPicker: { token: 2, action: 'reset', sheet: 'monthPicker' },
     dayActions: { token: 1, action: 'reset', sheet: 'dayActions' },
     infoSheet: { token: 1, action: 'close', sheet: 'infoSheet' }

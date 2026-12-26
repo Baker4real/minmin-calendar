@@ -40,7 +40,20 @@ function leaveSheet(page, lifecycle, extra) {
 
 // 行顺序就是系统返回优先级。拖拽使用同一个 name，关闭按钮、拖拽与系统返回共用 close。
 // 生命周期键只有固定后缀：<name>Visible / <name>Mounted / <name>Phase。
+const CONFIRMATION_CLEAR = {
+  confirmationName: '',
+  confirmationTitle: '',
+  confirmationDateText: '',
+  confirmationContent: '',
+  confirmationActions: [],
+  confirmationHasDanger: false
+}
+
 const registry = [
+  {
+    name: 'confirmation',
+    clear: CONFIRMATION_CLEAR
+  },
   {
     name: 'infoSheet',
     clear: { infoSheetMode: '', infoSheetName: '' },
@@ -81,7 +94,7 @@ function decorate(page, patch) {
 }
 
 function homepageSheetData() {
-  const data = { pageObscured: false, sheetExitGuard: false, sheetDragClear: {} }
+  const data = { pageObscured: false, sheetExitGuard: false, sheetDragClear: {}, ...CONFIRMATION_CLEAR }
   for (const entry of registry) {
     data[entry.visibleKey] = false
     data[entry.mountedKey] = false
@@ -98,7 +111,27 @@ function homepageSheets(page) {
       lifecycle: createSheetLifecycle({ ...entry, decorate })
     }))
     const find = name => sheets.find(entry => entry.name === name)
-    const close = (entry, extra = {}) => entry.close(page, entry.lifecycle, extra)
+    let pendingConfirmation = null
+    const settleConfirmation = value => {
+      const resolve = pendingConfirmation
+      pendingConfirmation = null
+      if (resolve) resolve(value)
+    }
+    const finishConfirmation = (entry, value, extra = {}) => {
+      if (!entry.lifecycle.isMounted(page)) {
+        settleConfirmation(value)
+        return
+      }
+      if (page.data[entry.phaseKey] === 'leaving') return
+      entry.lifecycle.leave(page, () => {
+        page.setData(CONFIRMATION_CLEAR)
+        settleConfirmation(value)
+      }, extra)
+    }
+    const close = (entry, extra = {}) => {
+      if (entry.name === 'confirmation') return finishConfirmation(entry, null, extra)
+      return entry.close(page, entry.lifecycle, extra)
+    }
     const dragClearPatch = (entry, action) => {
       const current = page.data.sheetDragClear
       return {
@@ -113,18 +146,41 @@ function homepageSheets(page) {
         const patch = {}
         for (const entry of sheets) {
           if (!entry.lifecycle.isMounted(page)) continue
-          if (all || entry.name === 'dayActions' || (entry.name === 'infoSheet' && page.data.infoSheetMode === 'recap')) {
+          if (all || entry.name === 'confirmation' || entry.name === 'dayActions' || (entry.name === 'infoSheet' && page.data.infoSheetMode === 'recap')) {
             Object.assign(patch, entry.lifecycle.dismissPatch(), entry.clear)
           }
         }
         if (Object.keys(patch).length) {
           page.setData(decoratePage(page, { ...patch, selectedDayDetail: null, monthlyRecap: null }))
         }
+        settleConfirmation(null)
       },
       open(name, extra) {
         if (page.data.pageHidden) return
         find(name).lifecycle.open(page, extra)
         if (name === 'infoSheet') renderVinyl(page)
+      },
+      openConfirmation({ name, title, dateText = '', content, actions }) {
+        if (page.data.pageHidden) return Promise.resolve(null)
+        settleConfirmation(null)
+        const entry = find('confirmation')
+        return new Promise(resolve => {
+          pendingConfirmation = resolve
+          entry.lifecycle.open(page, {
+            confirmationName: name,
+            confirmationTitle: title,
+            confirmationDateText: dateText,
+            confirmationContent: content,
+            confirmationActions: actions,
+            confirmationHasDanger: Array.isArray(actions) && actions.some(action => action && action.kind === 'danger')
+          })
+        })
+      },
+      confirmationAction(id) {
+        finishConfirmation(find('confirmation'), id === 'cancel' ? null : id)
+      },
+      cancelConfirmation() {
+        finishConfirmation(find('confirmation'), null)
       },
       refreshVinyl() {
         renderVinyl(page)
