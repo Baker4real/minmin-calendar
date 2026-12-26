@@ -1645,6 +1645,12 @@ test('legend items use the same marker description the calendar cells draw', () 
   assert.match(legend.period.text, /不详.*起点/)
 
   assert.equal(legend.memory.isMemory, true)
+  assert.equal(legend.memory.memoryCount, 2)
+  assert.equal(legend.memory.memoryCountLabel, '2')
+  assert.match(legend.memory.text, /单次.*一颗心/)
+  assert.match(legend.memory.text, /多次.*次数/)
+  assert.match(legend.memory.text, /9\+/)
+  assert.doesNotMatch(legend.memory.text, /只显示一颗/)
   assert.equal(legend.predict.isPredict, true)
   assert.equal(legend.predict.title, '下次可能开始的日子')
   assert.match(legend.predict.text, /估算.*不是经期记录/)
@@ -2235,6 +2241,61 @@ test('buildHomeCalendarState merges overlapping periods with owner attribution a
   assert.equal(aug10.isOngoingPeriod, true)
   assert.equal(aug10.periodOpenEnd, true)
   assert.equal(ongoingWins.dayDetailsByDate['2026-08-10'].periods.length, 2)
+})
+
+test('same-day memory counts project 0/1/2/9/10 badges, exact privacy-safe ARIA and updated legend', () => {
+  const nbsp = String.fromCharCode(0x00a0)
+  const cases = [
+    { count: 0, isMemory: false, label: '', ariaSuffix: '' },
+    { count: 1, isMemory: true, label: '', ariaSuffix: ' 欢乐时光' },
+    { count: 2, isMemory: true, label: '2', ariaSuffix: ` 欢乐时光 2${nbsp}条` },
+    { count: 9, isMemory: true, label: '9', ariaSuffix: ` 欢乐时光 9${nbsp}条` },
+    { count: 10, isMemory: true, label: '9+', ariaSuffix: ` 欢乐时光 10${nbsp}条` }
+  ]
+
+  for (const scenario of cases) {
+    const memories = Array.from({ length: scenario.count }, (_, index) => ({
+      _id: `mem-${scenario.count}-${index}`,
+      date: '2026-06-12',
+      note: `私密备注${index + 1}`,
+      createdByMe: index % 2 === 0
+    }))
+    const state = buildHomeCalendarState({
+      year: 2026,
+      month: 5,
+      today: '2026-06-22',
+      roomPaired: true,
+      periods: [{ _id: 'p-secret', startDate: '2026-06-01', endDate: '2026-06-05', flow: 'heavy', symptoms: ['cramps'], note: '私密经期' }],
+      memories
+    })
+    const day = state.days.find(item => item.date === '2026-06-12')
+    assert.equal(day.isMemory, scenario.isMemory, `count=${scenario.count} isMemory`)
+    assert.equal(day.memoryCount, scenario.count, `count=${scenario.count} memoryCount`)
+    assert.equal(day.memoryCountLabel, scenario.label, `count=${scenario.count} memoryCountLabel`)
+    assert.equal(day.ariaLabel, `6月12⁠日 周五 四月廿七${scenario.ariaSuffix}`, `count=${scenario.count} ariaLabel`)
+    assert.doesNotMatch(day.ariaLabel, /9\+|私密|我记的|TA 记的|经量|heavy|cramps|腹痛/, `count=${scenario.count} privacy`)
+
+    const empty = state.days.find(item => item.isEmpty)
+    assert.equal(empty.ariaLabel, '')
+    assert.equal(empty.memoryCount, undefined)
+  }
+
+  // Coexistence on a period + multi-memory day still reads exact count without leaking flow/symptoms/note/author
+  const stacked = buildHomeCalendarState({
+    year: 2026,
+    month: 5,
+    today: '2026-06-22',
+    roomPaired: true,
+    periods: [{ _id: 'p-1', startDate: '2026-06-01', endDate: '2026-06-05', flow: 'heavy', symptoms: ['cramps'], note: '私密经期' }],
+    memories: Array.from({ length: 10 }, (_, index) => ({
+      _id: `m-${index}`, date: '2026-06-03', note: `秘密${index}`, createdByMe: false
+    }))
+  })
+  const june3 = stacked.days.find(item => item.date === '2026-06-03')
+  assert.equal(june3.memoryCount, 10)
+  assert.equal(june3.memoryCountLabel, '9+')
+  assert.equal(june3.ariaLabel, `6月3⁠日 周三 四月十八 经期第 3${nbsp}天 欢乐时光 10${nbsp}条`)
+  assert.doesNotMatch(june3.ariaLabel, /9\+|秘密|私密|我记的|TA 记的|经量|量多|腹痛|cramps/)
 })
 
 function segmentRow(state, startDate, endDate) {

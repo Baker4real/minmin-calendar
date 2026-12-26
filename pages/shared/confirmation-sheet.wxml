@@ -192,8 +192,11 @@
       <text wx:if="{{item.holidayName}}" class="day-tag holiday-tag">{{item.holidayShortName || item.holidayName}}</text>
       <text wx:elif="{{item.isWorkday}}" class="day-tag workday-tag">班</text>
     </view>
-    <view class="day-marks">
-      <view wx:if="{{item.isMemory}}" class="mark memory-mark memory-facet"></view>
+    <view class="day-marks{{item.memoryCountLabel && item.isPredict ? ' day-marks-crowded' : ''}}{{item.memoryCountLabel == '9+' && item.isPredict ? ' day-marks-crowded-wide' : ''}}">
+      <view wx:if="{{item.isMemory}}" class="mark memory-mark{{item.memoryCountLabel ? ' memory-mark-counted' : ''}}">
+        <view class="memory-mark-icon memory-facet"></view>
+        <text wx:if="{{item.memoryCountLabel}}" class="memory-count">{{item.memoryCountLabel}}</text>
+      </view>
       <view wx:if="{{item.isPredict}}" class="mark predict-mark">预</view>
     </view>
   </view>

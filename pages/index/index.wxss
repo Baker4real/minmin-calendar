@@ -1170,13 +1170,42 @@ button.home-share-invite {
 
 /* Memory Mark */
 .memory-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2rpx;
   font-size: var(--font-size-calendar-micro);
   line-height: 1;
-  width: 1em;
+  width: auto;
   height: 1em;
   flex-shrink: 0;
   border-radius: 0;
   transform: translateY(6rpx);
+}
+.memory-mark-icon {
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+}
+.memory-count {
+  font-size: var(--font-size-calendar-micro);
+  font-weight: var(--font-weight-assist);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-memory);
+  white-space: nowrap;
+}
+.day-marks.day-marks-crowded {
+  gap: 2rpx;
+}
+.day-marks.day-marks-crowded .memory-mark {
+  gap: 0;
+}
+.day-marks.day-marks-crowded-wide .memory-mark-icon {
+  width: 20rpx;
+  height: 20rpx;
+}
+.day-marks.day-marks-crowded-wide .predict-mark {
+  padding: 0 6rpx;
 }
 .memory-facet {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%239DE2CF' d='M12 22 1 11 0 7 4 2H9L12 5 15 2H20L24 7 23 11Z'/%3E%3Cpath fill='%23E3F3EB' d='M0 7 4 2H9L12 5 7 10ZM12 5 20 2 17 10Z'/%3E%3Cpath fill='%23143A32' opacity='.26' d='M12 22 17 10 24 7 23 11ZM0 7 7 10 12 22 1 11Z'/%3E%3C/svg%3E") center / contain no-repeat;

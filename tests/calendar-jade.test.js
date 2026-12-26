@@ -237,8 +237,59 @@ test('Jade shortens only exceptional historical holiday labels while readers and
       const tags = [...cell.matchAll(/holiday-tag[^>]*>([^<]+)/g)].map(match => match[1])
       assert.ok(tags.includes(short))
       assert.ok(!tags.includes(full))
-      assert.ok(square(state, day, calendarDensity).label.endsWith(full))
-      assert.ok(state.dayDetailsByDate[date].subtitle.endsWith(full))
+      assert.equal(square(state, day, calendarDensity).label.endsWith(full), true)
+      assert.equal(state.dayDetailsByDate[date].subtitle.endsWith(full), true)
     }
+  }
+})
+
+test('Jade day cells render single heart, 2-9 counts, 9+ overflow and crowded mark classes while keeping exact ARIA', () => {
+  const counts = [
+    { day: 6, count: 0, expectedCountText: '', crowded: false, crowdedWide: false },
+    { day: 7, count: 1, expectedCountText: '', crowded: false, crowdedWide: false },
+    { day: 8, count: 2, expectedCountText: '2', crowded: false, crowdedWide: false },
+    { day: 9, count: 9, expectedCountText: '9', crowded: false, crowdedWide: false },
+    { day: 10, count: 10, expectedCountText: '9+', crowded: false, crowdedWide: false },
+    { day: 29, count: 2, expectedCountText: '2', crowded: true, crowdedWide: false },
+    { day: 30, count: 10, expectedCountText: '9+', crowded: true, crowdedWide: true }
+  ]
+  const example = jadeCalendar()
+  const memories = counts.flatMap(({ day, count }) =>
+    Array.from({ length: count }, (_, index) => ({
+      _id: `c-${day}-${index}`,
+      date: `2026-06-${String(day).padStart(2, '0')}`,
+      note: `私密正文${day}-${index}`,
+      createdByMe: index % 2 === 0
+    }))
+  )
+  const state = buildHomeCalendarState({ ...example, year: 2026, month: 5, roomPaired: true, memories })
+  for (const density of ['compact', 'full']) {
+    const markup = gridMarkup({ ...state, calendarDensity: density, calendarRowHeightPx: 80 })
+    for (const scenario of counts) {
+      const date = `2026-06-${String(scenario.day).padStart(2, '0')}`
+      const { marks, label } = square(state, scenario.day, density)
+      assert.equal(marks.includes('memory-mark'), scenario.count > 0, `${density} day ${scenario.day}`)
+      assert.equal(marks.includes('memory-facet'), scenario.count > 0, `${density} day ${scenario.day}`)
+      assert.equal(marks.includes('memory-count'), scenario.count >= 2, `${density} day ${scenario.day}`)
+      assert.equal(marks.includes('day-marks-crowded'), scenario.crowded, `${density} day ${scenario.day}`)
+      assert.equal(marks.includes('day-marks-crowded-wide'), scenario.crowdedWide, `${density} day ${scenario.day}`)
+      const cellMatch = new RegExp(`data-date="${date}"[\\s\\S]*?(?=class="day-cell |$)`).exec(markup)
+      assert.ok(cellMatch, `expected rendered cell for ${date}`)
+      const countMatch = /class="memory-count"[^>]*>([^<]*)<\/span>/.exec(cellMatch[0])
+      assert.equal(countMatch ? countMatch[1] : '', scenario.expectedCountText, `${density} day ${scenario.day} count text`)
+      if (scenario.count >= 2) {
+        assert.match(label, new RegExp(`欢乐时光 ${scenario.count}\\s*条`), `${density} day ${scenario.day} exact ARIA`)
+      }
+      assert.doesNotMatch(label, /9\+|私密正文|我记的|TA 记的/)
+    }
+  }
+  const { legendItems } = state
+  const memoryLegend = legendItems.find(item => item.key === 'memory')
+  assert.equal(memoryLegend.memoryCountLabel, '2')
+  for (const calendarDensity of ['compact', 'full']) {
+    const classes = painted(legend, { item: memoryLegend, calendarDensity })
+    assert.ok(classes.includes('memory-mark'))
+    assert.ok(classes.includes('memory-facet'))
+    assert.ok(classes.includes('memory-count'))
   }
 })

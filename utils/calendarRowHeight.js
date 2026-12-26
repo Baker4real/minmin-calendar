@@ -86,8 +86,8 @@ function cellContentMinRpx(layout) {
   return cell.paddingTop + stack + Math.max(cell.paddingBottom, overhang + EDGE_CLEARANCE_RPX)
 }
 
-// 合并信息行的横向账本：节日/调休胶囊 + 4rpx + ♥ /「预」须放进一列（格子没有水平内边距）。
-// 字宽按 1em 上限算，宁可少合并也不裁切。只有节日或只有标记的日子与常规清爽格对应那一行同宽，不挡合并。
+// 合并信息行的横向账本：节日/调休胶囊 + 4rpx + ♥（含可选同日计数）/「预」须放进一列（格子没有水平内边距）。
+// 字宽按上限算（CJK 1em、数字 0.6em、加号 0.7em），宁可少合并也不裁切。只有节日或只有标记的日子与常规清爽格对应那一行同宽，不挡合并。
 const INFO_ROW_RPX = {
   contentPadding: 24,
   gridPadding: 10,
@@ -95,6 +95,8 @@ const INFO_ROW_RPX = {
   tagFont: 24,
   tagPadding: 8,
   heart: 24,
+  memoryCountFont: 24,
+  memoryCountGap: 2,
   predictFont: 26,
   predictPadding: 10,
   predictMinWidth: 36,
@@ -102,6 +104,15 @@ const INFO_ROW_RPX = {
   infoGap: 4
 }
 const INFO_ROW_BORDER_PX = { grid: 1, workday: 1, predict: 1 }
+
+function memoryCountLabelOf(day) {
+  if (!day || (!day.isMemory && !(day.memoryCount > 0))) return ''
+  if (typeof day.memoryCountLabel === 'string' && day.memoryCountLabel) return day.memoryCountLabel
+  const count = Number(day.memoryCount) || 0
+  if (count > 9) return '9+'
+  if (count >= 2) return String(count)
+  return ''
+}
 
 function infoRowFits(day, viewportWidth) {
   if (!day || day.isEmpty) return true
@@ -111,7 +122,13 @@ function infoRowFits(day, viewportWidth) {
   const tagPx = tagChars
     ? (tagChars * infoRpx.tagFont + 2 * infoRpx.tagPadding) * pxPerRpx + (day.holidayName ? 0 : 2 * INFO_ROW_BORDER_PX.workday)
     : 0
-  const heartPx = day.isMemory ? infoRpx.heart * pxPerRpx : 0
+  const countLabel = memoryCountLabelOf(day)
+  const countCharsRpx = countLabel
+    ? Array.from(countLabel).reduce((sum, ch) => sum + (/\d/.test(ch) ? 0.6 : 0.7), 0) * infoRpx.memoryCountFont
+    : 0
+  const heartPx = (day.isMemory || countLabel)
+    ? (infoRpx.heart + (countLabel ? infoRpx.memoryCountGap + countCharsRpx : 0)) * pxPerRpx
+    : 0
   const predictPx = day.isPredict
     ? Math.max(
       infoRpx.predictMinWidth * pxPerRpx,

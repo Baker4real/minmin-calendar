@@ -189,3 +189,73 @@ test('recap sheet subtitle appends the disc-scrubbing hint only when vinylReady 
     assert.equal(subtitleOf(surface.data()), '2026年6月', `${label} omits the disc-scrubbing hint`)
   }
 })
+
+test('vinyl draws one heart anchor with count badges for multi-entry days, scrubs to entry 1, steps sequentially and survives canvas failure', async t => {
+  const nbsp = String.fromCharCode(0x00a0)
+  const records = {
+    today: '2026-06-22',
+    periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-03', status: 'known-end' }],
+    memories: [
+      { _id: 'm1', date: '2026-06-05', note: '单条散步' },
+      { _id: 'm2a', date: '2026-06-12', note: '清晨咖啡' },
+      { _id: 'm2b', date: '2026-06-12', note: '' },
+      ...Array.from({ length: 10 }, (_, i) => ({
+        _id: `m10-${i + 1}`,
+        date: '2026-06-20',
+        note: i === 0 ? '第十天首次' : i === 9 ? '第十天末次' : ''
+      }))
+    ]
+  }
+
+  const surface = await openSurface(t, { records })
+  await surface.open()
+  const recap = surface.data().monthlyRecap
+  assert.equal(recap.vinylReady, true)
+  assert.deepEqual(recap.vinyl.hearts, [
+    { day: 5, count: 1 },
+    { day: 12, count: 2 },
+    { day: 20, count: 10 }
+  ])
+  assert.doesNotMatch(JSON.stringify(surface.commands), /fillText|strokeText|清晨咖啡|第十天首次/)
+  // Scrubbing pointer to day 12 lands on its first entry (第 1 次), then stepping moves through 第 2 次 and day 20's 第 1..10 次
+  await surface.home.seekRecap({ revision: recap.revision, day: 12 })
+  await surface.app.settle()
+  assert.equal(surface.data().monthlyRecap.cursor.index, 2)
+  assert.equal(surface.data().monthlyRecap.cursor.status, '12日 · 3 / 14')
+  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`12日，第3条，共14条，欢乐时光：6月12⁠日，第 1${nbsp}次，清晨咖啡`))
+
+  await surface.tap('stepRecap', { step: 1, revision: recap.revision })
+  assert.equal(surface.data().monthlyRecap.cursor.index, 3)
+  assert.equal(surface.data().monthlyRecap.cursor.status, '12日 · 4 / 14')
+  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`12日，第4条，共14条，欢乐时光：6月12⁠日，第 2${nbsp}次，未写正文`))
+
+  // Scrubbing to 10-entry day 20 lands on 第 1 次, then next steps to 第 2 次
+  await surface.home.seekRecap({ revision: recap.revision, day: 20 })
+  await surface.app.settle()
+  assert.equal(surface.data().monthlyRecap.cursor.index, 4)
+  assert.equal(surface.data().monthlyRecap.cursor.status, '20日 · 5 / 14')
+  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`第 1${nbsp}次，第十天首次`))
+
+  await surface.tap('stepRecap', { step: 1, revision: recap.revision })
+  assert.equal(surface.data().monthlyRecap.cursor.index, 5)
+  assert.equal(surface.data().monthlyRecap.cursor.status, '20日 · 6 / 14')
+  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`第 2${nbsp}次，未写正文`))
+
+  await surface.tap('stepRecap', { step: -1, revision: recap.revision })
+  assert.equal(surface.data().monthlyRecap.cursor.index, 4)
+  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`第 1${nbsp}次，第十天首次`))
+
+  // Canvas failure still preserves full text recap and sequential stepping across same-day entries
+  const fallback = await openSurface(t, { records, failure: 'node' })
+  await fallback.open()
+  const fbRecap = fallback.data().monthlyRecap
+  assert.equal(fbRecap.vinyl, null)
+  assert.equal(fbRecap.highlightItems.length, 14)
+  await fallback.tap('stepRecap', { step: 1, revision: fbRecap.revision })
+  await fallback.tap('stepRecap', { step: 1, revision: fbRecap.revision })
+  assert.equal(fallback.data().monthlyRecap.cursor.index, 2)
+  assert.match(fallback.data().monthlyRecap.cursor.label, new RegExp(`第 1${nbsp}次，清晨咖啡`))
+  await fallback.tap('stepRecap', { step: 1, revision: fbRecap.revision })
+  assert.equal(fallback.data().monthlyRecap.cursor.index, 3)
+  assert.match(fallback.data().monthlyRecap.cursor.label, new RegExp(`第 2${nbsp}次，未写正文`))
+})
