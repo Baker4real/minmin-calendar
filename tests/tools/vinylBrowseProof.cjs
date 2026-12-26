@@ -181,7 +181,7 @@ async function run(browser, width, fallback) {
       await drag()
       await finger('touchEnd')
       assert.equal(await status.textContent(), '12日 · 3 / 6')
-      assert.equal(await page.locator('.vinyl-current .recap-highlight').textContent(), '河边的月亮')
+      assert.equal(await page.locator('.vinyl-current .recap-highlight').textContent(), '第 1\u00a0次，河边的月亮')
       const final = await pixel(await screenshot('commit'), 132)
       assert.ok(final.every(n => n > 210))
       Object.assign(geometry, { diameter: box.width, original, preview, final })

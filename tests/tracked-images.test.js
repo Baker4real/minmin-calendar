@@ -197,6 +197,14 @@ const ALLOWED_IMAGES = {
   'docs/evidence/issue-297/settings-help-close-390x844.png': '设置使用说明裁剪：固定主题与共享圆形关闭钮，没有记录数据',
   'docs/evidence/issue-329/silk-comparison.png': '流光丝缎选稿前后对照，日期与心形来自离线虚构六月样例',
   'docs/evidence/issue-329/home-and-recap.png': '首页与月度唱片设计稿，日期、经期与欢乐时光正文均为虚构，不含真实房间数据',
+  // #347（#348–#353）：2026-12-27 当前模拟器逻辑视口 390×762（首页）/ 390×844（编辑页），compiled-module-challenge 确认为 current，
+  // 全部使用 ABC123 / standin-* 替身数据，不含真实房间、真实日期或真实备注。
+  'docs/evidence/issue-347/home-counts-compact.png': '清爽密度首页日历替身图：单条薄荷心、2条显示♥2、10条显示♥9+、经期丝缎与今天胶囊均来自替身记录',
+  'docs/evidence/issue-347/home-counts-full.png': '完整密度首页日历替身图：农历与♥、♥2、♥9+、经期丝缎与今天胶囊共存无裁切，均来自替身记录',
+  'docs/evidence/issue-347/home-recap-vinyl.png': '本月小结月度唱片替身图：同日多条保持单心锚点并带2/9+高对比矢量计数徽标，明细来自替身记录',
+  'docs/evidence/issue-347/home-day-detail-split.png': '首页当日详情双热区替身图：同日两条欢乐时光带第1/2次、作者、未写正文、左侧编辑与右侧45px独立删除键及快速记一次',
+  'docs/evidence/issue-347/home-confirm-stacked.png': '首页当日详情叠起应用内删除确认层替身图：日期与同日次序、未写正文、作者与共享删除后果，不含真实记录',
+  'docs/evidence/issue-347/memory-edit-first-screen.png': '编辑已有欢乐时光首屏替身图：顶部改日期、短备注写作区、底部删除此记录与固定保存栏同屏完整可见，无真实记录',
 }
 
 // 读 index 而不是工作区：提交钩子里跑时，读到的正是这次要提交的文件。

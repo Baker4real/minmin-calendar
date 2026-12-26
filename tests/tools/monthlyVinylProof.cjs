@@ -159,11 +159,16 @@ async function compareGrooves(page, width, reference) {
   junePixels(extra.sample)
   const changed = (before, after) => before.flatMap((value, i) => value === after[i] ? [] : [i + 1])
   assert.deepEqual(changed(inner, grooves(extra.sample, true)), [12])
-  assert.deepEqual(changed(outer, grooves(extra.sample, false)), [])
+  // Day 12's count badge sits at r=0.246 inside the outer sample band; updating 2 -> 3 changes day 12 only.
+  assert.deepEqual(changed(outer, grooves(extra.sample, false)), [12])
   records.periods[0].endDate = '2026-06-06'
   const extended = await show(page, 'longer', { width, records })
   assert.deepEqual(changed(grooves(extra.sample, true), grooves(extended.sample, true)), [])
-  assert.deepEqual(changed(outer, grooves(extended.sample, false)), [1, 2, 3, 4, 5, 6])
+  assert.deepEqual(changed(grooves(extra.sample, false), grooves(extended.sample, false)), [1, 2, 3, 4, 5, 6])
+  const tenRecords = jadeCalendar()
+  for (let i = 3; i <= 10; i++) tenRecords.memories.push({ _id: `m-${i}`, date: '2026-06-12', note: `第${i}条` })
+  const ten = await show(page, 'ten', { width, records: tenRecords })
+  junePixels(ten.sample)
 }
 
 function junePixels(sample) {
