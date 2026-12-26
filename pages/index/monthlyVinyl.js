@@ -2,8 +2,8 @@ const TURN = Math.PI * 2
 const TOP = -Math.PI / 2
 const CORAL = '#FFAB9F'
 const MINT = '#9DE2CF'
-
 const PEARL = '#E3F3EB'
+const INK = '#0A1B1B'
 
 // The two edges of each fan gather into a bright fold. Stagger the peaks
 // and the inner ends to let the adjoining colour show through.
@@ -140,10 +140,11 @@ function drawMonthlyVinyl({ node, width }, pixelRatio, vinyl) {
       ctx.stroke()
     }
   }
-  for (const { day } of hearts) {
-    const x = 295 * Math.cos(angle(day))
-    const y = 295 * Math.sin(angle(day))
-    ctx.fillStyle = '#0A1B1B'
+  for (const { day, count = 1 } of hearts) {
+    const theta = angle(day)
+    const x = 295 * Math.cos(theta)
+    const y = 295 * Math.sin(theta)
+    ctx.fillStyle = INK
     ctx.beginPath()
     ctx.arc(x, y, 32, 0, TURN)
     ctx.fill()
@@ -153,7 +154,126 @@ function drawMonthlyVinyl({ node, width }, pixelRatio, vinyl) {
     ctx.bezierCurveTo(x - 55, y - 10, x - 15, y - 37, x, y - 14)
     ctx.bezierCurveTo(x + 15, y - 37, x + 55, y - 10, x, y + 23)
     ctx.fill()
+    drawHeartCountBadge(ctx, theta, count)
   }
+}
+
+function countBadgeLabel(count) {
+  if (count > 9) return '9+'
+  if (count >= 2) return String(count)
+  return ''
+}
+
+function drawBadgePill(ctx, cx, cy, width, height) {
+  const radius = height / 2
+  const halfFlat = Math.max(0, width / 2 - radius)
+  ctx.fillStyle = INK
+  ctx.strokeStyle = MINT
+  ctx.lineWidth = 2.6
+  ctx.beginPath()
+  if (halfFlat === 0) {
+    ctx.arc(cx, cy, radius, 0, TURN)
+  } else {
+    ctx.arc(cx - halfFlat, cy, radius, Math.PI / 2, Math.PI * 1.5)
+    ctx.arc(cx + halfFlat, cy, radius, -Math.PI / 2, Math.PI / 2)
+    ctx.closePath()
+  }
+  ctx.fill()
+  ctx.stroke()
+}
+
+// 矢量路径绘制正立数字（2–9 与 9+），避免 Canvas 文本字体差异并守住零文本绘制边界。
+function drawVectorGlyph(ctx, glyph, cx, cy, scale = 1) {
+  const s = scale
+  if (glyph === '2') {
+    ctx.beginPath()
+    ctx.arc(cx, cy - 4.8 * s, 5.6 * s, Math.PI * 1.05, Math.PI * 0.16)
+    ctx.lineTo(cx - 5.8 * s, cy + 10.2 * s)
+    ctx.lineTo(cx + 6.0 * s, cy + 10.2 * s)
+    ctx.stroke()
+  } else if (glyph === '3') {
+    ctx.beginPath()
+    ctx.arc(cx - 0.3 * s, cy - 5.0 * s, 5.1 * s, -Math.PI * 0.84, Math.PI * 0.5)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(cx - 0.3 * s, cy + 5.0 * s, 5.5 * s, -Math.PI * 0.5, Math.PI * 0.86)
+    ctx.stroke()
+  } else if (glyph === '4') {
+    ctx.beginPath()
+    ctx.moveTo(cx + 3.0 * s, cy - 10.2 * s)
+    ctx.lineTo(cx - 6.4 * s, cy + 3.4 * s)
+    ctx.lineTo(cx + 6.8 * s, cy + 3.4 * s)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(cx + 3.0 * s, cy - 10.2 * s)
+    ctx.lineTo(cx + 3.0 * s, cy + 10.2 * s)
+    ctx.stroke()
+  } else if (glyph === '5') {
+    ctx.beginPath()
+    ctx.moveTo(cx + 5.6 * s, cy - 10.2 * s)
+    ctx.lineTo(cx - 4.8 * s, cy - 10.2 * s)
+    ctx.lineTo(cx - 5.4 * s, cy - 1.4 * s)
+    ctx.arc(cx - 0.2 * s, cy + 4.2 * s, 5.9 * s, -Math.PI * 0.72, Math.PI * 0.84)
+    ctx.stroke()
+  } else if (glyph === '6') {
+    ctx.beginPath()
+    ctx.arc(cx, cy + 4.2 * s, 5.9 * s, 0, TURN)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(cx + 7.6 * s, cy + 4.2 * s, 13.5 * s, Math.PI, Math.PI * 1.42)
+    ctx.stroke()
+  } else if (glyph === '7') {
+    ctx.beginPath()
+    ctx.moveTo(cx - 6.0 * s, cy - 10.2 * s)
+    ctx.lineTo(cx + 6.0 * s, cy - 10.2 * s)
+    ctx.lineTo(cx - 1.8 * s, cy + 10.2 * s)
+    ctx.stroke()
+  } else if (glyph === '8') {
+    ctx.beginPath()
+    ctx.arc(cx, cy - 5.2 * s, 4.9 * s, 0, TURN)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(cx, cy + 4.7 * s, 5.5 * s, 0, TURN)
+    ctx.stroke()
+  } else if (glyph === '9') {
+    ctx.beginPath()
+    ctx.arc(cx, cy - 4.2 * s, 5.9 * s, 0, TURN)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(cx - 7.6 * s, cy - 4.2 * s, 13.5 * s, 0, Math.PI * 0.42)
+    ctx.stroke()
+  } else if (glyph === '+') {
+    ctx.beginPath()
+    ctx.moveTo(cx - 5.2 * s, cy)
+    ctx.lineTo(cx + 5.2 * s, cy)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(cx, cy - 5.2 * s)
+    ctx.lineTo(cx, cy + 5.2 * s)
+    ctx.stroke()
+  }
+}
+
+function drawHeartCountBadge(ctx, theta, count) {
+  const label = countBadgeLabel(count)
+  if (!label) return
+  const bx = 246 * Math.cos(theta)
+  const by = 246 * Math.sin(theta)
+  const wide = label.length > 1
+  ctx.save()
+  ctx.globalAlpha = 1
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  drawBadgePill(ctx, bx, by, wide ? 48 : 40, wide ? 36 : 40)
+  ctx.strokeStyle = PEARL
+  ctx.lineWidth = wide ? 3.8 : 4.2
+  if (wide) {
+    drawVectorGlyph(ctx, '9', bx - 8.2, by, 0.92)
+    drawVectorGlyph(ctx, '+', bx + 9.2, by, 0.92)
+  } else {
+    drawVectorGlyph(ctx, label, bx, by, 1)
+  }
+  ctx.restore()
 }
 
 function vinylCursor(recap, index, day = recap.detailRanges[index]?.startDay || 1) {

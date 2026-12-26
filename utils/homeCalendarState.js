@@ -41,9 +41,9 @@ const CALENDAR_LEGEND_ITEMS = [
   {
     key: 'memory',
     title: '欢乐时光',
-    text: '有欢乐时光的日子会有一颗心，同一天记几条也只显示一颗。',
+    text: '有欢乐时光的日子单次显示一颗心，同一天记多次会在心旁显示次数（超过 9 次显示 9+）。',
     cellClass: 'memory',
-    day: 16, lunarCellText: '初二', isMemory: true
+    day: 16, lunarCellText: '初二', isMemory: true, memoryCount: 2, memoryCountLabel: '2'
   },
   {
     key: 'predict',
@@ -338,24 +338,35 @@ function recordFeedbackKind(collection, previous, saved, mode) {
   return periodCoverage.getPeriodStatus(previous) !== 'known-end' && periodCoverage.getPeriodStatus(saved) === 'known-end' ? 'period' : ''
 }
 
+function formatMemoryCountLabel(count) {
+  if (count > 9) return '9+'
+  if (count >= 2) return String(count)
+  return ''
+}
+
 function buildHomeCalendarDays({ year, month, periods, memories, predictionWindow, today, periodsSynced }) {
   const periodRuns = periodCoverage.buildMergedPeriodRuns(periods, today)
-  const memoryDates = new Set(memories
-    .map(memory => memory.date)
-    .filter(isDateString))
+  const memoryCounts = new Map()
+  for (const memory of memories) {
+    if (!memory || !isDateString(memory.date)) continue
+    memoryCounts.set(memory.date, (memoryCounts.get(memory.date) || 0) + 1)
+  }
   const predictDates = collectPredictDates(year, month, predictionWindow)
 
   const days = util.buildCalendarDays({ year, month }).map(day => {
     if (!day || day.isEmpty) return { ...day, ariaLabel: '' }
     const isPeriod = Boolean(periodCoverage.getPeriodRunDay(periodRuns, day.date))
     const owner = isPeriod ? periodCoverage.getPeriodOnDate(periods, day.date, today) : null
+    const memoryCount = memoryCounts.get(day.date) || 0
     const marked = {
       ...day,
       isToday: day.date === today,
       isPeriod,
       isOngoingPeriod: !!owner && owner.status === 'ongoing',
       isUnknownEndPeriod: !!owner && owner.status === 'unknown-end',
-      isMemory: memoryDates.has(day.date),
+      isMemory: memoryCount > 0,
+      memoryCount,
+      memoryCountLabel: formatMemoryCountLabel(memoryCount),
       isPredict: predictDates.has(day.date) && !isPeriod,
       lunarCellText: lunarCellLabel(day.lunarText),
       ...(HOLIDAY_CELL_LABELS[day.holidayName] ? { holidayShortName: HOLIDAY_CELL_LABELS[day.holidayName] } : {}),
@@ -735,10 +746,13 @@ function buildDayMeanings(day = {}) {
     })
   }
   if (day.isMemory) {
+    const count = day.memoryCount || 1
     meanings.push({
       key: 'memory',
       title: '欢乐时光',
-      text: '这一天有一条欢乐时光记录。'
+      text: count >= 2
+        ? `这一天有 ${util.formatQuantity(count, '条')}欢乐时光记录。`
+        : '这一天有一条欢乐时光记录。'
     })
   }
   if (day.isPredict) {
@@ -788,6 +802,12 @@ function buildDayAriaLabel(day, today) {
       parts.push(day.periodDayCount ? `经期第 ${util.formatQuantity(day.periodDayCount, '天')}` : '经期记录')
       if (day.isOngoingPeriod) parts.push(DAY_ARIA_MEANING_TEXT['period-ongoing'])
       else if (day.isUnknownEndPeriod) parts.push(DAY_ARIA_MEANING_TEXT['period-unknown-end'])
+      return
+    }
+    if (meaning.key === 'memory') {
+      parts.push(day.memoryCount >= 2
+        ? `${DAY_ARIA_MEANING_TEXT.memory} ${util.formatQuantity(day.memoryCount, '条')}`
+        : DAY_ARIA_MEANING_TEXT.memory)
       return
     }
     const text = DAY_ARIA_MEANING_TEXT[meaning.key]

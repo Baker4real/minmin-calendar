@@ -21,6 +21,7 @@ const IN_CELL_MICRO_SELECTORS = [
   '.day-tag',
   '.predict-mark',
   '.memory-mark',
+  '.memory-count',
   '.calendar-density-compact .day-tag'
 ]
 const OUT_CELL_CAPTION_SELECTORS = [
@@ -619,6 +620,8 @@ test('the merged info row ledger uses the CSS widths and its single row holds th
     tagFont: declarationRpx(compactTag, 'font-size'),
     tagPadding: horizontalPaddingRpx(compactTag) / 2,
     heart: declarationRpx(ruleBody(wxss, '.memory-mark'), 'font-size'),
+    memoryCountFont: declarationRpx(ruleBody(wxss, '.memory-count'), 'font-size'),
+    memoryCountGap: declarationRpx(ruleBody(wxss, '.memory-mark'), 'gap'),
     predictFont: declarationRpx(predict, 'font-size'),
     predictPadding: horizontalPaddingRpx(predict) / 2,
     predictMinWidth: declarationRpx(predict, 'min-width'),
@@ -663,6 +666,13 @@ test('ordinary days retire holiday dead slots while extreme cells keep proximity
   }
   assert.match(ruleBody(wxss, '.memory-mark'), /transform:\s*translateY\(6rpx\)/)
   assert.match(ruleBody(wxss, '.calendar-info-merged .memory-mark'), /transform:\s*translateY\(0\)/)
+  assert.equal(declarationRpx(ruleBody(wxss, '.memory-count'), 'font-size'), MIN_CAPTION_RPX)
+  assert.match(ruleBody(wxss, '.memory-count'), /font-variant-numeric:\s*tabular-nums/)
+  assert.match(ruleBody(wxss, '.memory-count'), /color:\s*var\(--color-memory\)/)
+  assert.match(ruleBody(wxss, '.day-marks.day-marks-crowded .memory-mark'), /gap:\s*0/)
+  assert.ok(declarationRpx(ruleBody(wxss, '.day-marks.day-marks-crowded'), 'gap') < declarationRpx(ruleBody(wxss, '.day-marks'), 'gap'))
+  assert.equal(declarationRpx(ruleBody(wxss, '.day-marks.day-marks-crowded-wide .memory-mark-icon'), 'width'), 20)
+  assert.equal(horizontalPaddingRpx(ruleBody(wxss, '.day-marks.day-marks-crowded-wide .predict-mark')), 12)
 
   const cell = cssCellLayout(wxss, 'full')
   const capsule = todayCapsuleBox(wxss, 'full')

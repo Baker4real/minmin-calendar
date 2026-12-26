@@ -56,12 +56,13 @@ async function checkDense(page, width, density, css, dense) {
     const otherPair = bounds(row[6], '.day-num').width
     row[6].querySelector('.day-num').textContent = '9'
     const clips = []
-    for (const element of document.querySelectorAll('.day-num, .day-lunar, .day-tag, .memory-mark, .predict-mark')) {
+    for (const element of document.querySelectorAll('.day-num, .day-lunar, .day-tag, .memory-mark, .memory-count, .predict-mark')) {
       const range = document.createRange(); range.selectNodeContents(element)
       const box = element.getBoundingClientRect()
       const { left, top, right, bottom } = element.closest('.day-cell').getBoundingClientRect()
       const ink = element.textContent ? range.getBoundingClientRect() : box
-      if (ink.left < left - 0.6 || ink.right > right + 0.6 || box.top < top - 0.6 || box.bottom > bottom + 0.6) clips.push(element.textContent || element.className)
+      if (Math.min(box.left, ink.left) < left - 0.6 || Math.max(box.right, ink.right) > right + 0.6 ||
+          box.top < top - 0.6 || box.bottom > bottom + 0.6) clips.push(element.textContent || element.className)
     }
     // The band stays on its track and never crosses date ink or the holiday / marks track.
     const collisions = row.filter(node => {
@@ -393,17 +394,23 @@ async function checkLegend(page, width, density, css) {
     const lpStyle = getComputedStyle(legendPeriod)
     const lpBefore = getComputedStyle(legendPeriod, '::before')
     const lpAfter = getComputedStyle(legendPeriod, '::after')
+    const legendMemory = body.querySelector('.legend-sample.memory')
+    const legendMemoryCount = legendMemory?.querySelector('.memory-count')
+    const lmBox = legendMemory?.getBoundingClientRect()
+    const lmcBox = legendMemoryCount?.getBoundingClientRect()
     return { slots: body.querySelectorAll('.legend-sample').length, lunars: body.querySelectorAll('.legend-sample .day-lunar').length,
       scroll: body.scrollTop, last: last.textContent, lastVisible: last.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 1,
       fixed: top === header.getBoundingClientRect().top, background: getComputedStyle(document.body).overflow,
       shield: document.elementFromPoint(innerWidth / 2, 30).classList.contains('day-sheet-mask'),
       legendPeriodStatic: lpStyle.backgroundColor === 'rgba(0, 0, 0, 0)' && lpStyle.borderTopLeftRadius === '0px' &&
         (lpBefore.backgroundImage.match(/url\("data:/g) || []).length === 3 &&
-        lpBefore.animationName === 'none' && lpAfter.content === 'none' && lpAfter.animationName === 'none' }
+        lpBefore.animationName === 'none' && lpAfter.content === 'none' && lpAfter.animationName === 'none',
+      legendMemoryCount: legendMemoryCount ? legendMemoryCount.textContent : '',
+      legendMemoryFits: Boolean(lmBox && lmcBox && lmcBox.left >= lmBox.left - 0.5 && lmcBox.right <= lmBox.right + 0.5) }
   })
   assert.deepEqual({ ...flow, scroll: flow.scroll > 0 }, { slots: 7, lunars: density === 'full' ? 7 : 0, scroll: true,
     last: '更多用法请前往「设置 → 使用说明」。', lastVisible: true, fixed: true, background: 'hidden', shield: true,
-    legendPeriodStatic: true })
+    legendPeriodStatic: true, legendMemoryCount: '2', legendMemoryFits: true })
   await page.screenshot({ path: path.join(out, `${width}-${density}-legend-end.png`) })
   await page.setViewportSize({ width, height: 932 })
   return flow
@@ -524,6 +531,121 @@ async function checkThumbnailsAndSheen(page, width, density, css, state) {
   return { selectedSheen: check.selectedSheen, reduced: { animationName: reduced.animationName, opacity: reduced.opacity }, sampleMetrics }
 }
 
+async function checkMemoryCounts(page, width, density, css) {
+  const repeat = (date, count) => Array.from({ length: count }, (_, i) => ({ _id: `${date}-${i}`, date }))
+  const predictablePeriods = [
+    { startDate: '2026-04-06', endDate: '2026-04-10', status: 'known-end' },
+    { startDate: '2026-05-04', endDate: '2026-05-08', status: 'known-end' },
+    { startDate: '2026-06-01', endDate: '2026-06-05', status: 'known-end' }
+  ]
+  const juneAll = calendar(2026, 5, '2026-06-22', predictablePeriods, [
+    ...repeat('2026-06-03', 2),  // silk + lunar + ♥2
+    ...repeat('2026-06-04', 10), // silk + lunar + ♥9+
+    ...repeat('2026-06-19', 2),  // 端午 holiday + lunar + ♥2
+    ...repeat('2026-06-20', 10), // 端午 holiday + lunar + ♥9+
+    ...repeat('2026-06-28', 10), // 预 + lunar + ♥9+
+    ...repeat('2026-06-29', 2)   // 预 + lunar + ♥2
+  ])
+  const mayWorkday2 = calendar(2026, 4, '2026-05-09', [], repeat('2026-05-09', 2)) // 班 + today + ♥2 (fits merged)
+  const mayWorkday10 = calendar(2026, 4, '2026-05-09', [
+    { startDate: '2026-05-01', endDate: '2026-05-03', status: 'known-end' }
+  ], [
+    ...repeat('2026-05-01', 10), // 劳动节 + silk + ♥9+
+    ...repeat('2026-05-09', 10)  // 班 + today + ♥9+ (forces 3-row fallback)
+  ])
+  const juneMergedPredict = calendar(2026, 5, '2026-06-22', predictablePeriods, [
+    ...repeat('2026-06-28', 10),
+    ...repeat('2026-06-29', 2)
+  ])
+  const renderShort = state => {
+    const row = computeCalendarRowHeight({ viewportWidth: width, viewportHeight: 580, navBarHeightPx: 64, density, days: state.days })
+    return {
+      merged: row.infoMerged,
+      html: '<div class="calendar-swipe">' + gridMarkup({ ...state, calendarDensity: density, calendarInfoMerged: row.infoMerged, calendarRowHeightPx: row.heightPx }) + '</div>'
+    }
+  }
+  const boards = [
+    { name: 'juneAll', ...renderShort(juneAll), expectMerged: false },
+    { name: 'mayWorkday2', ...renderShort(mayWorkday2), expectMerged: density === 'compact' },
+    { name: 'mayWorkday10', ...renderShort(mayWorkday10), expectMerged: false },
+    { name: 'juneMergedPredict', ...renderShort(juneMergedPredict), expectMerged: density === 'compact' }
+  ]
+  for (const board of boards) {
+    assert.equal(board.merged, board.expectMerged, `${width} ${density} ${board.name}: infoMerged`)
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setContent(`<style>${css}body{margin:0} .calendar-swipe+.calendar-swipe{margin-top:16px}</style>` +
+    `<div class="page"><div class="content">${boards.map(b => b.html).join('')}</div></div>`)
+  await page.evaluate(() => document.fonts.ready)
+
+  const minFontPx = 24 * width / 750
+  const inspect = await page.evaluate((minFont) => {
+    const overlaps = (a, b, tol = 0.5) =>
+      a.left < b.right - tol && a.right > b.left + tol && a.top < b.bottom - tol && a.bottom > b.top + tol
+    const clips = []
+    const collisions = []
+    const fontViolations = []
+    const counts = []
+    const swipes = [...document.querySelectorAll('.calendar-swipe')]
+    swipes.forEach((swipe, boardIndex) => {
+      for (const cell of swipe.querySelectorAll('.day-cell:not(.empty)')) {
+        const countEl = cell.querySelector('.memory-count')
+        if (!countEl) continue
+        const cRect = cell.getBoundingClientRect()
+        const date = cell.dataset.date
+        const fontPx = parseFloat(getComputedStyle(countEl).fontSize)
+        if (fontPx < minFont - 0.05) fontViolations.push(`${boardIndex}:${date}:${fontPx.toFixed(2)}<${minFont.toFixed(2)}`)
+        counts.push(`${boardIndex}:${date}=${countEl.textContent}`)
+
+        for (const el of cell.querySelectorAll('.day-num, .day-lunar, .day-tag, .memory-mark, .memory-mark-icon, .memory-count, .predict-mark')) {
+          const box = el.getBoundingClientRect()
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const ink = el.textContent ? range.getBoundingClientRect() : box
+          if (Math.min(box.left, ink.left) < cRect.left - 0.6 || Math.max(box.right, ink.right) > cRect.right + 0.6 ||
+              box.top < cRect.top - 0.6 || box.bottom > cRect.bottom + 0.6) {
+            clips.push(`${boardIndex}:${date}:${el.className}(${el.textContent})`)
+          }
+        }
+        const dayNum = cell.querySelector('.day-num').getBoundingClientRect()
+        const memMark = cell.querySelector('.memory-mark').getBoundingClientRect()
+        const iconBox = cell.querySelector('.memory-mark-icon').getBoundingClientRect()
+        const countBox = countEl.getBoundingClientRect()
+        if (overlaps(dayNum, memMark)) collisions.push(`${boardIndex}:${date}:dayNum-memory`)
+        if (overlaps(iconBox, countBox)) collisions.push(`${boardIndex}:${date}:icon-count`)
+        const band = cell.querySelector('.period-band')?.getBoundingClientRect()
+        if (band && overlaps(band, memMark)) collisions.push(`${boardIndex}:${date}:band-memory`)
+        const tag = cell.querySelector('.day-tag')?.getBoundingClientRect()
+        if (tag && overlaps(tag, memMark)) collisions.push(`${boardIndex}:${date}:tag-memory`)
+        const predict = cell.querySelector('.predict-mark')?.getBoundingClientRect()
+        if (predict) {
+          if (overlaps(dayNum, predict)) collisions.push(`${boardIndex}:${date}:dayNum-predict`)
+          if (overlaps(memMark, predict)) collisions.push(`${boardIndex}:${date}:memory-predict`)
+          if (tag && overlaps(tag, predict)) collisions.push(`${boardIndex}:${date}:tag-predict`)
+        }
+      }
+    })
+    return { clips, collisions, fontViolations, counts }
+  }, minFontPx)
+
+  assert.deepEqual(inspect.fontViolations, [], `${width} ${density}: memory count font below 24rpx`)
+  assert.deepEqual(inspect.clips, [], `${width} ${density}: memory count coexistence clipped`)
+  assert.deepEqual(inspect.collisions, [], `${width} ${density}: memory count coexistence overlapped`)
+  for (const expected of [
+    '0:2026-06-03=2', '0:2026-06-04=9+', '0:2026-06-19=2', '0:2026-06-20=9+', '0:2026-06-28=9+', '0:2026-06-29=2',
+    '1:2026-05-09=2', '2:2026-05-01=9+', '2:2026-05-09=9+', '3:2026-06-28=9+', '3:2026-06-29=2'
+  ]) {
+    assert.ok(inspect.counts.includes(expected), `${width} ${density}: missing ${expected} in ${JSON.stringify(inspect.counts)}`)
+  }
+  // Verify ♥2 + 预 (2026-06-29) and ♥9+ + 预 (2026-06-28) both actually contain .predict-mark alongside .memory-count
+  for (const date of ['2026-06-28', '2026-06-29']) {
+    assert.equal(await page.locator(`.calendar-swipe:nth-child(1) [data-date="${date}"] .predict-mark`).count(), 1, `${width} ${density}: ${date} must coexist with 预`)
+    assert.equal(await page.locator(`.calendar-swipe:nth-child(4) [data-date="${date}"] .predict-mark`).count(), 1, `${width} ${density}: merged ${date} must coexist with 预`)
+  }
+  await page.screenshot({ path: path.join(out, `${width}-${density}-memory-counts.png`), fullPage: true })
+  return { countCells: inspect.counts.length, mergedBoards: boards.map(b => [b.name, b.merged]) }
+}
+
 async function checkJadeCalendar(page, width, css) {
   fs.mkdirSync(out, { recursive: true })
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -539,6 +661,7 @@ async function checkJadeCalendar(page, width, css) {
   const measures = {}
   for (const density of ['compact', 'full']) {
     measures[density] = await checkDense(page, width, density, css, state)
+    measures[density].memoryCounts = await checkMemoryCounts(page, width, density, css)
     measures[density].legend = await checkLegend(page, width, density, css)
     measures[density].thumbnailsAndSheen = await checkThumbnailsAndSheen(page, width, density, css, state)
   }

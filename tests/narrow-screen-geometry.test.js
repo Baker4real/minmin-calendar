@@ -474,6 +474,59 @@ test('a month merges only when every day fits its holiday tag and marks on one l
   }
 })
 
+test('merged info row ledger accounts for same-day memory count width across 320/375/390/430px', () => {
+  const { computeCalendarRowHeight } = require('../utils/calendarRowHeight')
+  const { buildHomeCalendarState } = require('../utils/homeCalendarState')
+  // Short viewport where compact wants to merge (rawPx < compact min)
+  for (const width of [320, 375, 390, 430]) {
+    const base = { viewportWidth: width, viewportHeight: 580, navBarHeightPx: 64, density: 'compact' }
+    const withCell = cell => computeCalendarRowHeight({ ...base, days: monthDays(6, { 10: cell }) })
+
+    // Single heart with holiday/workday, workday + ♥2, and marks-only ♥9+ + 预 fit one line
+    for (const cell of [
+      { holidayName: '中秋', isMemory: true, memoryCount: 1, memoryCountLabel: '' },
+      { isWorkday: true, isMemory: true, memoryCount: 2, memoryCountLabel: '2' },
+      { isWorkday: true, isMemory: true, memoryCount: 9 },
+      { isMemory: true, memoryCount: 10, memoryCountLabel: '9+', isPredict: true }
+    ]) {
+      const row = withCell(cell)
+      assert.equal(row.infoMerged, true, `${width}px ${JSON.stringify(cell)} should fit merged row`)
+    }
+
+    // Holiday + ♥2/♥9+, workday + ♥9+, and any tag + counted heart + 预 fall back to 3-row compact
+    for (const cell of [
+      { holidayName: '中秋', isMemory: true, memoryCount: 2, memoryCountLabel: '2' },
+      { holidayName: '中秋', isMemory: true, memoryCount: 10, memoryCountLabel: '9+' },
+      { isWorkday: true, isMemory: true, memoryCount: 10, memoryCountLabel: '9+' },
+      { isWorkday: true, isMemory: true, memoryCount: 10 },
+      { isWorkday: true, isMemory: true, memoryCount: 2, memoryCountLabel: '2', isPredict: true },
+      { holidayName: '中秋', isMemory: true, memoryCount: 10, memoryCountLabel: '9+', isPredict: true }
+    ]) {
+      const row = withCell(cell)
+      assert.equal(row.infoMerged, false, `${width}px ${JSON.stringify(cell)} must fall back to regular 3-row compact`)
+    }
+
+    // End-to-end projection check: June 2026 has 端午 on June 19; adding 2 memories on June 19 forces fallback
+    const juneTwo = buildHomeCalendarState({
+      year: 2026,
+      month: 5,
+      today: '2026-06-22',
+      memories: [
+        { _id: 'd1', date: '2026-06-19' },
+        { _id: 'd2', date: '2026-06-19' }
+      ]
+    })
+    const juneOne = buildHomeCalendarState({
+      year: 2026,
+      month: 5,
+      today: '2026-06-22',
+      memories: [{ _id: 'd1', date: '2026-06-19' }]
+    })
+    assert.equal(computeCalendarRowHeight({ ...base, days: juneOne.days }).infoMerged, true, `${width}px 端午+♥ fits merged`)
+    assert.equal(computeCalendarRowHeight({ ...base, days: juneTwo.days }).infoMerged, false, `${width}px 端午+♥2 falls back to 3-row`)
+  }
+})
+
 function borderPx(decls, property = 'border') {
   const match = /^(\d+(?:\.\d+)?)px\b/.exec(String(decls[property] || ''))
   assert.ok(match, 'expected a px border shorthand')

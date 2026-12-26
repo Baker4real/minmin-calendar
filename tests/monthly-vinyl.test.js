@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
+const { contrastRatio } = require('./contrast')
 const { buildHomeCalendarState } = require('../utils/homeCalendarState')
-const { vinylCursor } = require('../pages/index/monthlyVinyl')
+const { drawMonthlyVinyl, vinylCursor } = require('../pages/index/monthlyVinyl')
 const jadeCalendar = require('./fixtures/jade-calendar.cjs')
 
 test('vinyl keeps month edges apart and maps each clipped range to its own recap row in original order', () => {
@@ -111,4 +112,102 @@ test('vinylCursor derives first/last boundary labels across multi-item, single-i
   assert.equal(zero.prevText, '上一条')
   assert.equal(zero.nextDisabled, true)
   assert.equal(zero.nextText, '下一条')
+})
+
+function recordVinylCommands(vinyl) {
+  const commands = []
+  const ctx = new Proxy({}, {
+    get: (_, key) => (...args) => commands.push([key, ...args]),
+    set: (_, key, value) => { commands.push(['=', key, value]); return true }
+  })
+  const node = { width: 0, height: 0, getContext: () => ctx }
+  drawMonthlyVinyl({ node, width: 265 }, 3, vinyl)
+  return commands
+}
+
+function collectShapes(commands) {
+  const shapes = []
+  let fillStyle = ''
+  let strokeStyle = ''
+  let alpha = 1
+  let lineWidth = 1
+  let current = null
+  for (const [op, ...args] of commands) {
+    if (op === '=') {
+      if (args[0] === 'fillStyle') fillStyle = args[1]
+      else if (args[0] === 'strokeStyle') strokeStyle = args[1]
+      else if (args[0] === 'globalAlpha') alpha = args[1]
+      else if (args[0] === 'lineWidth') lineWidth = args[1]
+      continue
+    }
+    if (op === 'beginPath') {
+      current = { ops: [], curves: 0 }
+      continue
+    }
+    if (!current) continue
+    if (op === 'fill' || op === 'stroke') {
+      shapes.push({
+        op,
+        color: op === 'fill' ? fillStyle : strokeStyle,
+        alpha,
+        lineWidth,
+        curves: current.curves,
+        ops: current.ops
+      })
+      continue
+    }
+    if (op === 'bezierCurveTo') current.curves += 1
+    current.ops.push([op, ...args])
+  }
+  return shapes
+}
+
+test('drawMonthlyVinyl keeps one heart anchor per day and draws high-contrast vector badges for 2-9 and 9+', () => {
+  const baseVinyl = {
+    year: 2026,
+    month: 5,
+    dayCount: 30,
+    arcs: [{ startDay: 1, endDay: 5, openEnd: false }],
+    hearts: [{ day: 3, count: 1 }, { day: 12, count: 2 }, { day: 18, count: 9 }, { day: 25, count: 10 }]
+  }
+  const commands = recordVinylCommands(baseVinyl)
+  assert.doesNotMatch(JSON.stringify(commands), /fillText|strokeText/, 'vinyl never calls text canvas APIs')
+
+  const shapes = collectShapes(commands)
+  // Mint heart fills use exactly 2 cubic bezier curves per heart anchor — strictly 4 hearts for 22 memories
+  const heartFills = shapes.filter(s => s.op === 'fill' && s.color === '#9DE2CF' && s.curves === 2)
+  assert.equal(heartFills.length, 4, 'draws strictly one heart anchor per distinct day regardless of count')
+
+  // Single-entry day draws no badge; multi-entry days draw pearl vector glyph strokes over jade pills with mint rim
+  const singleOnly = recordVinylCommands({ ...baseVinyl, hearts: [{ day: 12, count: 1 }] })
+  const singleGlyphs = collectShapes(singleOnly).filter(s => s.op === 'stroke' && s.color === '#E3F3EB' && s.alpha === 1 && s.lineWidth >= 3)
+  assert.equal(singleGlyphs.length, 0, 'count=1 draws no count badge')
+
+  // Every count 2..9 and 9+ draws distinct vector glyph strokes with >= 4.5:1 contrast on #0A1B1B
+  assert.ok(contrastRatio('#E3F3EB', '#0A1B1B') >= 4.5, 'pearl vector digits clear 4.5:1 on jade pill')
+  assert.ok(contrastRatio('#9DE2CF', '#0A1B1B') >= 4.5, 'mint badge border clears 4.5:1 on jade pill')
+  const signatures = new Map()
+  for (const count of [2, 3, 4, 5, 6, 7, 8, 9, 10, 15]) {
+    const dayCommands = recordVinylCommands({ ...baseVinyl, hearts: [{ day: 12, count }] })
+    const dayShapes = collectShapes(dayCommands)
+    assert.equal(dayShapes.filter(s => s.op === 'fill' && s.color === '#9DE2CF' && s.curves === 2).length, 1)
+    const glyphStrokes = dayShapes.filter(s => s.op === 'stroke' && s.color === '#E3F3EB' && s.alpha === 1 && s.lineWidth >= 3)
+    const rimStrokes = dayShapes.filter(s => s.op === 'stroke' && s.color === '#9DE2CF' && s.alpha === 1 && s.lineWidth >= 2)
+    assert.ok(glyphStrokes.length >= 1, `count=${count} draws pearl vector digit strokes`)
+    assert.equal(rimStrokes.length, 1, `count=${count} draws one mint badge border`)
+    assert.ok(glyphStrokes.every(s => s.curves === 0), `count=${count} glyph strokes use arc/lineTo without disturbing weave curves`)
+    // Verify badge points stay strictly inside [115, 344] radial band (no collision with hub or period arc)
+    for (const stroke of [...glyphStrokes, ...rimStrokes]) {
+      for (const [op, x, y] of stroke.ops) {
+        if (op === 'moveTo' || op === 'lineTo' || op === 'arc') {
+          const r = Math.hypot(x, y)
+          assert.ok(r > 130 && r < 330, `count=${count} ${op} radius ${r.toFixed(1)} stays clear of hub and period arc`)
+        }
+      }
+    }
+    signatures.set(count, JSON.stringify(glyphStrokes.map(s => s.ops)))
+  }
+  assert.equal(signatures.get(10), signatures.get(15), 'counts > 9 cap identically at 9+')
+  const uniqueLabels = new Set([2, 3, 4, 5, 6, 7, 8, 9, 10].map(c => signatures.get(c)))
+  assert.equal(uniqueLabels.size, 9, 'digits 2-9 and 9+ each have distinct vector geometry')
 })
