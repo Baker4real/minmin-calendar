@@ -53,6 +53,17 @@ test('cloud functions pin wx-server-sdk and commit matching lockfiles', () => {
   assert.deepEqual([...pinnedVersions], [pinnedWxServerSdkVersion])
 })
 
+test('dataOp pins sax 1.x in dependencies and overrides for Node 16 remote cloud installs', () => {
+  const dir = path.join(cloudfunctionsRoot, 'dataOp')
+  const pkg = readJson(path.join(dir, 'package.json'))
+  const lock = readJson(path.join(dir, 'package-lock.json'))
+  const pinnedSax = pkg.dependencies && pkg.dependencies.sax
+  assert.match(pinnedSax, /^1\.\d+\.\d+$/, 'dataOp must pin sax to a Node 16 compatible 1.x version')
+  assert.equal(pkg.overrides && pkg.overrides.sax, pinnedSax)
+  assert.equal(lock.packages?.['']?.dependencies?.sax, pinnedSax)
+  assert.equal(lock.packages?.['node_modules/sax']?.version, pinnedSax)
+})
+
 test('room membership lifecycle deployment artifacts match the canonical source', () => {
   const canonical = fs.readFileSync(
     path.join(cloudfunctionsRoot, '_shared', 'roomMembershipLifecycle.js'),
