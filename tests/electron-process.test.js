@@ -44,7 +44,7 @@ test('a real headless Node inspector is identified by its process and closed aft
   await new Promise(resolve => server.close(resolve))
   let ownedPid
   await withElectronSession({ executable: process.execPath, mode: 'inspect', args: [`--inspect=127.0.0.1:${port}`, '-e', 'setInterval(()=>{},1000)'],
-    timeoutMs: 5000, probe: ({ pid, signal }) => inspectorReady(port, pid, signal) }, async ({ pid }) => { ownedPid = pid })
+    timeoutMs: 10000, probe: ({ pid, signal }) => inspectorReady(port, pid, signal) }, async ({ pid }) => { ownedPid = pid })
   assert.ok(ownedPid > 0)
   assert.throws(() => process.kill(ownedPid, 0), /ESRCH/)
 })

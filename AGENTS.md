@@ -11,6 +11,7 @@
 ## 完成标准
 
 - 从 `README.md` 的 Verification 选择覆盖改动面的检查；日期、Room、日历或页面共享行为变化时运行完整轻量检查组合。
+- 涉及日历、月度唱片、弹层、编辑页或记录页视觉与文案变化时，收口前运行 `npm run verify:proofs` 复核离线 Playwright 证明脚本，防止静态证明静默漂移。
 - UI 变化由实现者和评审者按 `docs/devtools-verification.md` 的「UI 收尾清单」核对布局和端到端流程。默认在微信开发者工具模拟器当前机型验收，关票和发布无需真机实测。交付前按清单披露未验证项。
 - epic 级改动（一次 implement-spec / 多张子票收口）合并前，在 `docs/verification-log.md` 文末追加一条当日条目（要点、测试数、未验证项）；单张子票或小修不追加。
 - 所有适用检查通过且 `git diff --check` 无错误后才声明完成，并报告未运行检查及残余风险。

@@ -202,6 +202,16 @@ test('does not mistake SHA or tests-path code spans for test names', t => {
   const rejected = run(root, [bad])
   assert.equal(rejected.status, 1)
   assert.equal(rejected.report.failures[0].type, 'test-path')
+
+  const branchAndDoc = write(comments, 'branch-and-doc.md', [
+    `本地临时分支 \`feat/happy-time-347\` 已删除；详见验证日志 [docs/verification-log.md:360](${blob('docs/verification-log.md', 360)})`,
+    `已完成收口；详见 \`some-note\`；验证日志 [docs/verification-log.md:10](${blob('docs/verification-log.md', 10)})`,
+    ''
+  ].join('\n'))
+  const allowed = run(root, [branchAndDoc])
+  assert.equal(allowed.status, 0)
+  assert.equal(allowed.report.namedTests, 0)
+  assert.deepEqual(allowed.report.failures, [])
 })
 
 test('rejects a current-image count mismatch without deduplicating markers', t => {

@@ -1677,3 +1677,76 @@ test('partner-already-deleted on the day last memory (1 -> 0) shows safe failure
     app.teardown()
   }
 })
+
+test('homepageSheets registry shields every lower sheet from close and drag-close whenever any upper sheet is mounted', async t => {
+  const { homepageSheetData, homepageSheets } = require('../pages/index/homepageSheets')
+  const order = Object.keys(homepageSheetData().sheetDragClear)
+  assert.ok(order.length >= 4, 'registry should expose all homepage sheets in priority order')
+
+  const makePage = () => {
+    const page = {
+      data: { ...homepageSheetData(), pageHidden: false, infoSheetMode: 'legend', monthlyRecap: null },
+      _pageViewport: { pixelRatio: 1 },
+      setData(patch) { Object.assign(this.data, patch) },
+      releaseDateDial() { return {} },
+      syncDateDial() {},
+      _predictionEmphasisPatch() { return {} },
+      isCurrentRecapRoom() { return true }
+    }
+    return page
+  }
+
+  for (let upperIdx = 0; upperIdx < order.length; upperIdx += 1) {
+    for (let lowerIdx = upperIdx + 1; lowerIdx < order.length; lowerIdx += 1) {
+      const upper = order[upperIdx]
+      const lower = order[lowerIdx]
+      const app = createMiniProgram()
+      try {
+        const page = makePage()
+        const sheets = homepageSheets(page)
+        const openSheet = name => {
+          if (name === 'confirmation') {
+            return sheets.openConfirmation({
+              name: '确认',
+              title: '确认操作',
+              content: '测试遮蔽',
+              actions: [{ id: 'cancel', text: '取消', kind: 'secondary' }]
+            })
+          }
+          sheets.open(name)
+          return null
+        }
+
+        openSheet(lower)
+        await app.advance(300)
+        assert.equal(page.data[`${lower}Phase`], 'open', `${lower} should be open`)
+
+        const pending = openSheet(upper)
+        await app.advance(300)
+        assert.equal(page.data[`${upper}Phase`], 'open', `${upper} should be open above ${lower}`)
+        assert.equal(sheets.isCovered(lower), true, `${lower} must be covered while ${upper} is open`)
+
+        // Upper sheet shields lower sheet from both direct close and drag-close
+        sheets.close(lower)
+        assert.equal(page.data[`${lower}Phase`], 'open', `${upper} must shield ${lower} from close()`)
+        const prevToken = page.data.sheetDragClear[lower].token
+        sheets.dragRelease({ sheet: lower, displacement: 220, elapsed: 80, panelHeight: 300, velocity: 1 })
+        assert.equal(page.data[`${lower}Phase`], 'open', `${upper} must shield ${lower} from dragRelease close`)
+        assert.equal(page.data.sheetDragClear[lower].action, 'reset')
+        assert.equal(page.data.sheetDragClear[lower].token, prevToken + 1)
+
+        // Closing upper sheet restores lower sheet's own close path
+        sheets.close(upper)
+        await app.advance(300)
+        if (pending) await pending
+        assert.equal(page.data[`${upper}Mounted`], false)
+        assert.equal(sheets.isCovered(lower), false)
+        sheets.close(lower)
+        await app.advance(300)
+        assert.equal(page.data[`${lower}Mounted`], false)
+      } finally {
+        app.teardown()
+      }
+    }
+  }
+})

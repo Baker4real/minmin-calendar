@@ -173,6 +173,8 @@ automator 驱动时，由页面内 `wx.navigateTo` 打开的页面常常退不�
 - `goto()` 重建页面时，开发者工具可能把旧页滚动量带进新页的原生画布，布局查询却显示已回顶。替身会在后续 `goto()` 之前让即将销毁的旧页回顶，回读为 0 后才重启。不改首次进入前或还原后的页面，不动截图目标页。验证滚动和返回时直接用 `scrollTo()`、应用入口或 `switchTab`，保留原滚动量，并目检实际画布像素。单独复现工具偏移时保留直接调用 `reLaunch` 的反例。
 - `withStandin` 自动关闭会话。直接用 `openStandin` 时，在 `finally` 中等待 `close()`。关闭时核对存储、原云接口、替身卸载、首页重启、平台方法和剩余模拟方法数。收到 `stand-in restoration unverified` 时停止验收，按报错字段检查。可在本地查看 `error.restoreReport`，详单不外发。
 - 进程被强杀、存储没还原时，用 `npm run devtools:standin -- --restore` 放回快照。存储已恢复但平台方法缺失时，快照无法修复方法，需重新打开项目并复查。
+- 触发待交互确认层的 `async` 页面方法（如首页行内删除）不要用 `callMethod` 直接调——automator 会等待未决 Promise 直到超时；改点真实 WXML 元素触发交互。
+- 首页 `goto('pages/index/index')` 需传 `waitFor: d => d.loading === false && d.hasLoadedHomeData === true && d.noRoom === false`，避免落盘在首帧加载态或空房态。
 - 截图、`captures.jsonl` 和恢复文件都在 `.scratch/standin/`。
 
 ### UI 收尾清单

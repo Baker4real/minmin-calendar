@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+// Unified runner for core offline Playwright visual/layout/interaction proof scripts.
+// Keeps `npm run verify` fast while catching silent drift in UI proof scripts before closeout.
+
+const path = require('node:path')
+const { spawnSync } = require('node:child_process')
+const { sharedNodeModulesPath } = require('./playwrightBrowsers.cjs')
+
+const root = path.resolve(__dirname, '../..')
+const PROOFS = [
+  'calendarJadeProof.cjs',
+  'monthlyVinylProof.cjs',
+  'vinylBrowseProof.cjs',
+  'memoryLetterProof.cjs',
+  'monthlyRecapProof.cjs',
+  'recordListsProof.cjs',
+  'sheetHelpProof.cjs'
+]
+
+function selectProofs(argv) {
+  let only = null
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--only' && argv[i + 1]) {
+      only = argv[++i].split(',').map(name => name.trim()).filter(Boolean)
+    } else {
+      throw new Error('Usage: node tests/tools/runProofs.cjs [--only name1,name2]')
+    }
+  }
+  if (!only) return PROOFS
+  const selected = only.map(name => (name.endsWith('.cjs') ? name : `${name}.cjs`))
+  const unknown = selected.filter(name => !PROOFS.includes(name))
+  if (unknown.length) throw new Error(`Unknown proof script(s): ${unknown.join(', ')}`)
+  return selected
+}
+
+function main(argv = process.argv.slice(2)) {
+  const selected = selectProofs(argv)
+  const env = { ...process.env }
+  const shared = sharedNodeModulesPath(root)
+  if (shared) env.NODE_PATH = env.NODE_PATH ? `${shared}${path.delimiter}${env.NODE_PATH}` : shared
+
+  let allOk = true
+  for (const script of selected) {
+    const started = Date.now()
+    const fullPath = path.join(__dirname, script)
+    const res = spawnSync(process.execPath, [fullPath], { cwd: root, env, stdio: 'inherit', timeout: 180000 })
+    const elapsed = ((Date.now() - started) / 1000).toFixed(1)
+    const ok = res.status === 0 && !res.error
+    console.log(`${ok ? 'PASS' : 'FAIL'} proof ${script} (${elapsed}s)`)
+    if (!ok) {
+      allOk = false
+      break
+    }
+  }
+  process.exitCode = allOk ? 0 : 1
+}
+
+if (require.main === module) main()
+module.exports = { PROOFS, selectProofs }

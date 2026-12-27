@@ -7,6 +7,7 @@
     "check": "node cloudfunctions/_shared/syncRoomMembershipLifecycle.js --check",
     "verify": "node tests/tools/verify.cjs",
     "verify:target": "node tests/tools/verify.cjs --target",
+    "verify:proofs": "node tests/tools/runProofs.cjs",
     "evidence:check": "node tests/tools/ticketClosureEvidence.cjs",
     "devtools:runtime-proof": "node tests/tools/runtimeProbe.mjs",
     "devtools:session": "node tests/tools/electronProcess.mjs",

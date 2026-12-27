@@ -58,7 +58,7 @@ Cloud functions live under `cloudfunctions/`; each function has its own `package
 
 部署 Room lifecycle 前运行 `node cloudfunctions\_shared\syncRoomMembershipLifecycle.js --write` 生成四份本地 artifact，并用 `--check` 阻止 canonical 与部署内容漂移。发布时应进入维护窗口，先把 `createRoom`、`joinRoom`、`getMyRoom` 作为同版一组发布，再发布 `leaveRoom`，避免新旧版本混跑。回滚按反向顺序：先恢复 `leaveRoom`，再同版恢复前三个云函数。`membershipId` 可选且旧版本可忽略，无需强制 backfill 或数据回滚；但旧版本运行期间不会维护成员锁，再次前滚前必须重跑锁一致性检查并补齐缺失锁。2026-07-10 已按该函数顺序部署到 `cloud1-d8gyqvcez4e66b3da`，完成 `roomMembers` 基础锁回填、`rooms.roomCode` 唯一索引、部署产物 hash 和实际 SDK 版本核验；带真实微信 `OPENID` 的 transaction retry、并发冲突和完整业务 E2E 仍需在小程序上下文中验证，本地测试或无用户上下文的 CLI invoke 不能替代这些信号。
 
-截至 2026-12-27：`dataOp` 已按 `d6253c8` 部署（官方 CLI `--remote-npm-install`，只部署 `dataOp`），部署后下载回读 5 个文件与仓库逐字节一致，云端实际解析为上述三个 SDK 版本及 `sax@1.6.0`（锁定 `1.x` 以兼容 `Nodejs16.13`，规避 `xml2js` 传递拉入 `sax@2.0.0`）；随后在绑定真实 Room 的开发者工具模拟器里核对了同日 `createdAt` 升序、改日期保序、未来日期拒绝、投影字段清理与耗时（#347，前次部署与核对见 #192）。Room 生命周期四个函数和 `_shared` 自 2026-07-10 部署后没有改动；`login` 没有部署记录。另一位成员一侧的记录作者、手机上已发布旧版的读写仍未验证。再部署时，Room 生命周期函数仍按上面的维护窗口顺序发布，并单独记录远端产物、依赖版本和真实小程序上下文的核对结果。
+截至 2026-12-27：全部 6 个云函数均已锁定 `sax@1.6.0`（规避 `xml2js` 在 `Nodejs16.13` 远端安装拉入 `sax@2.0.0`）并完成官方 CLI `--remote-npm-install` 部署与下载回读，均解析为上述三个 SDK 版本及 `sax@1.6.0`：`dataOp` 已按 `d6253c8` 部署并完成真实云端同日 `createdAt` 升序、改日期保序、未来日期拒绝、投影字段清理与回滚/前滚演练（#347，前次见 #192）；Room 生命周期四个函数按维护窗口顺序（先 `createRoom`/`joinRoom`/`getMyRoom`，再 `leaveRoom`）与 `login` 同步完成部署并经零副作用云端探针核验（`leaveRoom` 为保护真实房间仅核验回读与 `Active`）。另一位成员一侧的记录作者、手机上已发布旧版的读写及 Room 事务并发冲突仍未在真实云端验证。再部署时，Room 生命周期函数仍按上面的维护窗口顺序发布，并单独记录远端产物、依赖版本和真实小程序上下文的核对结果。
 
 各云函数最后一次有记录的部署见 `docs/verification-log.md` 的「云函数部署现状」表；每次部署后更新它。
 
@@ -89,7 +89,7 @@ npm run verify
 
 `npm --silent run deps:report -- <包名...>` 输出不超过 6000 UTF-8 字节的 JSON：包版本、告警来源、最短依赖链和去重后的直接依赖影响集合；省略包名时只列问题节点。完整审计原文留在 `.scratch/dependencies/`，输出包含原文路径及被省略条数，避免展开整个 peer 依赖树。
 
-`npm run verify` 是本地、提交钩子与 CI 的共同入口：先执行根依赖审计，检查 app、pages、utils、cloudfunctions、tests 中的 JavaScript 语法，自动发现全部 `tests/*.test.js`（含真实自动化 SDK 图像兼容回归），再将既有跨日/午夜用例分别放在 UTC 和 Asia/Taipei 子进程中验证，核对 Room artifact，并运行 320/375/430 宽度的坐标命中回归。日期边界回归也可单独用 `npm run test:clock` 定位；两轴都必须执行完全部指定用例，缺失、跳过或进程失败不能算通过。依赖和临时目录不进入语法清单；新增源文件无需维护 README 清单。提交钩子传 `--tracked`：语法和测试清单改从 git 索引取（已跟踪加已暂存的文件），共享工作树里别的会话还没跟踪的文件不进本次提交的检查。
+`npm run verify` 是本地、提交钩子与 CI 的共同入口：先执行根依赖审计，检查 app、pages、utils、cloudfunctions、tests 中的 JavaScript 语法，自动发现全部 `tests/*.test.js`（含真实自动化 SDK 图像兼容回归），再将既有跨日/午夜用例分别放在 UTC 和 Asia/Taipei 子进程中验证，核对 Room artifact，并运行 320/375/430 宽度的坐标命中回归。日期边界回归也可单独用 `npm run test:clock` 定位；两轴都必须执行完全部指定用例，缺失、跳过或进程失败不能算通过。依赖和临时目录不进入语法清单；新增源文件无需维护 README 清单。涉及日历、月度唱片、弹层、编辑页或记录页视觉与文案改动时，收口前另跑 `npm run verify:proofs`（支持 `-- --only <脚本名>`）复核核心离线 Playwright 证明脚本。提交钩子传 `--tracked`：语法和测试清单改从 git 索引取（已跟踪加已暂存的文件），共享工作树里别的会话还没跟踪的文件不进本次提交的检查。
 
 #169 的页面行为测试经 `tests/helpers/miniProgram.js` 这一份微信平台 harness，或 `buildHomeCalendarState` 的纯 projection 表格验证。`tests/test-seam-guardrail.test.js` 随完整测试运行：迁移预算 `BUDGET` 已清空，只保留两处 JS 源码读取例外：Room lifecycle 云函数的部署打包，以及 `tests/cloudfunction-collection-reads.test.js` 对云函数集合读取条数上限的静态检查；WXML/WXSS 设计守卫与既有公开 interface 测试继续保留。harness 同样约束原生确认按钮文案最多四个汉字。
 
