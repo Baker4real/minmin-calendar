@@ -380,4 +380,14 @@ P02 完整/静态选日 P95 为 37.17/45.00ms，翻月 P95 为 41.00/41.92ms，�
   - 在空历史日（`2001-01-15`）按 250ms 间隔顺序写入 3 条带「核对-可删」标记（含 1 条空备注）的欢乐时光，云端 `list` 严格按录入先后 `createdAt` 升序返回且 `createdByMe=true`；未来日期 `2035-12-31` 写入被云端拒绝。
   - 在 `2001-01-16` 晚些写入第 4 条后，将最早录入的第 1 条改日期移至 `2001-01-16`，云端 `list` 在 `2001-01-16` 返回 `[M1, M4]`、在 `2001-01-15` 保留 `[M2, M3]`，证实真实云端 `update` 保留原 `createdAt` 不改写录入顺序。
   - 耗时实测：欢乐时光 `list` 494ms / 热调用 444ms、经期 `list` 491ms（远低于 3s 超时）。核对结束全部删除 4 条测试记录并回读确认总条数还原、测试残留 0 条；真实日期、条数与房间码未写入日志。
-- **验证与未验证边界**：完整 `npm run verify`（依赖、239 个语法文件、**2157/2157** 测试、UTC + Asia/Taipei 双时区、Room 产物、320/375/390/430 四宽坐标回归）与 `git diff --check` 通过；应用客户端业务源码 SHA-256 保持 `58e6d49a9c4797f63262a45f76b8b4d953d2a02d4f28d760887c04e96ea8f46a` 不变。未验证：另一位成员一侧的记录作者、手机上已发布旧版小程序对新版 `dataOp` 的读写、回滚演练、小程序上传及上文既有平台边界。
+- **验证与未验证边界**：完整 `npm run verify`（依赖、239 个语法文件、**2157/2157** 测试、UTC + Asia/Taipei 双时区、Room 产物、320/375/390/430 四宽坐标回归）与 `git diff --check` 通过；应用客户端业务源码 SHA-256 保持 `58e6d49a9c4797f63262a45f76b8b4d953d2a02d4f28d760887c04e96ea8f46a` 不变。
+
+#### 同日补测 · 云端回滚/前滚演练、旧客兼容、叠层 WXS 拖拽与减弱动效
+
+针对上文仍可由本机环境验证的缺口逐项补测，全部通过且未改动任何应用业务源码（客户端编译源码 SHA-256 仍为 `58e6d49a9c4797f63262a45f76b8b4d953d2a02d4f28d760887c04e96ea8f46a`，云端最终版本仍为 `d6253c8`）：
+
+- **真实云端 `dataOp` 回滚与前滚演练**：将备份的 `22e34a8` 产物连同其 `sax@1.6.1` `node_modules`（2068 文件、4.5 MB，不加 `--remote-npm-install`）上传回滚至云端 `dataOp`，下载回读 5 个源码/锁文件与 `22e34a8` 逐字节一致，真实云端 `list` 通过（欢乐时光 442ms、经期 469ms、`roomStatus: paired`，无 `-504002 / 145` 崩溃；证实回滚旧包必须带原 `node_modules` 以规避云端拉入 `sax@2.0.0`，且紧邻前滚需先等云端 `status` 从 `Updating` 回到 `Active`）。随后等待 `Active` 后以 `--remote-npm-install` 前滚重部署 `d6253c8`，下载回读 5 个文件与 `d6253c8` 逐字节一致、云端解析 `sax 1.6.0` 与三个锁定 SDK 版本。
+- **旧版客户端请求形态兼容与维护者侧作者双极性**：在前滚后的真实云端 `d6253c8` 上，按旧版（`8a4cb15`）请求与响应字段形状核对经期与欢乐时光增改删查全部通过（`legacyClientMemoryCrudOk: true`、`legacyClientPeriodCrudOk: true`、`memoriesListMs: 457`、`periodsListMs: 472`）；真实已配对 Room 的内存只读校验确认维护者侧对既有历史记录同时观测到 `createdByMe: true`（本人）与 `createdByMe: false`（对方）且全部为布尔值（不输出任何真实日期、条数、备注或房间码）；中断前残留的 2 条演练测试记录与本轮全部测试记录已清扫归零并回读确认。
+- **叠层确认 5 路关闭、上层护盾与真实 WXS 拖拽（微信开发者工具替身 `ABC123`，`compiled-module-challenge` 确认 `current`）**：在首页双欢乐时光当日详情上方拉起确认层，实测「取消按钮 / 关闭 × / 遮罩 / `onSheetSystemBack` / 真实 WXS 停顿 231ms 后快甩关闭（跟手 `85px`）」全部 5 路均仅关确认层、保当日面板 2 条记录零写入；确认层打开期间拦截下层 `closeDayActions` 与 `onSheetDragRelease`（`upperSheetShieldedLower: true`）；下拖超阈值至 `189px`（面板高 `328.79px`）后快速上推触发 `reset` 并回位 `matrix(1, 0, 0, 1, 0, 0)`；关闭当日面板后原生底栏恢复（视口回 `390×762`），存储快照与编译探针已清理还原。
+- **Chromium 减弱动效与长确认实测**：`tests/tools/sheetHelpProof.cjs` 与新增 320/375/390/430px 减弱动效复核（`prefers-reduced-motion: reduce`）覆盖 `.memory-count`、`.detail-row-main`、`.detail-delete-btn`、`.quick-memory-action`、`.memory-sequence` 与 `.home-confirmation-sheet` 全部 10 个控件，计算样式过渡与动画时长均归零。
+- **客观仍未验证（受物理设备/外部账号/发布边界限制）**：物理真机（iOS/Android 触感、软键盘自动顶起、真机拖拽惯性与安卓物理返回键）、系统 VoiceOver/TalkBack 读屏实听、另一位成员登录其本人微信账号一侧的真实云端视图、线上微信商店已发布旧版小程序在手机上的实测、开发者工具原生系统减弱动效开关（工具无此运行时开关）、小程序上传提审，以及其他机型模拟器（按项目约定仅验收当前机型）。
