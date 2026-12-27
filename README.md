@@ -58,7 +58,7 @@ Cloud functions live under `cloudfunctions/`; each function has its own `package
 
 部署 Room lifecycle 前运行 `node cloudfunctions\_shared\syncRoomMembershipLifecycle.js --write` 生成四份本地 artifact，并用 `--check` 阻止 canonical 与部署内容漂移。发布时应进入维护窗口，先把 `createRoom`、`joinRoom`、`getMyRoom` 作为同版一组发布，再发布 `leaveRoom`，避免新旧版本混跑。回滚按反向顺序：先恢复 `leaveRoom`，再同版恢复前三个云函数。`membershipId` 可选且旧版本可忽略，无需强制 backfill 或数据回滚；但旧版本运行期间不会维护成员锁，再次前滚前必须重跑锁一致性检查并补齐缺失锁。2026-07-10 已按该函数顺序部署到 `cloud1-d8gyqvcez4e66b3da`，完成 `roomMembers` 基础锁回填、`rooms.roomCode` 唯一索引、部署产物 hash 和实际 SDK 版本核验；带真实微信 `OPENID` 的 transaction retry、并发冲突和完整业务 E2E 仍需在小程序上下文中验证，本地测试或无用户上下文的 CLI invoke 不能替代这些信号。
 
-截至 2026-11-14：`dataOp` 已按 `22e34a8` 部署（官方 CLI，只部署 `dataOp`），部署后下载回读与仓库逐字节一致，依赖仍解析为上面三个版本；之后在绑定真实 Room 的开发者工具模拟器里核对了列表、配对状态、增删改、导出和耗时（#192）。Room 生命周期四个函数和 `_shared` 自 2026-07-10 部署后没有改动；`login` 没有部署记录。另一位成员一侧的记录作者、手机上已发布旧版的读写仍未验证。再部署时，Room 生命周期函数仍按上面的维护窗口顺序发布，并单独记录远端产物、依赖版本和真实小程序上下文的核对结果。
+截至 2026-12-27：`dataOp` 已按 `d6253c8` 部署（官方 CLI `--remote-npm-install`，只部署 `dataOp`），部署后下载回读 5 个文件与仓库逐字节一致，云端实际解析为上述三个 SDK 版本及 `sax@1.6.0`（锁定 `1.x` 以兼容 `Nodejs16.13`，规避 `xml2js` 传递拉入 `sax@2.0.0`）；随后在绑定真实 Room 的开发者工具模拟器里核对了同日 `createdAt` 升序、改日期保序、未来日期拒绝、投影字段清理与耗时（#347，前次部署与核对见 #192）。Room 生命周期四个函数和 `_shared` 自 2026-07-10 部署后没有改动；`login` 没有部署记录。另一位成员一侧的记录作者、手机上已发布旧版的读写仍未验证。再部署时，Room 生命周期函数仍按上面的维护窗口顺序发布，并单独记录远端产物、依赖版本和真实小程序上下文的核对结果。
 
 各云函数最后一次有记录的部署见 `docs/verification-log.md` 的「云函数部署现状」表；每次部署后更新它。
 
