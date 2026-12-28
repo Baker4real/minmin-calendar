@@ -8,6 +8,7 @@ const recordEditRoute = require('../../utils/recordEditRoute')
 const { buildHomeCalendarState, buildDaySelection, JUMP_YEAR_MIN, JUMP_YEAR_MAX } = require('../../utils/homeCalendarState')
 const { computeCalendarRowHeight } = require('../../utils/calendarRowHeight')
 const safeArea = require('../../utils/safeArea')
+const { getViewportMetrics } = require('../../utils/wxWindow')
 const roomPresence = require('../../utils/roomPresence')
 const roomSession = require('../../utils/room')
 const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
@@ -44,17 +45,8 @@ const DIAL_NUMBER_CAP_RATIO = 0.67
 const DIAL_NUMBER_TARGET_RATIO = 0.375
 
 function readPageViewport() {
-  try {
-    if (typeof wx !== 'undefined' && wx && typeof wx.getWindowInfo === 'function') {
-      const info = wx.getWindowInfo()
-      if (info && info.windowWidth > 0 && info.windowHeight > 0) {
-        return { viewportWidth: info.windowWidth, viewportHeight: info.windowHeight, pixelRatio: info.pixelRatio }
-      }
-    }
-  } catch (e) {
-    // 拿不到窗口时用 390 宽、去掉底栏后的常见页高
-  }
-  return { viewportWidth: 390, viewportHeight: 761 }
+  // 拿不到窗口时用 390 宽、去掉底栏后的常见页高
+  return getViewportMetrics() || { ...DEFAULT_PAGE_VIEWPORT }
 }
 
 // 行高与清爽密度是否合并信息行只从 utils/calendarRowHeight.js 的几何账本一次求出（issue #153）

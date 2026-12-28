@@ -33,6 +33,9 @@ const EXEMPT = {
   },
   'tests/cloudfunction-collection-reads.test.js': {
     jsSourceRead: '静态检查云函数源码里每次集合读取都带条数上限、按标识读单条或在登记的分页读取函数内：平台会静默截掉超出默认 100 条的记录，没有运行时 seam 能逐条看到所有读取，不是小程序页面行为'
+  },
+  'tests/architecture-guardrails.test.js': {
+    jsSourceRead: '静态架构护栏棘轮（#355）：扫描页面层跨层绕过、模块依赖图循环、生产死导出、非周期解耦与跨层常量一致性，属于源码结构不变量而非小程序页面行为'
   }
 }
 

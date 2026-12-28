@@ -1,36 +1,73 @@
-// WeChat window metrics compatibility seam. Callers consume geometry, not API fallback branches.
-function getWindowWidth() {
-  try {
-    if (typeof wx === 'undefined' || !wx) return null
-    if (typeof wx.getWindowInfo === 'function') {
-      const info = wx.getWindowInfo()
-      if (info && Number.isFinite(info.windowWidth) && info.windowWidth > 0) return info.windowWidth
+// WeChat window and safe-area metrics compatibility seam.
+// Callers consume normalized geometry instead of repeating platform API fallback branches.
+function positiveNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+function readWindowInfo(extract) {
+  if (typeof wx === 'undefined' || !wx) return null
+  if (typeof wx.getWindowInfo === 'function') {
+    try {
+      const modern = extract(wx.getWindowInfo())
+      if (modern !== null) return modern
+    } catch (e) {
+      // Fall through to legacy wx.getSystemInfoSync().
     }
-    if (typeof wx.getSystemInfoSync === 'function') {
-      const legacy = wx.getSystemInfoSync()
-      if (legacy && Number.isFinite(legacy.windowWidth) && legacy.windowWidth > 0) return legacy.windowWidth
+  }
+  if (typeof wx.getSystemInfoSync === 'function') {
+    try {
+      const legacy = extract(wx.getSystemInfoSync())
+      if (legacy !== null) return legacy
+    } catch (e) {
+      // Callers apply their own geometry fallback.
     }
-  } catch (e) {
-    // Callers apply their own geometry fallback.
   }
   return null
+}
+
+function extractSafeBottomInset(info) {
+  if (!info || !info.safeArea) return null
+  if (typeof info.screenHeight !== 'number' || !Number.isFinite(info.screenHeight)) return null
+  if (typeof info.safeArea.bottom !== 'number' || !Number.isFinite(info.safeArea.bottom)) return null
+  const inset = info.screenHeight - info.safeArea.bottom
+  return inset > 0 ? Math.round(inset) : 0
+}
+
+function extractViewportMetrics(info) {
+  const viewportWidth = positiveNumber(info && info.windowWidth)
+  const viewportHeight = positiveNumber(info && info.windowHeight)
+  if (viewportWidth === null || viewportHeight === null) return null
+  return {
+    viewportWidth,
+    viewportHeight,
+    pixelRatio: positiveNumber(info && info.pixelRatio)
+  }
+}
+
+function getWindowWidth() {
+  return readWindowInfo(info => positiveNumber(info && info.windowWidth))
 }
 
 function getWindowHeight() {
-  try {
-    if (typeof wx === 'undefined' || !wx) return null
-    if (typeof wx.getWindowInfo === 'function') {
-      const info = wx.getWindowInfo()
-      if (info && Number.isFinite(info.windowHeight) && info.windowHeight > 0) return info.windowHeight
-    }
-    if (typeof wx.getSystemInfoSync === 'function') {
-      const legacy = wx.getSystemInfoSync()
-      if (legacy && Number.isFinite(legacy.windowHeight) && legacy.windowHeight > 0) return legacy.windowHeight
-    }
-  } catch (e) {
-    // Callers apply their own geometry fallback.
-  }
-  return null
+  return readWindowInfo(info => positiveNumber(info && info.windowHeight))
 }
 
-module.exports = { getWindowWidth, getWindowHeight }
+function getStatusBarHeight() {
+  return readWindowInfo(info => positiveNumber(info && info.statusBarHeight))
+}
+
+function getSafeBottomInset() {
+  return readWindowInfo(extractSafeBottomInset)
+}
+
+function getViewportMetrics() {
+  return readWindowInfo(extractViewportMetrics)
+}
+
+module.exports = {
+  getWindowWidth,
+  getWindowHeight,
+  getStatusBarHeight,
+  getSafeBottomInset,
+  getViewportMetrics
+}
