@@ -4,14 +4,14 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createMiniProgram } = require('../helpers/miniProgram')
 const { tapExport } = require('../helpers/settingsExport')
-const { readSource } = require('../sourceFiles')
-const { readBrandWxml, checkSegment, checkTextContrast } = require('./jadePageProof.cjs')
+const {
+  readBrandWxml, checkSegment, checkTextContrast, buildProofDocument, compileProofCss, loadProofWxss, withProofBrowser
+} = require('./jadePageProof.cjs')
 const { renderWxmlAttribute } = require('../wxmlTemplate')
-const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const out = path.join(root, '.scratch', 'settings')
-const css = (readSource('app.wxss') + readSource('pages/settings/settings.wxss')).replace(/^page\s*\{/gm, 'body {')
+const css = loadProofWxss(['app.wxss', 'pages/settings/settings.wxss'])
 const source = readBrandWxml('pages/settings/settings.wxml')
 const start = source.indexOf('<view class="page safe-top')
 const end = source.indexOf('<view wx:if="{{helpMounted}}"')
@@ -89,7 +89,7 @@ async function replay(browser, width, height, results) {
   const windowInfo = { windowWidth: width, windowHeight, screenWidth: width, screenHeight: height, safeArea: { top: 44, bottom: height - safeBottom } }
   const app = createMiniProgram({ windowInfo })
   try {
-    const style = css.replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
+    const style = compileProofCss(css, width)
     for (const state of ['waiting', 'paired', 'unbound', 'failure', 'resyncing']) {
       const request = app.cloud.when('getMyRoom')
       if (state === 'failure') request.reject(new Error('network down'))
@@ -112,7 +112,11 @@ async function replay(browser, width, height, results) {
         title: '设置', variant: 'placeholder', syncStatusMounted: false, syncStatusPhase: '', syncStatusText: '',
         refreshing: false, showPairMark: false, pageHidden: false, ...app.rendered(settings)
       })
-      await page.setContent('<!doctype html><style>body{margin:0}view{display:block}button{font:inherit;border:0}' + style + '</style>' + html)
+      await page.setContent(buildProofDocument({
+        resetCss: 'view{display:block}button{font:inherit;border:0}',
+        css: style,
+        body: html
+      }))
       const metrics = await page.evaluate(inspect, state)
       const file = width + '-' + state
       await page.screenshot({ path: path.join(out, file + '-bottom.png') })
@@ -225,17 +229,13 @@ async function replay(browser, width, height, results) {
 
 async function main() {
   fs.mkdirSync(out, { recursive: true })
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-  const browser = await workspaceRequire(root)('playwright').chromium.launch({ headless: true })
-  try {
+  await withProofBrowser(async browser => {
     const results = []
     for (const [width, height] of [[320, 568], [375, 667], [390, 844], [430, 932]]) await replay(browser, width, height, results)
     fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 2))
     const minDensityHeight = Math.min(...results.flatMap(row => Object.values(row.densityHeights)))
     console.log('PASS 4 export sheets,', results.length, 'settings layouts,', results.flatMap(row => row.hits).length, 'hit points, min density height', minDensityHeight + 'px, minimum bottom clearance', Math.min(...results.map(row => row.clearance)), out)
-  } finally {
-    await browser.close()
-  }
+  })
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })

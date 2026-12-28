@@ -4,11 +4,11 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { gridMarkup, legendMarkup, backgroundLock } = require('./calendarCells.cjs')
 const { createMiniProgram } = require('../helpers/miniProgram')
-const { workspaceRequire } = require('./playwrightBrowsers.cjs')
+const { buildProofDocument, compileProofCss, loadJimp, loadProofWxss, withProofBrowser } = require('./jadePageProof.cjs')
 const { contrastRatio } = require('../contrast')
 const { buildHomeCalendarState } = require('../../utils/homeCalendarState')
 const { computeCalendarRowHeight } = require('../../utils/calendarRowHeight')
-const { Jimp } = workspaceRequire(path.resolve(__dirname, '../..'))('jimp-modern')
+const Jimp = loadJimp()
 const out = path.resolve(__dirname, '../../.scratch/calendar306')
 const mayPrefix = '2026-05-'
 const cell = (date) => `.day-cell[data-date="${date}"]`
@@ -41,8 +41,11 @@ async function checkDense(page, width, density, css, dense) {
     calendar(2015, 8, '2015-09-03', [], [{ date: '2015-09-03' }])
   ]
   const render = state => grid(state, density, width, 932)
-  await page.setContent(`<style>${css}body{margin:0} .calendar-swipe+.calendar-swipe{margin-top:16px}</style>` +
-    `<div class="page"><div class="content">${[dense, august, dec2025, jan2026, ...special].map(render).join('')}</div></div>`)
+  await page.setContent(buildProofDocument({
+    css,
+    overrideCss: 'body{margin:0} .calendar-swipe+.calendar-swipe{margin-top:16px}',
+    body: `<div class="page"><div class="content">${[dense, august, dec2025, jan2026, ...special].map(render).join('')}</div></div>`
+  }))
   await page.evaluate(() => document.fonts.ready)
   const geometry = await page.evaluate(dates => {
     const scope = document.querySelector('.calendar-swipe')
@@ -379,8 +382,11 @@ async function checkLegend(page, width, density, css) {
   } finally {
     app.teardown()
   }
-  await page.setContent(`<style>${css}body{margin:0;${backgroundLock(data)}} #background{position:absolute;inset:0;min-height:1200px}</style>` +
-    `<div class="page${data.pageObscured ? ' page-obscured' : ''}"><div id="background"></div>${legendMarkup(data)}</div>`)
+  await page.setContent(buildProofDocument({
+    css,
+    overrideCss: `body{margin:0;${backgroundLock(data)}} #background{position:absolute;inset:0;min-height:1200px}`,
+    body: `<div class="page${data.pageObscured ? ' page-obscured' : ''}"><div id="background"></div>${legendMarkup(data)}</div>`
+  }))
   await page.locator('.sheet-body').waitFor()
   await page.locator('.sheet-body').evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)))
   await page.screenshot({ path: path.join(out, `${width}-${density}-legend.png`) })
@@ -434,7 +440,11 @@ async function checkThumbnailsAndSheen(page, width, density, css, state) {
 
   // Render under reducedMotion: reduce first so .page is at 100% opacity (no pageEnter fade-in) for pixel contrast proof
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.setContent(`<style>${css}body{margin:0}</style><div class="page"><div class="content">${sheenGrid}${quickAndSheetHtml}</div></div>`)
+  await page.setContent(buildProofDocument({
+    css,
+    overrideCss: 'body{margin:0}',
+    body: `<div class="page"><div class="content">${sheenGrid}${quickAndSheetHtml}</div></div>`
+  }))
   await page.evaluate(() => document.fonts.ready)
 
   const reduced = await page.evaluate(selected => {
@@ -574,8 +584,11 @@ async function checkMemoryCounts(page, width, density, css) {
     assert.equal(board.merged, board.expectMerged, `${width} ${density} ${board.name}: infoMerged`)
   }
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.setContent(`<style>${css}body{margin:0} .calendar-swipe+.calendar-swipe{margin-top:16px}</style>` +
-    `<div class="page"><div class="content">${boards.map(b => b.html).join('')}</div></div>`)
+  await page.setContent(buildProofDocument({
+    css,
+    overrideCss: 'body{margin:0} .calendar-swipe+.calendar-swipe{margin-top:16px}',
+    body: `<div class="page"><div class="content">${boards.map(b => b.html).join('')}</div></div>`
+  }))
   await page.evaluate(() => document.fonts.ready)
 
   const minFontPx = 24 * width / 750
@@ -668,5 +681,23 @@ async function checkJadeCalendar(page, width, css) {
   fs.writeFileSync(path.join(out, `${width}-measures.json`), JSON.stringify(measures, null, 2) + '\n')
   return measures
 }
+
+async function main() {
+  const baseWxss = loadProofWxss(['app.wxss', 'pages/index/index.wxss'])
+  await withProofBrowser(async browser => {
+    for (const width of [320, 375, 390, 430]) {
+      const css = compileProofCss(baseWxss, width)
+      const page = await browser.newPage({ viewport: { width, height: 932 } })
+      try {
+        await checkJadeCalendar(page, width, css)
+        console.log(`PASS calendarJadeProof ${width}px`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
+}
+
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1 })
 
 module.exports = { checkJadeCalendar }

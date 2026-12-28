@@ -4,12 +4,12 @@ const path = require('node:path')
 const { createMiniProgram } = require('../helpers/miniProgram')
 const { readSource } = require('../sourceFiles')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlElementTree } = require('../wxmlTemplate')
-const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
+const { buildProofDocument, compileProofCss, loadProofWxss, withProofBrowser } = require('./jadePageProof.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const read = file => readSource(path.join(root, file), 'utf8')
 const source = read('pages/index/index.wxml')
-const css = read('app.wxss') + '\n' + read('pages/index/index.wxss')
+const baseWxss = loadProofWxss(['app.wxss', 'pages/index/index.wxss'])
 const lastLine = '行末的踏青故事'
 
 function markup(data) {
@@ -69,14 +69,15 @@ async function fixture() {
 
 async function main() {
   const { content, lock, longNote } = await fixture()
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-  const browser = await workspaceRequire(root)('playwright').chromium.launch({ headless: true })
-  try {
+  await withProofBrowser(async browser => {
     for (const width of [320, 375, 390, 430]) {
       const page = await browser.newPage({ viewport: { width, height: 568 }, reducedMotion: 'reduce' })
-      const style = css.replace(/^page\s*\{/gm, 'body{').replace(/(-?[\d.]+)rpx/g, (_, n) => Number(n) * width / 750 + 'px')
-      await page.setContent(`<style>${style}body{margin:0;${lock}} #background{height:1500px}</style>` +
-        `<div class="page page-obscured recap-open" style="--safe-bottom:24px"><div id="background"></div>${content}</div>`)
+      const style = compileProofCss(baseWxss, width)
+      await page.setContent(buildProofDocument({
+        css: style,
+        overrideCss: `body{margin:0;${lock}} #background{height:1500px}`,
+        body: `<div class="page page-obscured recap-open" style="--safe-bottom:24px"><div id="background"></div>${content}</div>`
+      }))
       await page.evaluate(() => document.fonts.ready)
       const body = page.locator('.sheet-body')
       const note = page.locator('.recap-highlight-memory .recap-highlight')
@@ -123,9 +124,7 @@ async function main() {
       console.log(`${width}px: details scrolled ${distance}px; sheet body ${scrollTop}px; long note and copy reachable; title and background fixed`)
       await page.close()
     }
-  } finally {
-    await browser.close()
-  }
+  })
 }
 
 module.exports = { markup }

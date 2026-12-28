@@ -14,8 +14,23 @@ const PROOFS = [
   'memoryLetterProof.cjs',
   'monthlyRecapProof.cjs',
   'recordListsProof.cjs',
-  'sheetHelpProof.cjs'
+  'sheetHelpProof.cjs',
+  'periodEditorProof.cjs',
+  'settingsProof.cjs',
+  'reviewDialProof.cjs'
 ]
+
+// Shared offline proof harness modules (not standalone CLI proof scripts).
+const PROOF_HELPERS = [
+  'jadePageProof.cjs'
+]
+
+function findUnregisteredProofs(files, { proofs = PROOFS, helpers = PROOF_HELPERS } = {}) {
+  const registered = new Set([...proofs, ...helpers])
+  return [...files]
+    .filter(name => /Proof\.cjs$/.test(name) && !registered.has(name))
+    .sort()
+}
 
 function selectProofs(argv) {
   let only = null
@@ -56,4 +71,4 @@ function main(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) main()
-module.exports = { PROOFS, selectProofs }
+module.exports = { PROOFS, PROOF_HELPERS, selectProofs, findUnregisteredProofs }

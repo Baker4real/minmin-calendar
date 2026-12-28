@@ -4,11 +4,11 @@ const path = require('node:path')
 const { createMiniProgram } = require('../helpers/miniProgram')
 const { readSource } = require('../sourceFiles')
 const { renderWxmlAttribute } = require('../wxmlTemplate')
-const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
+const { buildProofDocument, compileProofCss, loadProofWxss, withProofBrowser } = require('./jadePageProof.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const read = file => readSource(path.join(root, file), 'utf8')
-const css = (read('app.wxss') + '\n' + read('pages/settings/settings.wxss')).replace(/^page\s*\{/gm, 'body {')
+const css = loadProofWxss(['app.wxss', 'pages/settings/settings.wxss'])
 
 async function fixture() {
   const app = createMiniProgram()
@@ -34,10 +34,13 @@ async function fixture() {
 }
 
 async function check(page, html, width, blur) {
-  const style = css.replace(/(-?[\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
+  const style = compileProofCss(css, width)
   const simulated = blur ? style : style.replace(/@supports [^{]*backdrop-filter[^{]*\{/g, '@supports (unknown-effect: unsupported) {')
-  await page.setContent('<style>' + simulated + 'body{margin:0; --safe-bottom:24px} #entry{position:fixed;inset:0}</style>' +
-    '<div class="page page-obscured"><div class="content"><div id="entry">使用说明</div></div>' + html + '</div>')
+  await page.setContent(buildProofDocument({
+    css: simulated,
+    overrideCss: 'body{margin:0; --safe-bottom:24px} #entry{position:fixed;inset:0}',
+    body: '<div class="page page-obscured"><div class="content"><div id="entry">使用说明</div></div>' + html + '</div>'
+  }))
   const layout = await page.evaluate(async () => {
     await document.fonts.ready
     await new Promise(requestAnimationFrame)
@@ -118,9 +121,12 @@ async function longConfirmationFixture() {
 }
 
 async function checkLongConfirmation(page, html, width) {
-  const style = css.replace(/(-?[\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
-  await page.setContent('<style>' + style + 'body{margin:0; --safe-bottom:24px} #entry{position:fixed;inset:0}</style>' +
-    '<div class="page page-obscured"><div class="content" aria-hidden="true"><div id="entry">删除此记录</div></div>' + html + '</div>')
+  const style = compileProofCss(css, width)
+  await page.setContent(buildProofDocument({
+    css: style,
+    overrideCss: 'body{margin:0; --safe-bottom:24px} #entry{position:fixed;inset:0}',
+    body: '<div class="page page-obscured"><div class="content" aria-hidden="true"><div id="entry">删除此记录</div></div>' + html + '</div>'
+  }))
   const layout = await page.evaluate(async () => {
     await document.fonts.ready
     await new Promise(requestAnimationFrame)
@@ -168,18 +174,14 @@ async function checkLongConfirmation(page, html, width) {
 async function main() {
   const html = await fixture()
   const confirmHtml = await longConfirmationFixture()
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-  const browser = await workspaceRequire(root)('playwright').chromium.launch({ headless: true })
-  try {
+  await withProofBrowser(async browser => {
     for (const width of [320, 375, 390, 430]) {
       const page = await browser.newPage({ viewport: { width, height: 568 }, hasTouch: true, reducedMotion: 'reduce' })
       for (const blur of [false, true]) await check(page, html, width, blur)
       await checkLongConfirmation(page, confirmHtml, width)
       await page.close()
     }
-  } finally {
-    await browser.close()
-  }
+  })
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })

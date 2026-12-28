@@ -3,13 +3,14 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const { createMiniProgram } = require('../helpers/miniProgram')
 const { readSource } = require('../sourceFiles')
-const { checkSegment, checkTextContrast } = require('./jadePageProof.cjs')
+const {
+  checkSegment, checkTextContrast, buildProofDocument, compileProofCss, loadJimp, loadProofWxss, withProofBrowser
+} = require('./jadePageProof.cjs')
 const { evaluateWxmlExpression, renderWxmlAttribute } = require('../wxmlTemplate')
-const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const route = 'pages/period/period'
-const css = (readSource('app.wxss') + readSource(route + '.wxss')).replace(/^page\s*\{/gm, 'body {')
+const css = loadProofWxss(['app.wxss', route + '.wxss'])
 const markup = readSource(route + '.wxml').split('<view class="content">')[1]
 
 // Evaluate wx:for in its own scope before evaluating the nested text and conditions.
@@ -70,7 +71,7 @@ async function checkRuler(ruler, { width, monthDays, expectedDays }) {
   assert.equal(rulerPaint.pointerEvents, 'none')
   assert.equal(rulerPaint.ariaHidden, 'true')
   assert.equal(rulerPaint.childCount, 0)
-  const { Jimp } = workspaceRequire(root)('jimp-modern')
+  const Jimp = loadJimp()
   const shot = await Jimp.read(await ruler.screenshot())
   const row = shot.bitmap
   const cells = Array.from({ length: monthDays }, (_, day) => {
@@ -106,10 +107,14 @@ async function replay(browser, width, height) {
       app.cloud.when({ name: 'dataOp', data: { collection } }).reply({ code: 0, data, roomStatus: 'paired' })
     }
     const tab = app.launch('/' + route)
-    const style = css.replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
+    const style = compileProofCss(css, width)
     async function draw() {
       await app.settle()
-      await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}[hidden]{display:none}' + style + '</style><view class="page safe-top"><view class="content">' + markup)
+      await page.setContent(buildProofDocument({
+        resetCss: 'view{display:block}block{display:contents}[hidden]{display:none}',
+        css: style,
+        body: '<view class="page safe-top"><view class="content">' + markup
+      }))
       const journal = readSource(route + '.wxml').match(/<wxs module="journal">([\s\S]*?)<\/wxs>/)[1]
       await page.addScriptTag({ content: `${evaluateWxmlExpression}\n${renderWxmlAttribute}\nconst module = {}; ${journal}\nwindow.journal = module.exports` })
       await page.evaluate(render, app.rendered(tab))
@@ -191,9 +196,13 @@ async function replayStatusesAndCrossYear(browser, width, height) {
       app.cloud.when({ name: 'dataOp', data: { collection } }).reply({ code: 0, data, roomStatus: 'paired' })
     }
     const tab = app.launch('/' + route)
-    const style = css.replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
+    const style = compileProofCss(css, width)
     await app.settle()
-    await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}[hidden]{display:none}' + style + '</style><view class="page safe-top"><view class="content">' + markup)
+    await page.setContent(buildProofDocument({
+      resetCss: 'view{display:block}block{display:contents}[hidden]{display:none}',
+      css: style,
+      body: '<view class="page safe-top"><view class="content">' + markup
+    }))
     const journal = readSource(route + '.wxml').match(/<wxs module="journal">([\s\S]*?)<\/wxs>/)[1]
     await page.addScriptTag({ content: `${evaluateWxmlExpression}\n${renderWxmlAttribute}\nconst module = {}; ${journal}\nwindow.journal = module.exports` })
     await page.evaluate(render, app.rendered(tab))
@@ -256,16 +265,12 @@ async function replayStatusesAndCrossYear(browser, width, height) {
 }
 
 async function main() {
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-  const browser = await workspaceRequire(root)('playwright').chromium.launch({ headless: true })
-  try {
+  await withProofBrowser(async browser => {
     for (const [width, height] of [[390, 760], [320, 518], [375, 617], [430, 848]]) {
       await replay(browser, width, height)
       await replayStatusesAndCrossYear(browser, width, height)
     }
     console.log('PASS 12 record tab layouts')
-  } finally {
-    await browser.close()
-  }
+  })
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })
