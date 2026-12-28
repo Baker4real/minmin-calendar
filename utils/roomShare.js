@@ -1,9 +1,11 @@
+const { isValidRoomCode } = require('./roomCode')
+
 const APP_DISPLAY_NAME = '美少女的日历'
 const DEFAULT_SHARE_PATH = '/pages/bind/bind'
 const INVITE_IMAGE_URL = '/images/invite-card.png'
 
 function canInviteToRoom({ roomCode, roomStatus }) {
-  return roomStatus === 'waiting' && typeof roomCode === 'string' && /^[A-Z0-9]{6}$/.test(roomCode)
+  return roomStatus === 'waiting' && isValidRoomCode(roomCode)
 }
 
 // Static artwork never carries a Room code or page content. Only an actual waiting Room

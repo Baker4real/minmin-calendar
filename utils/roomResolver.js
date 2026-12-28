@@ -1,5 +1,6 @@
 const roomSession = require('./room')
 const roomAccessOutcome = require('./roomAccessOutcome')
+const { normalizeRoomCode } = require('./roomCode')
 
 const DEFAULT_RETRYABLE_MESSAGE = '同步房间状态失败，请稍后重试'
 
@@ -53,10 +54,6 @@ function createRoomResolver(options = {}) {
 function getCachedRoomCode(session) {
   if (!session || typeof session.getRoomCode !== 'function') return ''
   return normalizeRoomCode(session.getRoomCode())
-}
-
-function normalizeRoomCode(value) {
-  return String(value || '').trim().toUpperCase()
 }
 
 function getErrorMessage(error) {

@@ -9,6 +9,7 @@ const { buildHomeCalendarState, buildDaySelection, JUMP_YEAR_MIN, JUMP_YEAR_MAX 
 const { computeCalendarRowHeight } = require('../../utils/calendarRowHeight')
 const safeArea = require('../../utils/safeArea')
 const { getViewportMetrics } = require('../../utils/wxWindow')
+const { copyTextToClipboard, readCalendarDensity } = require('../../utils/wxPlatform')
 const roomPresence = require('../../utils/roomPresence')
 const roomSession = require('../../utils/room')
 const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
@@ -22,8 +23,6 @@ const { homepageSheetData, homepageSheets } = require('./homepageSheets')
 const { createDateDial } = require('./dateDial')
 const { vinylCursor } = require('./monthlyVinyl')
 
-// 与 pages/settings/settings.js 共享同一存储键；写入方在设置页
-const CALENDAR_DENSITY_STORAGE_KEY = 'calendarDensity'
 // issue #155：信息弹层按显示的内容命名。遮罩读「关闭」加这个名称，面板以它作对话框名。
 const INFO_SHEET_NAMES = { legend: '日历图例', prediction: '预测说明', recap: '本月小结' }
 // issue #165：翻月滑入的时长，与 app.wxss 的 --duration-enter 同值；这段时间内同方向再翻算接续。
@@ -219,7 +218,7 @@ const homePage = withPageVisibility({
     if (!this._pageViewport) this._pageViewport = readPageViewport()
     // 密度偏好在设置页切换；返回首页（tab onShow）时重读即刻生效，行高按新密度同一次重算。
     // 记录加载在这次调用里同步开始；配对状态随两份列表一起带回，不另查房间（#191）。
-    const calendarDensity = this.getSavedCalendarDensity()
+    const calendarDensity = readCalendarDensity()
     // 隔日回来时所有日期内容一起更新；同日静默刷新保留当前投影的反馈与动画。
     this.syncRoomSharing(this.data.partnerInvite && !roomPresence.isPartnerWelcomePending())
     const hasHomeData = recordsState.hasLoadedRecords || this.data.hasLoadedHomeData
@@ -675,16 +674,6 @@ const homePage = withPageVisibility({
     homepageSheets(this).dragCancel(detail)
   },
 
-  getSavedCalendarDensity() {
-    try {
-      const density = wx.getStorageSync(CALENDAR_DENSITY_STORAGE_KEY)
-      if (density === 'compact' || density === 'full') return density
-    } catch (e) {
-      return 'compact'
-    }
-    return 'compact'
-  },
-
   shiftJumpYear(e) {
     if (recapMounted(this.data)) return
     const delta = Number(e.currentTarget.dataset.delta)
@@ -852,24 +841,14 @@ const homePage = withPageVisibility({
     if (!acceptsPanelTap(this.data.infoSheetPhase, recap, e) || !recap.shareText) return
     const token = (this._copyRecapToken || 0) + 1
     this._copyRecapToken = token
-    const feedback = options => {
-      if (this._copyRecapToken === token && this.data.infoSheetPhase === 'open' &&
-          this.data.infoSheetMode === 'recap' && this.isCurrentRecapRoom() &&
-          this.data.monthlyRecap?.revision === recap.revision) {
-        wx.showToast(options)
-      }
-    }
-    const fail = () => feedback({ title: '复制失败，请重试', icon: 'none' })
-    if (typeof wx.setClipboardData !== 'function') return fail()
-    try {
-      wx.setClipboardData({
-        data: recap.shareText,
-        success: () => feedback({ title: '已复制小结', icon: 'none' }),
-        fail
-      })
-    } catch (error) {
-      fail()
-    }
+    copyTextToClipboard({
+      text: recap.shareText,
+      successToast: { title: '已复制小结', icon: 'none' },
+      failToast: { title: '复制失败，请重试', icon: 'none' },
+      isActive: () => this._copyRecapToken === token && this.data.infoSheetPhase === 'open' &&
+        this.data.infoSheetMode === 'recap' && this.isCurrentRecapRoom() &&
+        this.data.monthlyRecap?.revision === recap.revision
+    })
   },
 
   onCalendarCancel(detail) {

@@ -22,12 +22,8 @@ const SYNCED_ROOM_LIFECYCLE_COPIES = [
   'cloudfunctions/leaveRoom/roomMembershipLifecycle.js'
 ]
 
-// 护栏 1 棘轮预算：页面层既有跨层绕过（均由 #356 清零；viewport 与 cloudApi 预算恒为 0）。
-const PAGE_ISOLATION_BUDGET = {
-  'pages/bind/bind.js': { directCloudModule: 1 },
-  'pages/index/index.js': { storageSync: 1, clipboard: 2 },
-  'pages/settings/settings.js': { storageSync: 2, directCloudModule: 1 }
-}
+// 护栏 1 棘轮预算：页面层跨层绕过已由 #355 与 #356 全部清零（storageSync、clipboard、viewport、cloudApi、directCloudModule 恒为 0）。
+const PAGE_ISOLATION_BUDGET = {}
 
 // 护栏 2 棘轮预算：pages/shared/** 既有对具体页面目录的反向引用（由 #360 清零）。
 const SHARED_DIRECTION_BUDGET = {

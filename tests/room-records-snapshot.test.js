@@ -3,6 +3,7 @@ const test = require('node:test')
 
 const {
   loadExportRecordsSnapshot,
+  loadRestoredRoomRecordCount,
   loadSharedRecordsSnapshot
 } = require('../utils/roomRecordsSnapshot')
 
@@ -97,6 +98,48 @@ test('loadExportRecordsSnapshot returns an all-or-nothing backup payload source'
     { action: 'list', collection: 'periods' },
     { action: 'list', collection: 'memories' }
   ])
+})
+
+test('loadRestoredRoomRecordCount sums periods and memories in parallel and returns null on incomplete snapshots', async () => {
+  const periods = Promise.withResolvers()
+  const memories = Promise.withResolvers()
+  const calls = []
+  const parallelClient = {
+    list(collection) {
+      calls.push(collection)
+      return collection === 'periods' ? periods.promise : memories.promise
+    }
+  }
+
+  const pending = loadRestoredRoomRecordCount({ client: parallelClient })
+  assert.deepEqual(calls, ['periods', 'memories'], 'both collections start in parallel')
+  periods.resolve({ kind: 'success', data: [{ _id: 'p1' }, { _id: 'p2' }] })
+  memories.resolve({ kind: 'success', data: [{ _id: 'm1' }] })
+  assert.equal(await pending, 3)
+
+  assert.equal(
+    await loadRestoredRoomRecordCount({ client: createFakeRoomDataClient({ periods: [], memories: [] }) }),
+    0
+  )
+  assert.equal(
+    await loadRestoredRoomRecordCount({
+      client: createFakeRoomDataClient({
+        periods: { kind: 'retryable-failure', message: 'network down' },
+        memories: [{ _id: 'm1' }]
+      })
+    }),
+    null
+  )
+  assert.equal(
+    await loadRestoredRoomRecordCount({
+      client: createFakeRoomDataClient({
+        periods: { kind: 'no-room' },
+        memories: [{ _id: 'm1' }]
+      })
+    }),
+    null
+  )
+  await assert.rejects(() => loadRestoredRoomRecordCount({ client: null }), /RoomDataClient is required/)
 })
 
 function createFakeRoomDataClient(results = {}) {

@@ -961,6 +961,36 @@ test('switching density hides lunar in compact, shows it in full, keeps holidays
   checkHome(reopenedHome, 'compact', '2026-05-15')
 })
 
+test('Home and Settings fall back to compact density for missing, invalid or unreadable preference values', async (t) => {
+  for (const [label, storage, throwOnRead] of [
+    ['missing', { roomCode: 'ROOM01' }, false],
+    ['empty string', { roomCode: 'ROOM01', calendarDensity: '' }, false],
+    ['invalid string', { roomCode: 'ROOM01', calendarDensity: 'dense' }, false],
+    ['wrong casing', { roomCode: 'ROOM01', calendarDensity: 'FULL' }, false],
+    ['storage error', { roomCode: 'ROOM01', calendarDensity: 'full' }, true]
+  ]) {
+    await t.test(label, async (t) => {
+      const app = settingsApp(t, { storage })
+      app.cloud.when('dataOp').reply({ code: 0, data: [], roomStatus: 'waiting' })
+      if (throwOnRead) {
+        const read = app.wx.getStorageSync
+        app.wx.getStorageSync = key => {
+          if (key === 'calendarDensity') throw new Error('storage read failed')
+          return read(key)
+        }
+      }
+      const settings = app.launch('/pages/settings/settings')
+      await app.settle()
+      assert.equal(app.rendered(settings).calendarDensity, 'compact')
+
+      app.wx.switchTab({ url: '/pages/index/index' })
+      const home = app.currentPage
+      await app.settle()
+      assert.equal(app.rendered(home).calendarDensity, 'compact')
+    })
+  }
+})
+
 test('settings rolls back calendar density and reports a failed preference write', async (t) => {
   const app = settingsApp(t, { storage: { roomCode: 'ROOM01', calendarDensity: 'compact' } })
   const page = app.launch('/pages/settings/settings')

@@ -3,6 +3,8 @@ const roomSessionApi = require('./room')
 const roomAccessOutcome = require('./roomAccessOutcome')
 const roomRecordsSnapshot = require('./roomRecordsSnapshot')
 const wxPrompts = require('./wxPrompts')
+const { isValidRoomCode, normalizeRoomCode: canonicalizeRoomCode } = require('./roomCode')
+const { copyTextToClipboard } = require('./wxPlatform')
 
 let pendingRoomLeave = null
 
@@ -34,14 +36,14 @@ async function leaveRoom(options = {}) {
   const outcome = {
     kind: 'success',
     archived: result.archivedCount > 0,
-    roomCode: normalizeRoomCode(options.roomCode)
+    roomCode: normalizeDisplayRoomCode(options.roomCode)
   }
   pendingRoomLeave = { ...outcome, notifyOnBind: options.notifyOnBind === true }
   return finish(outcome)
 }
 
 function roomLeaveContent(roomStatus, roomCode) {
-  const code = normalizeRoomCode(roomCode)
+  const code = normalizeDisplayRoomCode(roomCode)
   const rejoin = code ? `房间码 ${code} ` : '原来的房间码'
   if (roomStatus === 'paired') {
     return `解除后你这边看不到这本日历；记录留在房间里，TA 照常能看。想回来，用${rejoin}重新加入`
@@ -69,30 +71,33 @@ function consumeRoomLeaveOutcome(options = {}) {
 
 function roomLeaveRecoveryText(outcome) {
   if (outcome.archived) return '原来的房间已经存起来，点「我来建房间」就能恢复'
-  const code = normalizeRoomCode(outcome.roomCode)
+  const code = normalizeDisplayRoomCode(outcome.roomCode)
   const rejoin = code ? `房间码 ${code} ` : '原来的房间码'
   return `想回原来的房间，用${rejoin}加入`
 }
 
 async function copyRoomCode(options = {}) {
   const wxApi = resolveWxApi(options)
-  const roomCode = normalizeRoomCode(options.roomCode)
+  const roomCode = normalizeDisplayRoomCode(options.roomCode)
   if (!roomCode) {
     showToast(wxApi, { title: '请先绑定房间', icon: 'none' })
     return { kind: 'unbound' }
   }
 
-  if (!wxApi || typeof wxApi.setClipboardData !== 'function') {
-    showToast(wxApi, { title: '复制失败', icon: 'error' })
-    return { kind: 'copy-failed', message: '剪贴板不可用' }
+  const copied = await copyTextToClipboard({
+    text: roomCode,
+    wx: wxApi,
+    successToast: { title: '房间码已复制' },
+    failToast: { title: '复制失败', icon: 'error' }
+  })
+  if (!copied.ok) {
+    return {
+      kind: 'copy-failed',
+      message: copied.unavailable
+        ? '剪贴板不可用'
+        : roomAccessOutcome.presentUserFailure(getErrorMessage(copied.error))
+    }
   }
-  try {
-    await setClipboardData(wxApi, roomCode)
-  } catch (error) {
-    showToast(wxApi, { title: '复制失败', icon: 'error' })
-    return { kind: 'copy-failed', message: roomAccessOutcome.presentUserFailure(getErrorMessage(error)) }
-  }
-  showToast(wxApi, { title: '房间码已复制' })
   return { kind: 'success', roomCode }
 }
 
@@ -176,15 +181,11 @@ async function confirmResync(options = {}) {
   return { kind: action === 'confirm' ? 'confirmed' : 'cancelled' }
 }
 
-function isUsableRoomCode(code) {
-  return typeof code === 'string' && /^[A-Z0-9]{6}$/.test(code)
-}
-
 // 不论本机是否有码都请求云端。无缓存时 getActiveRoom 会把业务错误也归入未绑定。
 async function readSettingsRoom(roomSession = roomSessionApi) {
   const room = await roomSession.repairCachedRoom(roomSession.getRoomCode())
   if (room.kind === 'success' && !room.bound) return { kind: 'no-room', bound: false, roomCode: '' }
-  if (room.bound && !isUsableRoomCode(room.roomCode)) return { kind: 'retryable-failure' }
+  if (room.bound && !isValidRoomCode(room.roomCode)) return { kind: 'retryable-failure' }
   return room
 }
 
@@ -265,13 +266,13 @@ async function shareExportJson(options) {
     return shareExportJson(options)
   }
   if (choice === 'copy') {
-    try {
-      await setClipboardData(wxApi, json)
-    } catch (error) {
-      showToast(wxApi, { title: '复制失败', icon: 'error' })
-      return { kind: 'copy-failed', filePath }
-    }
-    showToast(wxApi, { title: '已复制到剪贴板' })
+    const copied = await copyTextToClipboard({
+      text: json,
+      wx: wxApi,
+      successToast: { title: '已复制到剪贴板' },
+      failToast: { title: '复制失败', icon: 'error' }
+    })
+    if (!copied.ok) return { kind: 'copy-failed', filePath }
     return { kind: 'copied', filePath }
   }
   return { kind: 'share-failed', filePath }
@@ -310,18 +311,8 @@ function isShareCancelled(error) {
   return errMsg.indexOf('cancel') !== -1
 }
 
-function setClipboardData(wxApi, data) {
-  return new Promise((resolve, reject) => {
-    wxApi.setClipboardData({
-      data,
-      success: resolve,
-      fail: reject
-    })
-  })
-}
-
-function normalizeRoomCode(value) {
-  const roomCode = String(value || '').trim()
+function normalizeDisplayRoomCode(value) {
+  const roomCode = canonicalizeRoomCode(value)
   if (!roomCode || roomCode === '未绑定') {
     return ''
   }
@@ -380,7 +371,6 @@ module.exports = {
   consumeRoomLeaveOutcome,
   copyRoomCode,
   exportRecordsAsJson,
-  isUsableRoomCode,
   readSettingsRoom,
   clearLocalCache,
   confirmResync,

@@ -26,6 +26,19 @@ test('copyRoomCode copies a bound room code and reports success feedback', async
   assert.deepEqual(env.wx.toasts, [{ title: '房间码已复制' }])
 })
 
+test('copyRoomCode normalizes casing and surrounding whitespace before copying', async () => {
+  const env = createFakeSettingsEnv()
+
+  const result = await settingsFlow.copyRoomCode({
+    roomCode: '  room01\t',
+    wx: env.wx
+  })
+
+  assert.deepEqual(result, { kind: 'success', roomCode: 'ROOM01' })
+  assert.deepEqual(env.wx.clipboardCalls, ['ROOM01'])
+  assert.deepEqual(env.wx.toasts, [{ title: '房间码已复制' }])
+})
+
 test('copyRoomCode leaves unbound states untouched and returns an explicit outcome', async () => {
   assert.equal(typeof settingsFlow.copyRoomCode, 'function')
 

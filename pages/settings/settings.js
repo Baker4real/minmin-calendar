@@ -1,6 +1,7 @@
-const cloud = require('../../utils/cloud')
 const roomSession = require('../../utils/room')
 const roomRecordsSync = require('../../utils/roomRecordsSync')
+const { isValidRoomCode } = require('../../utils/roomCode')
+const { readCalendarDensity, saveCalendarDensity } = require('../../utils/wxPlatform')
 const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
 const roomPresence = require('../../utils/roomPresence')
 const roomAccessOutcome = require('../../utils/roomAccessOutcome')
@@ -12,9 +13,6 @@ const {
 } = require('../../utils/sheetLifecycle')
 const { withPageVisibility } = require('../../utils/pageVisibility')
 const { confirmationSheet, confirmationSheetData, settingsHelpSheet } = require('../../utils/confirmationSheet')
-
-// 与 pages/index/index.js 共享同一存储键；首页 onShow 重读本偏好
-const CALENDAR_DENSITY_STORAGE_KEY = 'calendarDensity'
 
 const SETTINGS_HELP_TOPICS = [
   {
@@ -56,7 +54,7 @@ const SETTINGS_HELP_TOPICS = [
 // 必须在页面实例创建时读。写进 data 字面量会在模块求值时只跑一次，同一次进程里的下一次进入仍是那张快照。
 function cachedRoomFirstFrame() {
   const roomCode = roomSession.getRoomCode()
-  if (settingsFlow.isUsableRoomCode(roomCode)) return { roomCode, roomCodeDisplay: roomCode }
+  if (isValidRoomCode(roomCode)) return { roomCode, roomCodeDisplay: roomCode }
   return { roomCode: '', roomCodeDisplay: '读取中…' }
 }
 
@@ -73,7 +71,7 @@ function settingsInitialData() {
     roomCodeLoaded: false,
     roomStatus: '',
     roomMemberLabel: '',
-    calendarDensity: getSavedCalendarDensity(),
+    calendarDensity: readCalendarDensity(),
     // 使用说明弹层：closed → open → leaving → closed，与首页弹层同一生命周期（issue #154）
     helpOpen: false,
     helpMounted: false,
@@ -101,7 +99,7 @@ Page(withPageVisibility({
 
   async onShow() {
     restoreTabBarOnShow(this)
-    this.setData({ calendarDensity: getSavedCalendarDensity() })
+    this.setData({ calendarDensity: readCalendarDensity() })
     probeReducedMotion(this)
     if (!this.data.roomLoading) await this.resolveRoom(cachedRoomFirstFrame())
   },
@@ -137,9 +135,7 @@ Page(withPageVisibility({
     if (density === this.data.calendarDensity) return
     const previousDensity = this.data.calendarDensity
     this.setData({ calendarDensity: density })
-    try {
-      wx.setStorageSync(CALENDAR_DENSITY_STORAGE_KEY, density)
-    } catch (e) {
+    if (!saveCalendarDensity(density)) {
       this.setData({ calendarDensity: previousDensity })
       wx.showToast({ title: '保存失败，请重试', icon: 'none' })
     }
@@ -196,7 +192,6 @@ Page(withPageVisibility({
     const request = {}
     this._activeExport = request
     const result = await settingsFlow.exportRecordsAsJson({
-      cloud,
       roomSession,
       isCurrent: () => this._activeExport === request && !this.data.roomLoading,
       confirmBeforeExport: true,
@@ -332,12 +327,4 @@ function membershipLabel(status) {
   if (status === 'waiting') return 'TA 还没加入'
   if (status === 'paired') return 'TA 已加入'
   return ''
-}
-
-function getSavedCalendarDensity() {
-  try {
-    const density = wx.getStorageSync(CALENDAR_DENSITY_STORAGE_KEY)
-    if (density === 'compact' || density === 'full') return density
-  } catch (e) {}
-  return 'compact'
 }
