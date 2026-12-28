@@ -1,4 +1,4 @@
-const { formatMemoryCountLabel } = require('../../utils/cycle')
+const { formatMemoryCountLabel } = require('../../utils/recordPresentation')
 
 const TURN = Math.PI * 2
 const TOP = -Math.PI / 2

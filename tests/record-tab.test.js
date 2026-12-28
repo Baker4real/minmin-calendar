@@ -1627,6 +1627,93 @@ test('deleting a period removes an emptied month or year only after confirmation
   ])
 })
 
+test('emptying a collapsed period month or year prunes stale fold choices so later records auto-expand', async (t) => {
+  const app = setup(t)
+  const sep = { _id: 'p-sep', startDate: '2026-09-02', endDate: '2026-09-06', createdByMe: true }
+  const aug = { _id: 'p-aug', startDate: '2026-08-03', endDate: '2026-08-07', createdByMe: true }
+  const jul = { _id: 'p-jul', startDate: '2026-07-04', endDate: '2026-07-08', createdByMe: true }
+  const old = { _id: 'p-old', startDate: '2025-12-28', endDate: '2026-01-02', createdByMe: true }
+  list(app, 'periods').reply(listed([sep, aug, jul, old], 'paired'))
+  const page = app.launch(route)
+  await app.flush()
+
+  // 手动收起 2026-08、2026-07（阳性对照，保持不删空）以及 2025-12 与整个 2025 年。
+  await app.dispatch(page, 'togglePeriodMonth', dataset({ key: '2026-08' }))
+  await app.dispatch(page, 'togglePeriodMonth', dataset({ key: '2026-07' }))
+  await app.dispatch(page, 'togglePeriodMonth', dataset({ key: '2025-12' }))
+  await app.dispatch(page, 'togglePeriodYear', dataset({ key: '2025' }))
+  assert.deepEqual(
+    page.data.periodGroups.map(year => [year.key, year.expanded, year.months.map(month => [month.key, month.expanded])]),
+    [
+      ['2026', true, [['2026-09', true], ['2026-08', false], ['2026-07', false]]],
+      ['2025', false, [['2025-12', false]]]
+    ]
+  )
+
+  // 2026-08 与 2025 年的记录被删空后刷新：空月与空年移除，同时清理其过期折叠键；仍有记录的 2026-07 保持收起。
+  list(app, 'periods').reply(listed([sep, jul], 'paired'))
+  await page.onPullDownRefresh()
+  await app.flush()
+  assert.deepEqual(
+    page.data.periodGroups.map(year => [year.key, year.expanded, year.months.map(month => [month.key, month.expanded])]),
+    [
+      ['2026', true, [['2026-09', true], ['2026-07', false]]]
+    ]
+  )
+
+  // 后续同伴（无本机 recordChange）再次在 2026-08 与 2025-12 新增经期：不再被旧折叠键锁死在收起态，自动展开且可直接点进编辑。
+  const partnerAug = { _id: 'p-aug-partner', startDate: '2026-08-12', endDate: '2026-08-16', createdByMe: false }
+  const partnerDec = { _id: 'p-dec-partner', startDate: '2025-12-10', endDate: '2025-12-14', createdByMe: false }
+  list(app, 'periods').reply(listed([sep, partnerAug, jul, partnerDec], 'paired'))
+  await page.onPullDownRefresh()
+  await app.flush()
+  assert.deepEqual(
+    page.data.periodGroups.map(year => [year.key, year.expanded, year.months.map(month => [month.key, month.expanded])]),
+    [
+      ['2026', true, [['2026-09', true], ['2026-08', true], ['2026-07', false]]],
+      ['2025', true, [['2025-12', true]]]
+    ]
+  )
+
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-aug-partner' }))
+  assert.equal(app.currentPage.data.id, 'p-aug-partner')
+  await app.dispatch(app.currentPage, 'goBack')
+  await app.flush()
+
+  await app.dispatch(page, 'editPeriod', dataset({ id: 'p-dec-partner' }))
+  assert.equal(app.currentPage.data.id, 'p-dec-partner')
+  await app.dispatch(app.currentPage, 'goBack')
+  await app.flush()
+
+  // 本机从首页等途径删除已收起月份 2026-07 的最后一条记录后，该空月折叠键同步清理；
+  // 后续本人再在 2026-07 新增经期记录时同样自动展开。
+  require('../utils/roomRecordsSync').applyRecordChange({
+    collection: 'periods',
+    mode: 'remove',
+    record: { _id: 'p-jul' }
+  })
+  await app.flush()
+  assert.deepEqual(
+    page.data.periodGroups.map(year => [year.key, year.expanded, year.months.map(month => [month.key, month.expanded])]),
+    [
+      ['2026', true, [['2026-09', true], ['2026-08', true]]],
+      ['2025', true, [['2025-12', true]]]
+    ]
+  )
+
+  const selfJul = { _id: 'p-jul-self', startDate: '2026-07-10', endDate: '2026-07-14', createdByMe: true }
+  list(app, 'periods').reply(listed([sep, partnerAug, selfJul, partnerDec], 'paired'))
+  await page.onPullDownRefresh()
+  await app.flush()
+  assert.deepEqual(
+    page.data.periodGroups.map(year => [year.key, year.expanded, year.months.map(month => [month.key, month.expanded])]),
+    [
+      ['2026', true, [['2026-09', true], ['2026-08', true], ['2026-07', true]]],
+      ['2025', true, [['2025-12', true]]]
+    ]
+  )
+})
+
 const monthRecords = [
   { _id: 'sep', date: '2026-09-18', note: '九月晚餐' },
   { _id: 'aug', date: '2026-08-02', note: '八月散步' },

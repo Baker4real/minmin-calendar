@@ -1,5 +1,6 @@
 const cycle = require('./cycle')
 const periodCoverage = require('./periodCoverage')
+const recordPresentation = require('./recordPresentation')
 const util = require('./util')
 
 const CONFIDENCE_COPY = {
@@ -309,7 +310,7 @@ function formatPeriodHighlight(period, monthStart, monthEnd, today) {
 }
 
 function formatMemoryHighlights(memories, today) {
-  const sequences = cycle.deriveMemorySameDaySequence(memories)
+  const sequences = recordPresentation.deriveMemorySameDaySequence(memories)
   return memories.map((memory, index) => {
     const dateBadge = util.formatDisplayDate(memory.date, { today })
     const sequenceLabel = sequences[index].sequenceLabel
@@ -322,7 +323,7 @@ function formatMemoryHighlights(memories, today) {
 
 function normalizeMemoryNote(memory) {
   const note = typeof memory.note === 'string' ? memory.note.trim() : ''
-  return note || cycle.MEMORY_EMPTY_NOTE
+  return note || recordPresentation.MEMORY_EMPTY_NOTE
 }
 
 function overlapsMonth(period, monthStart, monthEnd, today) {

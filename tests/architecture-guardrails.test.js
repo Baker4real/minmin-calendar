@@ -98,17 +98,13 @@ const DEAD_EXPORT_EXEMPT = {
   }
 }
 
-// 护栏 5 目标与棘轮预算：以下非周期模块不得依赖 utils/cycle.js（由 #359 清零）。
+// 护栏 5 目标与棘轮预算：已由 #359 清零，以下非周期模块不得依赖 utils/cycle.js。
 const NON_CYCLE_MODULES = [
   'pages/index/monthlyVinyl.js',
   'utils/calendarRowHeight.js',
   'utils/memoryMonthGroups.js'
 ]
-const CYCLE_COUPLING_BUDGET = [
-  'pages/index/monthlyVinyl.js',
-  'utils/calendarRowHeight.js',
-  'utils/memoryMonthGroups.js'
-]
+const CYCLE_COUPLING_BUDGET = []
 
 const PAGE_ISOLATION_PATTERNS = {
   storageSync: /\bwx\s*\.\s*(?:get|set|remove)StorageSync\b/g,
