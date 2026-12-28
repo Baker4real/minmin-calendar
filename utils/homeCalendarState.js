@@ -1,6 +1,7 @@
 const util = require('./util')
 const cycle = require('./cycle')
 const periodCoverage = require('./periodCoverage')
+const recordPresentation = require('./recordPresentation')
 const calendarInsights = require('./calendarInsights')
 const recordEditRoute = require('./recordEditRoute')
 const { hasPublishedHolidayYear } = require('./chinaHolidays')
@@ -360,7 +361,7 @@ function buildHomeCalendarDays({ year, month, periods, memories, predictionWindo
       isUnknownEndPeriod: !!owner && owner.status === 'unknown-end',
       isMemory: memoryCount > 0,
       memoryCount,
-      memoryCountLabel: cycle.formatMemoryCountLabel(memoryCount),
+      memoryCountLabel: recordPresentation.formatMemoryCountLabel(memoryCount),
       isPredict: predictDates.has(day.date) && !isPeriod,
       lunarCellText: lunarCellLabel(day.lunarText),
       ...(HOLIDAY_CELL_LABELS[day.holidayName] ? { holidayShortName: HOLIDAY_CELL_LABELS[day.holidayName] } : {}),
@@ -525,7 +526,7 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
   const periodKeys = buildStableDetailKeys(periods, 'period',
     (period, index) => buildPeriodDetailFingerprint(period, today, periodRanges[index]))
   const memoryKeys = buildStableDetailKeys(memories, 'memory', buildMemoryDetailFingerprint)
-  const memorySequences = cycle.deriveMemorySameDaySequence(memories)
+  const memorySequences = recordPresentation.deriveMemorySameDaySequence(memories)
 
   days.forEach(day => {
     if (!day || day.isEmpty || !day.date) return
@@ -542,12 +543,12 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
         const meta = []
         if (detail.flowLabel) meta.push(`经量 ${detail.flowLabel}`)
         if (detail.symptomText) meta.push(detail.symptomText)
-        const authorLabel = cycle.recordAuthorLabel(period, { paired: roomPaired === true })
+        const authorLabel = recordPresentation.recordAuthorLabel(period, { paired: roomPaired === true })
         const note = String(period.note || '').trim()
         return withAuthorLabel({
           key: periodKeys[index],
           recordId: recordIdentity(period),
-          ...describePeriodDetail(range, authorLabel, today, cycle.recordNoteSummary(note)),
+          ...describePeriodDetail(range, authorLabel, today, recordPresentation.recordNoteSummary(note)),
           note,
           metaText: meta.join(' · ')
         }, authorLabel)
@@ -557,7 +558,7 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
       .map((memory, index) => ({ memory, index }))
       .filter(({ memory }) => isDateString(memory.date) && memory.date === day.date)
       .map(({ memory, index }) => {
-        const authorLabel = cycle.recordAuthorLabel(memory, { paired: roomPaired === true })
+        const authorLabel = recordPresentation.recordAuthorLabel(memory, { paired: roomPaired === true })
         const sequenceLabel = (memorySequences[index] && memorySequences[index].sequenceLabel) || ''
         const dateText = util.formatDisplayDate(memory.date, { today })
         const rawNote = String(memory.note || '').trim()
@@ -567,8 +568,8 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
           recordId: recordIdentity(memory),
           ...(sequenceLabel ? { sequenceLabel } : {}),
           isEmptyNote,
-          note: isEmptyNote ? cycle.MEMORY_EMPTY_NOTE : String(memory.note),
-          ariaLabel: cycle.memoryEditAriaLabel({
+          note: isEmptyNote ? recordPresentation.MEMORY_EMPTY_NOTE : String(memory.note),
+          ariaLabel: recordPresentation.memoryEditAriaLabel({
             dateText,
             sequenceLabel,
             note: memory.note,
@@ -578,7 +579,7 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
             '删除欢乐时光',
             dateText,
             sequenceLabel,
-            cycle.recordNoteSummary(memory.note) || cycle.MEMORY_EMPTY_NOTE,
+            recordPresentation.recordNoteSummary(memory.note) || recordPresentation.MEMORY_EMPTY_NOTE,
             authorLabel
           ])
         }, authorLabel)
@@ -623,7 +624,7 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
 function buildPeriodEntry(periods, date, today, { completeOngoing = false, roomPaired = false } = {}) {
   const decision = periodCoverage.decidePeriodRecordForDate(periods, date, { today })
   const record = decision.action === 'open' ? decision.record : { startDate: decision.startDate }
-  const routedRecord = withAuthorLabel(record, cycle.recordAuthorLabel(record, { paired: roomPaired }))
+  const routedRecord = withAuthorLabel(record, recordPresentation.recordAuthorLabel(record, { paired: roomPaired }))
   return {
     url: recordEditRoute.buildPeriodEditUrl(routedRecord,
       completeOngoing && decision.reason === 'ongoing' ? { intent: 'complete', today } : undefined)

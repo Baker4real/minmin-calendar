@@ -4,7 +4,7 @@
 // 换算口径：750rpx = 视口宽。流光丝缎将清爽槽位升至 20rpx 后行高上限同步增加 8rpx，下限是 44px 触控高度；
 // 格内内容放不下时行高停在内容最小高度，不裁切、不缩字，记录入口改由页面自然滚动触达。
 
-const { formatMemoryCountLabel } = require('./cycle')
+const { formatMemoryCountLabel } = require('./recordPresentation')
 
 const ROW_CAP_RPX = { full: 160, compact: 156 }
 const ROW_FLOOR_PX = 44

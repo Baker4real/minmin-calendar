@@ -1,7 +1,8 @@
 const util = require('../../utils/util')
 const cycle = require('../../utils/cycle')
 const { buildPeriodQuickEntry } = require('../../utils/homeCalendarState')
-const periodCoverage = require('../../utils/periodCoverage')
+const recordPresentation = require('../../utils/recordPresentation')
+const periodMonthGroups = require('../../utils/periodMonthGroups')
 const recordPageSync = require('../../utils/recordPageSync')
 const recordEditRoute = require('../../utils/recordEditRoute')
 const memoryMonthGroups = require('../../utils/memoryMonthGroups')
@@ -179,12 +180,24 @@ Page(withPageVisibility({
       periodsSynced: state.collections.periods.synced,
       roomPaired: state.roomPaired
     })
+    const periodGroups = periodMonthGroups.buildPeriodGroups(state.collections.periods.records, {
+      today,
+      paired: state.roomPaired,
+      monthChoices: this.periodMonthChoices,
+      yearChoices: this.periodYearChoices
+    })
+    // 删空或移空某年/某月后同步清理页面内存里的过期折叠键，避免后续新记录被旧 false 键锁死在收起态。
+    const prunedChoices = periodMonthGroups.prunePeriodFoldChoices({
+      yearChoices: this.periodYearChoices,
+      monthChoices: this.periodMonthChoices,
+      groups: periodGroups
+    })
+    this.periodYearChoices = prunedChoices.yearChoices
+    this.periodMonthChoices = prunedChoices.monthChoices
     return {
-      ...periodStats(state.collections.periods),
+      ...periodMonthGroups.periodStats(state.collections.periods),
       periodCount: state.collections.periods.records.length,
-      periodGroups: buildPeriodGroups(state.collections.periods.records, {
-        today, paired: state.roomPaired, monthChoices: this.periodMonthChoices, yearChoices: this.periodYearChoices
-      }),
+      periodGroups,
       periodQuickLabel: quickEntry.label,
       periodQuickMode: quickEntry.mode,
       periodQuickAriaLabel: quickEntry.ariaLabel,
@@ -214,17 +227,13 @@ Page(withPageVisibility({
     const state = roomRecordsSync.readCurrentRoom()
     const periods = state.collections.periods.records
     const today = util.formatDate(new Date())
-    const quickEntry = buildPeriodQuickEntry(periods, { today, periodsSynced: state.collections.periods.synced, roomPaired: state.roomPaired })
-    let entry = quickEntry.action
-    if (quickEntry.mode === 'complete') {
-      const decision = periodCoverage.decidePeriodRecordForDate(periods, today, { today })
-      const record = findRecordById('periods', decision.record && (decision.record._id || decision.record.id))
-      if (!record) return
-      entry = {
-        url: recordEditRoute.buildPeriodEditUrl(withAuthorLabel(record, state.roomPaired), { intent: 'complete', today })
-      }
-    }
-    wx.navigateTo({ url: entry.url })
+    const quickEntry = buildPeriodQuickEntry(periods, {
+      today,
+      periodsSynced: state.collections.periods.synced,
+      roomPaired: state.roomPaired
+    })
+    if (!quickEntry.action || !quickEntry.action.url) return
+    wx.navigateTo({ url: quickEntry.action.url })
   },
 
   togglePeriodYear(e) {
@@ -237,7 +246,7 @@ Page(withPageVisibility({
     this.periodYearChoices = { ...this.periodYearChoices, [key]: !year.expanded }
     this.setData({
       periodContentMounts: { ...this.data.periodContentMounts, [key]: true },
-      ...periodFoldPatch(`periodGroups[${yearIndex}]`, year.title, !year.expanded)
+      ...periodMonthGroups.periodFoldPatch(`periodGroups[${yearIndex}]`, year.title, !year.expanded)
     })
   },
 
@@ -254,7 +263,7 @@ Page(withPageVisibility({
     const root = `periodGroups[${yearIndex}].months[${monthIndex}]`
     this.setData({
       periodContentMounts: { ...this.data.periodContentMounts, [key]: true },
-      ...periodFoldPatch(root, year.title + month.title, !month.expanded)
+      ...periodMonthGroups.periodFoldPatch(root, year.title + month.title, !month.expanded)
     })
   },
 
@@ -360,79 +369,6 @@ function segmentState(state, collection, keys) {
   }
 }
 
-// 周期概览只按已同步的经期计算：未同步时平均值留空，模板显示占位（--）。
-// 按最近最多 6 次已完成时长中位数取值时标题为「通常持续」，回退已完成记录算术均值或无可靠统计时为「平均持续」。
-function periodStats({ records, synced }) {
-  if (!synced) return { avgCycle: null, avgDuration: null, durationLabel: '平均持续' }
-  const prediction = cycle.predictNextPeriod(records)
-  // 预测持续时长落在五天默认档时不冒充已知统计，只退回已完成记录的平均
-  const usesTypicalDuration = prediction.canPredict && prediction.durationSource !== 'default' && prediction.avgDuration > 0
-  return {
-    avgCycle: prediction.canPredict ? prediction.avgCycle : null,
-    avgDuration: usesTypicalDuration ? prediction.avgDuration : calculateAverageDuration(records),
-    durationLabel: usesTypicalDuration ? '通常持续' : '平均持续'
-  }
-}
-
-function periodFold(title, expanded) {
-  const toggleLabel = expanded ? '收起' : '展开'
-  return { expanded, toggleLabel, ariaLabel: `${title}，${expanded ? '已展开' : '已收起'}，${toggleLabel}经期记录` }
-}
-
-// 收展只改命中的标题，不重新排序、装饰记录或计算月尺。
-function periodFoldPatch(root, title, expanded) {
-  return Object.fromEntries(Object.entries(periodFold(title, expanded)).map(([key, value]) => [`${root}.${key}`, value]))
-}
-
-// 按开始日稳定倒序；跨月记录只按开始年月出现一次。
-function buildPeriodGroups(records, { monthChoices, yearChoices, today, paired }) {
-  const periods = [...records].sort((a, b) => b.startDate.localeCompare(a.startDate))
-  const years = []
-  for (const record of periods) {
-    const key = record.startDate.slice(0, 7)
-    const yearKey = key.slice(0, 4)
-    let year = years[years.length - 1]
-    if (!year || year.key !== yearKey) {
-      const title = `${yearKey}年`
-      year = { key: yearKey, title, ...periodFold(title, yearChoices[yearKey] !== false), months: [] }
-      years.push(year)
-    }
-    let month = year.months[year.months.length - 1]
-    if (!month || month.key !== key) {
-      const monthNumber = Number(key.slice(5))
-      const title = `${monthNumber}月`
-      month = {
-        key, title, ...periodFold(year.title + title, monthChoices[key] !== false), count: 0,
-        days: util.getDaysInMonth(Number(yearKey), monthNumber - 1),
-        records: []
-      }
-      year.months.push(month)
-    }
-    month.count += 1
-    month.countText = util.formatQuantity(month.count, '条')
-    month.records.push(periodRow(record, month, today, paired))
-  }
-  return years
-}
-
-function periodRow(record, month, today, paired) {
-  const projectedRange = periodCoverage.projectPeriodRange(record, today)
-  const { status, dateLabel, durationText, rangeSummary, flowLabel, symptomLabels } =
-    cycle.decoratePeriod(record, { today, projectedRange })
-  const authorLabel = cycle.recordAuthorLabel(record, { paired })
-  return {
-    _id: record._id, status, dateLabel, durationText, flowLabel, symptomLabels,
-    rangeSummary: [rangeSummary, status === 'known-end' && durationText, authorLabel, cycle.recordNoteSummary(record.note)]
-      .filter(Boolean).join('，'),
-    note: record.note || '',
-    ...(authorLabel ? { authorLabel } : {}),
-    ruler: projectedRange && {
-      first: Number(projectedRange.startDate.slice(8)),
-      last: projectedRange.endDate.slice(0, 7) === month.key ? Number(projectedRange.endDate.slice(8)) : month.days
-    }
-  }
-}
-
 function findRecordById(collection, id) {
   if (!id) return null
   return roomRecordsSync.readCurrentRoom().collections[collection].records
@@ -441,16 +377,6 @@ function findRecordById(collection, id) {
 
 // 记录作者随列表的同一次渲染给出：共享记录的配对状态是已配对时带「我记的 / TA 记的」，未配对或状态未知时不带
 function withAuthorLabel(record, paired) {
-  const authorLabel = cycle.recordAuthorLabel(record, { paired })
+  const authorLabel = recordPresentation.recordAuthorLabel(record, { paired })
   return authorLabel ? { ...record, authorLabel } : record
-}
-
-function calculateAverageDuration(periods = []) {
-  const durations = periods
-    .map(cycle.getPeriodDuration)
-    .filter(duration => duration > 0)
-
-  if (!durations.length) return null
-  const total = durations.reduce((sum, duration) => sum + duration, 0)
-  return Math.round(total / durations.length)
 }

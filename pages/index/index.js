@@ -1,5 +1,5 @@
 const util = require('../../utils/util')
-const cycle = require('../../utils/cycle')
+const recordPresentation = require('../../utils/recordPresentation')
 const roomRecordsSync = require('../../utils/roomRecordsSync')
 const roomAccessOutcome = require('../../utils/roomAccessOutcome')
 const wxPrompts = require('../../utils/wxPrompts')
@@ -957,7 +957,7 @@ const homePage = withPageVisibility({
     const recordsState = roomRecordsSync.getState()
     const record = recordsState.collections[collection].records.find(item => (item._id || item.id) === recordId)
     if (!record) return
-    const authorLabel = cycle.recordAuthorLabel(record, { paired: recordsState.roomPaired })
+    const authorLabel = recordPresentation.recordAuthorLabel(record, { paired: recordsState.roomPaired })
     const routedRecord = authorLabel ? { ...record, authorLabel } : record
     this.closeDayActions()
     wx.navigateTo({
@@ -979,7 +979,7 @@ const homePage = withPageVisibility({
     const recordsState = roomRecordsSync.getState()
     const record = recordsState.collections.memories.records.find(item => (item._id || item.id) === recordId)
     if (!record) return
-    const authorLabel = cycle.recordAuthorLabel(record, { paired: recordsState.roomPaired })
+    const authorLabel = recordPresentation.recordAuthorLabel(record, { paired: recordsState.roomPaired })
     this._confirmationStartedAt = e && e.timeStamp
     return this.runDayQuickDelete(record, authorLabel)
   },

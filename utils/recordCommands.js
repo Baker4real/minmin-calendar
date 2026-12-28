@@ -6,6 +6,7 @@ const cloud = require('./cloud')
 const util = require('./util')
 const cycle = require('./cycle')
 const periodCoverage = require('./periodCoverage')
+const recordPresentation = require('./recordPresentation')
 const recordDraft = require('./recordDraft')
 const recordEditRoute = require('./recordEditRoute')
 const recordPageSync = require('./recordPageSync')
@@ -132,7 +133,7 @@ const EDIT_KINDS = {
         detail.durationText,
         detail.flowLabel ? `经量 ${detail.flowLabel}` : '',
         detail.symptomText,
-        cycle.recordNoteSummary(record.note)
+        recordPresentation.recordNoteSummary(record.note)
       ].filter(Boolean).join(' · ')
     }
   },
@@ -166,7 +167,7 @@ const EDIT_KINDS = {
       const sequenceLabel = resolveMemorySameDaySequence(id, record.date)
       return sequenceLabel ? `${formattedDate} · ${sequenceLabel}` : formattedDate
     },
-    confirmSummary: ({ note }) => cycle.recordNoteSummary(note) || cycle.MEMORY_EMPTY_NOTE
+    confirmSummary: ({ note }) => recordPresentation.recordNoteSummary(note) || recordPresentation.MEMORY_EMPTY_NOTE
   }
 }
 
@@ -189,7 +190,7 @@ function resolveMemorySameDaySequence(id, date) {
   const memories = roomRecordsSync.readCurrentRoom().collections.memories.records
   const matched = memories.find(item => item && String(item._id || item.id || '') === targetId)
   if (!matched || (date && matched.date !== date)) return ''
-  return cycle.findMemorySameDaySequence(memories, targetId).sequenceLabel
+  return recordPresentation.findMemorySameDaySequence(memories, targetId).sequenceLabel
 }
 
 // 统一构造删除确认面板参数，供编辑会话与后续首页快捷删除复用。
@@ -372,7 +373,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
 
   function openPeriodOwner(owner) {
     persistDraft()
-    const authorLabel = cycle.recordAuthorLabel(owner.record, { paired: roomRecordsSync.readCurrentRoom().roomPaired })
+    const authorLabel = recordPresentation.recordAuthorLabel(owner.record, { paired: roomRecordsSync.readCurrentRoom().roomPaired })
     wx.navigateTo({ url: recordEditRoute.buildPeriodEditUrl(authorLabel ? { ...owner.record, authorLabel } : owner.record) })
     return { kind: 'edit-existing' }
   }
@@ -381,7 +382,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     // 清掉被丢弃的新建草稿。只有仍在本页时，才切换到云端重开的记录。
     clearDraftAndStopPersistence()
     if (unloaded) return
-    const authorLabel = cycle.recordAuthorLabel(record, { paired: roomRecordsSync.readCurrentRoom().roomPaired })
+    const authorLabel = recordPresentation.recordAuthorLabel(record, { paired: roomRecordsSync.readCurrentRoom().roomPaired })
     const form = config.normalizeForm({
       id: record._id,
       startDate: record.startDate || '',

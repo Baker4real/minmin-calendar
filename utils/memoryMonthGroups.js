@@ -1,5 +1,5 @@
 const util = require('./util')
-const cycle = require('./cycle')
+const recordPresentation = require('./recordPresentation')
 
 /**
  * 月份键（issue #107）：记录日期（合法 YYYY-MM-DD）所属的公历月份 = 日期前 7 位（YYYY-MM）。
@@ -12,7 +12,7 @@ function monthKey(date) {
 // 卡头摘要：该月按从新到旧排列后的第一条写下的备注，折成单行。空白备注跳过
 function firstNoteExcerpt(records) {
   for (const record of records) {
-    const excerpt = cycle.recordNoteSummary(record.note)
+    const excerpt = recordPresentation.recordNoteSummary(record.note)
     if (excerpt) return excerpt
   }
   return ''
@@ -32,13 +32,13 @@ const COLLAPSED = 'collapsed'
  * 条数口径 = 日期落在该月的记录条数，与首页 Monthly recap / 小结的同月计数一致。
  * 分组前提与列表一致：日期都是云端写入时校验过的合法 YYYY-MM-DD。
  * 卡头读屏名（group.ariaLabel）带展开状态，由 applyMemoryMonthExpansion 独家产出；build 不写死。
- * 行读屏名（row.ariaLabel，issue #157）由 build 产出：与首页当日详情共用 cycle.memoryEditAriaLabel
+ * 行读屏名（row.ariaLabel，issue #157）由 build 产出：与首页当日详情共用 recordPresentation.memoryEditAriaLabel
  * （页面只在房间已配对时给行加作者标签）。可见行仍只显示原有字段。
  */
 function buildMemoryMonthGroups(memories, options = {}) {
   const today = options.today
   const records = Array.isArray(memories) ? memories : []
-  const sequences = cycle.deriveMemorySameDaySequence(records)
+  const sequences = recordPresentation.deriveMemorySameDaySequence(records)
   const groupsByKey = new Map()
 
   records.forEach((memory, index) => {
@@ -84,7 +84,7 @@ function memoryRow(memory, today, sequenceLabel = '') {
     _id, dayLabel, weekday, note,
     ...(sequenceLabel ? { sequenceLabel } : {}),
     ...(authorLabel ? { authorLabel } : {}),
-    ariaLabel: cycle.memoryEditAriaLabel({ dateText: dayLabel, sequenceLabel, note, authorLabel })
+    ariaLabel: recordPresentation.memoryEditAriaLabel({ dateText: dayLabel, sequenceLabel, note, authorLabel })
   }
 }
 
