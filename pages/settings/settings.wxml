@@ -1,4 +1,5 @@
 <import src="/pages/shared/confirmation-sheet.wxml" />
+<import src="./help-sheet.wxml" />
 <import src="/pages/shared/nav-bar.wxml" />
 <page-meta page-style="{{pageObscured ? 'overflow: hidden;' : ''}}"></page-meta>
 <template is="sharedSheetPage" data="{{sheetExitGuard: sheetExitGuard}}" />
@@ -95,6 +96,6 @@
     </view>
   </view>
 
-  <template is="sharedBottomSheet" data="{{sheetId: 'help', sheetMounted: helpMounted, sheetPhase: helpPhase, sheetCovered: confirmationMounted, sheetHostClass: '', sheetPanelClass: 'help-sheet', sheetName: '使用说明', sheetTitle: '使用说明', sheetSubtitle: '', maskHandler: 'closeHelp', closeHandler: 'closeHelp', bodyTemplate: 'settingsHelpSheetBody', sheetDragClear: helpDragClear, helpTopics: helpTopics}}" />
+  <template is="settingsHelpBottomSheet" data="{{sheetId: 'help', sheetMounted: helpMounted, sheetPhase: helpPhase, sheetCovered: confirmationMounted, sheetHostClass: '', sheetPanelClass: 'help-sheet', sheetName: '使用说明', sheetTitle: '使用说明', sheetSubtitle: '', maskHandler: 'closeHelp', closeHandler: 'closeHelp', bodyTemplate: 'settingsHelpSheetBody', sheetDragClear: helpDragClear, helpTopics: helpTopics}}" />
   <template is="sharedBottomSheet" data="{{sheetId: 'confirmation', sheetMounted: confirmationMounted, sheetPhase: confirmationPhase, sheetHostClass: exportConfirmation ? 'export-sheet' : '', sheetPanelClass: 'confirmation-panel', sheetName: confirmationName, sheetTitle: confirmationTitle, sheetSubtitle: '', maskHandler: 'onConfirmationMask', closeHandler: 'onConfirmationClose', bodyTemplate: 'confirmationSheetBody', sheetDragClear: confirmationDragClear, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions, confirmationHasDanger: confirmationHasDanger}}" />
 </view>

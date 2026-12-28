@@ -12,7 +12,7 @@ const {
   restoreTabBarOnShow
 } = require('../../utils/sheetLifecycle')
 const { withPageVisibility } = require('../../utils/pageVisibility')
-const { confirmationSheet, confirmationSheetData, settingsHelpSheet } = require('../../utils/confirmationSheet')
+const { confirmationSheet, confirmationSheetData, settingsHelpSheet, nonHomeSheets } = require('../../utils/confirmationSheet')
 
 const SETTINGS_HELP_TOPICS = [
   {
@@ -110,7 +110,7 @@ Page(withPageVisibility({
 
   onUnload() {
     this._activeExport = null
-    confirmationSheet(this).unload()
+    nonHomeSheets(this).unload()
   },
 
   // 房间码解析：同步失败或未绑定都停在这张卡上，由重试/去绑定操作接续（issue #79）
@@ -228,8 +228,7 @@ Page(withPageVisibility({
   },
 
   closeHelp() {
-    if (this.data.confirmationMounted) return
-    settingsHelpSheet(this).leave(this)
+    nonHomeSheets(this).close('help')
   },
 
   onConfirmationAction(e) {
@@ -245,29 +244,16 @@ Page(withPageVisibility({
   },
 
   onSheetDragRelease(detail) {
-    if (detail && detail.sheet === 'help') {
-      if (this.data.confirmationMounted) return this.onSheetDragCancel(detail)
-      settingsHelpSheet(this).dragRelease(this, detail)
-      return
-    }
-    confirmationSheet(this).dragRelease(detail)
+    nonHomeSheets(this).dragRelease(detail)
   },
 
   onSheetDragCancel(detail) {
-    if (detail && detail.sheet === 'help') {
-      settingsHelpSheet(this).dragCancel(this, detail)
-      return
-    }
-    confirmationSheet(this).dragCancel(detail)
+    nonHomeSheets(this).dragCancel(detail)
   },
 
   // 系统返回先关最上层面板，走同一条离场，不离开设置页。
   onSheetSystemBack() {
-    if (this.data.confirmationMounted) {
-      confirmationSheet(this).systemBack()
-      return
-    }
-    settingsHelpSheet(this).systemBack(this)
+    nonHomeSheets(this).systemBack()
   },
 
   noop() {}

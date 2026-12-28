@@ -1,0 +1,288 @@
+<import src="/pages/shared/confirmation-sheet.wxml" />
+<wxs module="sheetDrag" src="../../utils/sheetDrag.wxs"></wxs>
+<wxs module="vinylTouch" src="./vinylTouch.wxs"></wxs>
+<template name="homeBottomSheet">
+  <view wx:if="{{sheetMounted}}" class="sheet-host {{sheetHostClass}}">
+    <view class="day-sheet-mask sheet-{{sheetPhase}}" bindtap="{{maskHandler}}" catchtouchmove="noop" aria-role="button" aria-label="关闭{{sheetName}}" aria-hidden="{{sheetPhase !== 'open' || !!sheetCovered}}" hover-start-time="20" hover-stay-time="70" hover-class="day-sheet-mask-hover"></view>
+    <view class="sheet-slide sheet-slide-{{sheetId}} sheet-{{sheetPhase}}" change:reset="{{sheetDrag.clearInline}}" reset="{{sheetDragClear}}" aria-hidden="{{sheetPhase !== 'open' || !!sheetCovered}}">
+      <view class="day-action-sheet {{sheetPanelClass}}" catchtap="noop" aria-label="{{sheetName}}">
+        <template is="sharedSheetHead" data="{{sheetId: sheetId, sheetTitle: sheetTitle, sheetSubtitle: sheetSubtitle, sheetName: sheetName, closeHandler: closeHandler}}" />
+        <scroll-view class="sheet-body" scroll-y="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}"
+          data-sheet="{{sheetId}}" bind:scroll="{{sheetDrag.bodyScroll}}"
+          bind:touchstart="{{sheetDrag.bodyStart}}" bind:touchmove="{{sheetDrag.touchMove}}"
+          bind:touchend="{{sheetDrag.touchEnd}}" bind:touchcancel="{{sheetDrag.touchCancel}}">
+          <template is="{{bodyTemplate}}" data="{{year: year, month: month, jumpYear: jumpYear, jumpMonth: jumpMonth, jumpYearAtMin: jumpYearAtMin, jumpYearAtMax: jumpYearAtMax, jumpMonths: jumpMonths, selectedDayDetail: selectedDayDetail, daySheetMode: daySheetMode, dayDetailFade: dayDetailFade, dayActionBusy: dayActionBusy, periodBandSample: periodBandSample, calendarDensity: calendarDensity, infoSheetMode: infoSheetMode, predictionExplanation: predictionExplanation, monthlyRecap: monthlyRecap, legendItems: legendItems}}" />
+        </scroll-view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<template name="monthPickerSheetBody">
+  <view
+    class="jump-today"
+    bindtap="jumpToToday"
+    aria-role="button"
+    aria-label="回到今天所在月份" hover-start-time="20" hover-stay-time="70" hover-class="jump-today-hover">
+    <text class="jump-today-label">回到今天</text>
+    <text class="jump-today-date">定位到当前月份</text>
+  </view>
+
+  <view class="jump-section">
+    <view class="jump-year-stepper">
+      <view
+        class="jump-year-step {{jumpYearAtMin ? 'disabled' : ''}}"
+        data-delta="-1"
+        bindtap="shiftJumpYear"
+        aria-role="button"
+        aria-label="上一年"
+        aria-disabled="{{jumpYearAtMin}}" hover-start-time="20" hover-stay-time="70" hover-class="jump-year-step-hover">
+        <view class="ui-icon ui-icon-left ui-icon-28 ui-icon-circle" aria-hidden="true"></view>
+      </view>
+      <text class="jump-year-value">{{jumpYear}}年</text>
+      <view
+        class="jump-year-step {{jumpYearAtMax ? 'disabled' : ''}}"
+        data-delta="1"
+        bindtap="shiftJumpYear"
+        aria-role="button"
+        aria-label="下一年"
+        aria-disabled="{{jumpYearAtMax}}" hover-start-time="20" hover-stay-time="70" hover-class="jump-year-step-hover">
+        <view class="ui-icon ui-icon-right ui-icon-28 ui-icon-circle" aria-hidden="true"></view>
+      </view>
+    </view>
+  </view>
+
+  <view class="jump-section">
+    <view class="jump-month-grid" aria-role="radiogroup" aria-label="月份">
+      <view
+        class="jump-option {{jumpYear == year && item.value == jumpMonth ? 'active' : ''}} {{item.isRealTodayMonth ? 'real-today' : ''}}"
+        wx:for="{{jumpMonths}}"
+        wx:key="value"
+        data-month="{{item.value}}"
+        bindtap="selectJumpMonth"
+        aria-role="radio"
+        aria-label="选择{{item.label}}{{item.isRealTodayMonth ? '，本月' : ''}}"
+        aria-checked="{{jumpYear == year && item.value == jumpMonth}}" hover-start-time="20" hover-stay-time="70" hover-class="jump-option-hover"><text class="jump-option-label">{{item.label}}</text><view wx:if="{{item.isRealTodayMonth}}" class="jump-real-today-dot" aria-hidden="true"></view></view>
+    </view>
+  </view>
+</template>
+
+<template name="dayActionsSheetBody">
+  <view wx:if="{{(selectedDayDetail.meanings && selectedDayDetail.meanings.length) || selectedDayDetail.futureNotice}}" class="detail-meaning-list">
+    <view
+      wx:for="{{selectedDayDetail.meanings}}"
+      wx:key="key"
+      class="detail-meaning {{item.key}}"
+    >
+      <text class="text-pair-title detail-meaning-title">{{item.title}}</text>
+      <text class="text-pair-desc detail-meaning-text">{{item.text}}</text>
+    </view>
+    <view wx:if="{{selectedDayDetail.futureNotice}}" class="empty-state day-detail-empty future-notice">
+      <text class="text-pair-title detail-empty-title">{{selectedDayDetail.futureNotice.title}}</text>
+      <text class="text-pair-desc detail-empty-desc">{{selectedDayDetail.futureNotice.text}}</text>
+    </view>
+  </view>
+
+  <view wx:if="{{daySheetMode == 'detail'}}" class="day-detail-list {{dayDetailFade ? 'day-detail-fade' : ''}}">
+    <view
+      wx:for="{{selectedDayDetail.periods}}"
+      wx:key="key"
+      class="day-detail-row period-detail {{dayActionBusy ? 'disabled' : ''}}"
+      data-kind="period"
+      data-revision="{{selectedDayDetail.revision}}"
+      data-id="{{item.recordId}}"
+      bindtap="onDayRecordTap"
+      aria-role="button"
+      aria-label="{{item.ariaLabel}}"
+      aria-disabled="{{dayActionBusy}}"
+      hover-start-time="20" hover-stay-time="70" hover-class="day-detail-row-hover"
+    >
+      <view class="detail-marker" aria-hidden="true">
+        <template is="periodBandSample" data="{{...periodBandSample, calendarDensity: calendarDensity}}" />
+      </view>
+      <view class="detail-copy">
+        <text class="text-pair-title detail-title">经期<text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
+        <text class="text-pair-desc detail-main">{{item.range}}</text>
+        <text wx:if="{{item.note}}" class="text-pair-desc detail-meta detail-note">{{item.note}}</text>
+        <text wx:if="{{item.metaText}}" class="text-pair-desc detail-meta">{{item.metaText}}</text>
+      </view>
+      <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>
+    </view>
+
+    <view
+      wx:for="{{selectedDayDetail.memories}}"
+      wx:key="key"
+      class="day-detail-memory-item"
+    >
+      <view
+        class="detail-row-main memory-detail {{dayActionBusy ? 'disabled' : ''}}"
+        data-kind="memory"
+        data-revision="{{selectedDayDetail.revision}}"
+        data-id="{{item.recordId}}"
+        bindtap="onDayRecordTap"
+        aria-role="button"
+        aria-label="{{item.ariaLabel}}"
+        aria-disabled="{{dayActionBusy}}"
+        hover-start-time="20" hover-stay-time="70" hover-class="detail-row-main-hover"
+      >
+        <view class="detail-marker memory-facet" aria-hidden="true"></view>
+        <view class="detail-copy">
+          <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.sequenceLabel}}" class="detail-sequence"> · {{item.sequenceLabel}}</text><text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
+          <text class="text-pair-desc detail-main {{item.isEmptyNote ? 'detail-main-empty' : ''}}">{{item.note}}</text>
+        </view>
+        <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>
+      </view>
+      <view
+        class="detail-delete-btn {{dayActionBusy ? 'disabled' : ''}}"
+        data-id="{{item.recordId}}"
+        data-revision="{{selectedDayDetail.revision}}"
+        bindtap="onDayMemoryDeleteTap"
+        aria-role="button"
+        aria-label="{{item.deleteAriaLabel}}"
+        aria-disabled="{{dayActionBusy}}"
+        hover-start-time="20" hover-stay-time="70" hover-class="detail-delete-btn-hover"
+      >
+        <view class="detail-delete-icon" aria-hidden="true"></view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{selectedDayDetail.actions && selectedDayDetail.actions.length}}" class="sheet-actions {{daySheetMode == 'detail' ? 'compact-actions' : ''}}">
+    <view
+      wx:for="{{selectedDayDetail.actions}}"
+      wx:key="key"
+      class="sheet-action {{dayActionBusy ? 'disabled' : ''}} {{daySheetMode == 'detail' ? 'compact' : ''}} {{item.key == 'quick-memory' ? 'sheet-action-quick-memory' : ''}}"
+      data-action="{{item.key}}"
+      data-revision="{{selectedDayDetail.revision}}"
+      bindtap="onDayActionTap"
+      aria-role="button"
+      aria-label="{{item.label}}"
+      aria-disabled="{{dayActionBusy}}"
+      hover-start-time="20" hover-stay-time="70" hover-class="sheet-action-hover"
+    >
+      <view wx:if="{{item.key == 'period'}}" class="sheet-action-icon sample-plate">
+        <template is="periodBandSample" data="{{...periodBandSample, calendarDensity: calendarDensity}}" />
+      </view>
+      <text wx:else class="sheet-action-icon memory-tone">♥</text>
+      <view class="sheet-action-copy">
+        <text class="sheet-action-title">{{item.label}}</text>
+      </view>
+      <view wx:if="{{daySheetMode != 'detail' && item.key != 'quick-memory'}}" class="ui-icon ui-icon-right ui-icon-24 sheet-action-arrow" aria-hidden="true"></view>
+    </view>
+  </view>
+</template>
+
+<!-- 日期格和图例使用同一份内容。读屏只读外层日期按钮或图例文字。 -->
+<template name="calendarCellContent">
+  <view class="day-num" aria-hidden="true">{{item.day}}</view>
+  <view class="period-slot" aria-hidden="true">
+    <view wx:if="{{item.periodSegment != 'none'}}" class="period-band"></view>
+  </view>
+  <view wx:if="{{!item.isEmpty && calendarDensity == 'full'}}" class="day-lunar" aria-hidden="true">{{item.lunarCellText}}</view>
+  <view class="day-info" aria-hidden="true">
+    <view wx:if="{{!item.isEmpty && (item.holidayName || item.isWorkday)}}" class="day-tag-line">
+      <text wx:if="{{item.holidayName}}" class="day-tag holiday-tag">{{item.holidayShortName || item.holidayName}}</text>
+      <text wx:elif="{{item.isWorkday}}" class="day-tag workday-tag">班</text>
+    </view>
+    <view class="day-marks{{item.memoryCountLabel && item.isPredict ? ' day-marks-crowded' : ''}}{{item.memoryCountLabel == '9+' && item.isPredict ? ' day-marks-crowded-wide' : ''}}">
+      <view wx:if="{{item.isMemory}}" class="mark memory-mark{{item.memoryCountLabel ? ' memory-mark-counted' : ''}}">
+        <view class="memory-mark-icon memory-facet"></view>
+        <text wx:if="{{item.memoryCountLabel}}" class="memory-count">{{item.memoryCountLabel}}</text>
+      </view>
+      <view wx:if="{{item.isPredict}}" class="mark predict-mark">预</view>
+    </view>
+  </view>
+</template>
+
+<template name="infoSheetBody">
+  <view wx:if="{{infoSheetMode == 'legend'}}" class="legend-list">
+    <view wx:for="{{legendItems}}" wx:key="key" class="legend-row calendar-density-{{calendarDensity}}">
+      <view class="legend-sample day-cell {{item.cellClass}} calendar-density-{{calendarDensity}}" aria-hidden="true">
+        <template is="calendarCellContent" data="{{item: item, calendarDensity: calendarDensity}}" />
+      </view>
+      <view class="legend-copy">
+        <text class="text-pair-title legend-title">{{item.title}}</text>
+        <text class="text-pair-desc legend-text">{{item.text}}</text>
+      </view>
+    </view>
+    <text class="text-pair-desc explain-line legend-help">更多用法请前往「设置 → 使用说明」。</text>
+  </view>
+
+  <view wx:elif="{{infoSheetMode == 'prediction'}}" class="prediction-explanation">
+    <view class="prediction-hero">
+      <text class="text-pair-title prediction-summary">{{predictionExplanation.summary}}</text>
+    </view>
+    <text
+      wx:for="{{predictionExplanation.lineItems}}"
+      wx:key="key"
+      class="text-pair-desc explain-line"
+    >{{item.text}}</text>
+    <view
+      wx:if="{{predictionExplanation.periodAction}}"
+      class="btn-premium prediction-period-action button-primary"
+      bindtap="quickPeriod"
+      aria-role="button"
+      aria-label="{{predictionExplanation.periodAction.label}}"
+      hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover"
+    >{{predictionExplanation.periodAction.label}}</view>
+  </view>
+
+  <view wx:elif="{{infoSheetMode == 'recap' && monthlyRecap}}" class="monthly-recap">
+    <view wx:if="{{monthlyRecap.vinyl}}" class="vinyl-frame {{monthlyRecap.vinylReady ? 'vinyl-ready' : ''}}" aria-hidden="true"
+      change:position="{{vinylTouch.reset}}" position="{{monthlyRecap && monthlyRecap.revision}}"
+      data-count="{{monthlyRecap.vinyl.dayCount}}" data-revision="{{monthlyRecap.revision}}"
+      data-day="{{monthlyRecap.cursor.day}}" catch:touchstart="{{vinylTouch.start}}" catch:touchmove="{{vinylTouch.move}}"
+      catch:touchend="{{vinylTouch.end}}" catch:touchcancel="{{vinylTouch.cancel}}">
+      <canvas class="vinyl-canvas" type="2d" aria-hidden="true"></canvas>
+      <text class="vinyl-month" aria-hidden="true">{{monthlyRecap.vinylMonth}}</text>
+      <text class="vinyl-year" aria-hidden="true">{{monthlyRecap.vinyl.year}}</text>
+      <view class="vinyl-scale">
+        <view wx:for="{{monthlyRecap.vinylTicks}}" wx:key="*this" class="vinyl-tick" style="transform:rotate({{360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">
+          <text class="vinyl-number" style="transform:rotate({{-360 * (item - 1) / monthlyRecap.vinyl.dayCount}}deg)">{{item}}</text>
+        </view>
+      </view>
+      <cover-view class="vinyl-pointer" aria-hidden="true" style="transform:rotate({{360 * (monthlyRecap.cursor.day - 1) / monthlyRecap.vinyl.dayCount}}deg)">
+        <cover-view class="vinyl-arm">
+          <cover-view class="vinyl-shaft"></cover-view>
+          <cover-view class="vinyl-tip"></cover-view>
+        </cover-view>
+      </cover-view>
+    </view>
+    <view class="recap-overview">
+      <text class="text-pair-title recap-summary recap-main" aria-label="{{monthlyRecap.periodSummary}}">{{monthlyRecap.periodCaption}}</text>
+      <text class="text-pair-desc recap-summary" aria-label="{{monthlyRecap.memorySummary}}">{{monthlyRecap.memoryCaption}}</text>
+      <text class="text-pair-desc recap-summary">{{monthlyRecap.predictionSummary}}</text>
+    </view>
+    <view wx:if="{{monthlyRecap.highlightItems.length > 0 || monthlyRecap.vinylReady}}" class="vinyl-nav">
+      <button wx:if="{{monthlyRecap.highlightItems.length > 0}}" class="vinyl-step vinyl-prev {{monthlyRecap.cursor.prevDisabled ? 'disabled' : ''}}" data-step="-1" data-revision="{{monthlyRecap.revision}}" bindtap="stepRecap" disabled="{{monthlyRecap.cursor.prevDisabled}}" aria-role="button" aria-label="{{monthlyRecap.cursor.prevText}}" aria-disabled="{{monthlyRecap.cursor.prevDisabled}}" hover-start-time="20" hover-stay-time="70" hover-class="vinyl-step-hover">{{monthlyRecap.cursor.prevText}}</button>
+      <text class="vinyl-status" aria-role="status" aria-label="{{monthlyRecap.cursor.label}}">{{monthlyRecap.cursor.status}}</text>
+      <button wx:if="{{monthlyRecap.highlightItems.length > 0}}" class="vinyl-step vinyl-next {{monthlyRecap.cursor.nextDisabled ? 'disabled' : ''}}" data-step="1" data-revision="{{monthlyRecap.revision}}" bindtap="stepRecap" disabled="{{monthlyRecap.cursor.nextDisabled}}" aria-role="button" aria-label="{{monthlyRecap.cursor.nextText}}" aria-disabled="{{monthlyRecap.cursor.nextDisabled}}" hover-start-time="20" hover-stay-time="70" hover-class="vinyl-step-hover">{{monthlyRecap.cursor.nextText}}</button>
+    </view>
+    <scroll-view wx:if="{{monthlyRecap.highlightItems.length}}" class="vinyl-details" scroll-y="{{true}}" enhanced="{{true}}"
+      catch:touchstart="noop" scroll-into-view="{{monthlyRecap.cursor.index < 0 ? '' : monthlyRecap.cursor.scrollIntoView}}">
+      <view class="recap-highlights">
+        <view
+          wx:for="{{monthlyRecap.highlightItems}}"
+          wx:key="key"
+          id="{{monthlyRecap.cursor.index == index ? monthlyRecap.cursor.anchor : ''}}"
+          class="recap-highlight-row recap-highlight-{{item.kind}} {{monthlyRecap.cursor.index == index ? 'vinyl-current' : ''}}"
+          aria-label="{{item.text}}"
+        >
+          <text class="recap-date-badge" aria-hidden="true">{{item.dateBadge}}</text>
+          <text class="text-pair-desc recap-highlight" aria-hidden="true">{{item.summary}}</text>
+        </view>
+      </view>
+    </scroll-view>
+    <view class="recap-copy-area">
+      <text wx:if="{{monthlyRecap.copyScopeHint}}" class="recap-copy-scope">{{monthlyRecap.copyScopeHint}}</text>
+      <view class="copy-recap button-primary" data-revision="{{monthlyRecap.revision}}" bindtap="copyMonthlyRecap" aria-role="button" aria-label="{{monthlyRecap.copyAriaLabel}}" hover-start-time="20" hover-stay-time="70" hover-class="copy-recap-hover">{{monthlyRecap.copyLabel}}</view>
+    </view>
+  </view>
+</template>
+
+<!-- 记经期动作的图标：首页记录入口与当日动作共用同一段单日色带。 -->
+<template name="periodBandSample">
+  <view class="action-sample day-cell {{cellClass}} calendar-density-{{calendarDensity}}">
+    <view wx:for="{{parts}}" wx:for-item="part" wx:key="className" class="{{part.className}}"></view>
+  </view>
+</template>

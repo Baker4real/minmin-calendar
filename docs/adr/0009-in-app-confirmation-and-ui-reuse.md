@@ -30,3 +30,7 @@ intent: "确定确认交互的承载方式、跨页界面复用方式与本轮�
 ## 2026-11-26 补充：共享双层 disclosure/fold 样式
 
 #263 评审修复按本决定的 `@import` 路线新增 `pages/shared/disclosure.wxss`，承载绑定子表单、经期结束日期和记录页年月分组共同的双层网格、透明度与禁点结构。三处保留各自的展开条件、ARIA/disabled 业务语义和外观修饰；没有新建自定义组件。F1 运行态对照另确认 `sheetDrag` 必须由使用它的共享模板自己声明：`pages/shared/confirmation-sheet.wxml` 在模板作用域内引入 `utils/sheetDrag.wxs`，宿主页面不再各自声明同名模块；只把声明放在宿主页面时，导入模板里的 `bindtouch*` 不会进入该 WXS。测试展开入口同步保留模板 WXS，避免页面 harness 与真实渲染作用域脱节。F1 内层滚动对照进一步确认：普通 view 的公开 property/scrollTo 不能提供可用验证入口，而原生 scroll-view 是平台组件，不违反“不建自定义组件”的决定；直接放在 flex grow/shrink 轨道里仍不滚动，因此最终保留内容高与固定 chrome，使用 `flex: 0 0 auto` 加各面板自己的 max-height 轨道，不设置受控 scroll-top，也不改拖拽或生命周期。
+
+## 2026-12-28 补充：共享弹层模板单向拆分与词法作用域边界
+
+#360 解除 `pages/shared/confirmation-sheet.wxml` 对 `pages/index/vinylTouch.wxs` 的反向依赖，同时严格保持本决定“不建自定义组件、`<page-meta>` 留各页根首位、使用 `sheetDrag` 的模板文件自声明 WXS、原生 `scroll-view` 轨道不变”的边界。由于微信原生 `<import>` 是非传递的词法作用域，跨页共享文件 `pages/shared/confirmation-sheet.wxml` 只保留 `sharedSheetHead`（手柄、标题、副标题与关闭区）、`sharedBottomSheet`（仅承接跨页的 `confirmationSheetBody` 与 `datePickerSheetBody` 并收窄透传字段）和 `sharedSheetPage`；首页专属正文、`calendarCellContent`、`periodBandSample` 与 `vinylTouch.wxs` 迁回 `pages/index/home-sheets.wxml`（通过 `homeBottomSheet` 复用 `sharedSheetHead` 并自声明 `sheetDrag.wxs`），设置使用说明迁回 `pages/settings/help-sheet.wxml`（通过 `settingsHelpBottomSheet` 复用 `sharedSheetHead` 并自声明 `sheetDrag.wxs`）。三份弹层外壳共用 `pages/shared/confirmation-sheet.wxss` 与 `sharedSheetHead`，测试展开入口 `tests/sourceFiles.js` 同步执行与微信一致的非传递词法 `<import>` 作用域校验，确保共享层零反向引用具体页面目录且非首页不再加载 `vinylTouch.wxs` 或首页字段。

@@ -8,7 +8,7 @@ const jadeCalendar = require('./fixtures/jade-calendar.cjs')
 const { gridMarkup } = require('./tools/calendarCells.cjs')
 
 const page = 'pages/index/index.wxml'
-const sheet = 'pages/shared/confirmation-sheet.wxml'
+const sheet = 'pages/index/home-sheets.wxml'
 const flatten = node => [node, ...node.children.flatMap(flatten)]
 const elements = wxmlElementTree(readSource(page)).flatMap(flatten)
 const grid = elements.find(node => node.attrs.bindtap === 'onDayTap')

@@ -62,3 +62,31 @@ test('WXML guardrails expand the body template selected by the shared shell data
   assert.ok(nodes.some(node => node.classes.includes('help-copy')))
   assert.equal(nodes.some(node => node.classes.includes('confirmation-copy')), false)
 })
+
+test('WXML expansion enforces WeChat lexical import scope and forwards nested template fields', (t) => {
+  const files = fixture(t)
+  files.write('shared/shell.wxml', '<template name="sharedShell"><view class="shell"><template is="{{bodyTemplate}}" /></view></template>')
+  files.write('pages/demo/bodies.wxml', '<template name="localBody"><text class="local-body">Local</text></template>')
+  const crossScopePage = files.write('pages/demo/bad.wxml', '<import src="/shared/shell.wxml" />\n<import src="./bodies.wxml" />\n<template is="sharedShell" data="{{bodyTemplate: \'localBody\'}}" />')
+  assert.throws(
+    () => readExpandedSource(crossScopePage, { root: files.root }),
+    /Unknown WXML template/,
+    'a shared template must not resolve a sibling host-imported template outside its own lexical scope'
+  )
+
+  files.write('shared/head.wxml', '<wxs module="drag" src="../utils/drag.wxs"></wxs>\n<template name="sharedHead"><view class="head" data-sheet="{{sheetId}}" aria-label="关闭{{sheetName}}">{{sheetTitle}}</view></template>')
+  files.write('pages/demo/local-shell.wxml', '<import src="/shared/head.wxml" />\n<wxs module="drag" src="../../utils/drag.wxs"></wxs>\n<template name="localShell"><view class="local-shell"><template is="sharedHead" data="{{sheetId: sheetId, sheetName: sheetName, sheetTitle: sheetTitle}}" /><template is="{{bodyTemplate}}" /></view></template>\n<template name="localBody"><text class="local-body">Local</text></template>')
+  const validPage = files.write('pages/demo/good.wxml', '<import src="/shared/head.wxml" />\n<import src="./local-shell.wxml" />\n<template is="localShell" data="{{sheetId: \'demo\', sheetName: \'演示面板\', sheetTitle: \'标题\', bodyTemplate: \'localBody\'}}" />')
+  const expanded = readExpandedSource(validPage, { root: files.root })
+  const nodes = wxmlOpeningTags(expanded)
+  const head = nodes.find(node => node.classes.includes('head'))
+  assert.ok(head)
+  assert.equal(head.attrs['data-sheet'], 'demo')
+  assert.equal(head.attrs['aria-label'], '关闭演示面板')
+  assert.ok(nodes.some(node => node.classes.includes('local-body')))
+  assert.equal((expanded.match(/<wxs\s+module="drag"\s/g) || []).length, 1, 'identical imported template WXS declarations deduplicate once')
+
+  const hostWxsPage = files.write('pages/demo/dup-wxs.wxml', '<import src="./local-shell.wxml" />\n<wxs module="drag" src="../../utils/drag.wxs"></wxs>\n<template is="localShell" data="{{sheetId: \'demo\', sheetName: \'演示面板\', sheetTitle: \'标题\', bodyTemplate: \'localBody\'}}" />')
+  const dupExpanded = readExpandedSource(hostWxsPage, { root: files.root })
+  assert.equal((dupExpanded.match(/<wxs\s+module="drag"\s/g) || []).length, 2, 'host-page WXS declaration stays visible as a duplicate')
+})

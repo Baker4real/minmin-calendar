@@ -54,28 +54,52 @@ function expandWxss(file, root, stack) {
   })
 }
 
-function templateDefinitions(file, root, stack = []) {
+function ownTemplateDefinitions(file) {
   const normalized = path.normalize(file)
-  assertNoCycle(stack, normalized)
   const source = fs.readFileSync(normalized, 'utf8')
-  const nextStack = [...stack, normalized]
   const definitions = new Map()
-
-  transform(source, '.wxml', /<import\b([^>]*)\/\s*>/gi, match => {
-    const reference = attribute(match[1], 'src')
-    if (!reference) throw new Error(`WXML import is missing src in ${normalized}`)
-    const imported = resolveReference(normalized, reference, root)
-    for (const [name, definition] of templateDefinitions(imported, root, nextStack)) {
-      definitions.set(name, definition)
-    }
-    return match[0]
-  })
-
   transform(source, '.wxml', /<template\b(?=[^>]*\bname\s*=)([^>]*)>([\s\S]*?)<\/template\s*>/gi, match => {
     const name = attribute(match[1], 'name')
     if (name) definitions.set(name, { name, body: match[2], file: normalized })
     return match[0]
   })
+  return definitions
+}
+
+function assertNoImportCycle(file, root, stack = []) {
+  const normalized = path.normalize(file)
+  assertNoCycle(stack, normalized)
+  const source = fs.readFileSync(normalized, 'utf8')
+  const nextStack = [...stack, normalized]
+  transform(source, '.wxml', /<import\b([^>]*)\/\s*>/gi, match => {
+    const reference = attribute(match[1], 'src')
+    if (!reference) throw new Error(`WXML import is missing src in ${normalized}`)
+    const imported = resolveReference(normalized, reference, root)
+    assertNoImportCycle(imported, root, nextStack)
+    return match[0]
+  })
+}
+
+// 微信 WXML 的 <import> 是词法且非传递的：每个文件只能看到自身定义和自身直接 import 的模板。
+function lexicalTemplateDefinitions(file, root, cache) {
+  const normalized = path.normalize(file)
+  if (cache.has(normalized)) return cache.get(normalized)
+  assertNoImportCycle(normalized, root)
+  const source = fs.readFileSync(normalized, 'utf8')
+  const definitions = new Map()
+  transform(source, '.wxml', /<import\b([^>]*)\/\s*>/gi, match => {
+    const reference = attribute(match[1], 'src')
+    if (!reference) throw new Error(`WXML import is missing src in ${normalized}`)
+    const imported = resolveReference(normalized, reference, root)
+    for (const [name, definition] of ownTemplateDefinitions(imported)) {
+      definitions.set(name, definition)
+    }
+    return match[0]
+  })
+  for (const [name, definition] of ownTemplateDefinitions(normalized)) {
+    definitions.set(name, definition)
+  }
+  cache.set(normalized, definitions)
   return definitions
 }
 
@@ -160,15 +184,26 @@ function substituteTemplateScope(source, fields) {
   })
 }
 
-function expandWxmlFragment(source, currentFile, definitions, root, stack, templateStack, expandIncludes, templateVariables = {}, inheritedFields = {}) {
+function resolveNestedFields(ownFields, inheritedFields) {
+  const resolved = {}
+  for (const [key, expression] of Object.entries(ownFields)) {
+    resolved[key] = /^[A-Za-z_$][\w$]*$/.test(expression) && Object.hasOwn(inheritedFields, expression)
+      ? inheritedFields[expression]
+      : expression
+  }
+  return resolved
+}
+
+function expandWxmlFragment(source, currentFile, scopeCache, root, stack, templateStack, expandIncludes, templateVariables = {}, inheritedFields = {}) {
   let expanded = transform(source, '.wxml', /<include\b([^>]*)\/\s*>/gi, match => {
     if (!expandIncludes) return match[0]
     const reference = attribute(match[1], 'src')
     if (!reference) throw new Error(`WXML include is missing src in ${currentFile}`)
     const included = resolveReference(currentFile, reference, root)
-    return expandWxml(included, root, stack, expandIncludes)
+    return expandWxml(included, root, stack, expandIncludes, scopeCache)
   })
 
+  const definitions = lexicalTemplateDefinitions(currentFile, root, scopeCache)
   expanded = transform(expanded, '.wxml', /<template\b([^>]*)\/\s*>/gi, match => {
     const requestedName = attribute(match[1], 'is')
     if (!requestedName) return match[0]
@@ -184,18 +219,21 @@ function expandWxmlFragment(source, currentFile, definitions, root, stack, templ
     const identity = `${definition.file}#${name}`
     assertNoCycle(templateStack, identity)
     const ownFields = templateFields(data)
+    const hasInherited = Object.keys(inheritedFields).length > 0
     const scopeFields = ownFields.bodyTemplate
-      ? ownFields
+      ? (hasInherited ? resolveNestedFields(ownFields, inheritedFields) : ownFields)
       : /\.\.\.\s*body\b/.test(data || '') && inheritedFields.body
         ? nestedTemplateFields(inheritedFields.body)
-        : {}
+        : hasInherited && Object.keys(ownFields).length > 0
+          ? resolveNestedFields(ownFields, inheritedFields)
+          : {}
     const body = Object.keys(scopeFields).length
       ? substituteTemplateScope(definition.body, scopeFields)
       : definition.body
     return expandWxmlFragment(
       body,
       definition.file,
-      definitions,
+      scopeCache,
       root,
       stack,
       [...templateStack, identity],
@@ -207,13 +245,14 @@ function expandWxmlFragment(source, currentFile, definitions, root, stack, templ
   return expanded
 }
 
-function expandWxml(file, root, stack, expandIncludes) {
+function expandWxml(file, root, stack, expandIncludes, scopeCache = new Map()) {
   const normalized = path.normalize(file)
   assertNoCycle(stack, normalized)
   const source = fs.readFileSync(normalized, 'utf8')
   const nextStack = [...stack, normalized]
-  const definitions = templateDefinitions(normalized, root)
+  lexicalTemplateDefinitions(normalized, root, scopeCache)
 
+  const seenImportedWxs = new Set()
   const importedDeclarations = []
   let expanded = transform(source, '.wxml', /<import\b([^>]*)\/\s*>/gi, match => {
     const reference = attribute(match[1], 'src')
@@ -221,19 +260,25 @@ function expandWxml(file, root, stack, expandIncludes) {
     const imported = resolveReference(normalized, reference, root)
     const importedSource = fs.readFileSync(imported, 'utf8')
     const declarations = importedSource.match(/<wxs\b[^>]*>[\s\S]*?<\/wxs>/gi) || []
-    importedDeclarations.push(...declarations.map(declaration => {
+    for (const declaration of declarations) {
       const src = /\bsrc=["']([^"']+)["']/.exec(declaration)
-      if (!src) return declaration
-      const moduleFile = resolveReference(imported, src[1], root)
-      const relative = path.relative(path.dirname(normalized), moduleFile).replace(/\\/g, '/')
-      return declaration.replace(src[1], relative)
-    }))
+      let normalizedDeclaration = declaration
+      if (src) {
+        const moduleFile = resolveReference(imported, src[1], root)
+        const relative = path.relative(path.dirname(normalized), moduleFile).replace(/\\/g, '/')
+        normalizedDeclaration = declaration.replace(src[1], relative)
+      }
+      if (!seenImportedWxs.has(normalizedDeclaration)) {
+        seenImportedWxs.add(normalizedDeclaration)
+        importedDeclarations.push(normalizedDeclaration)
+      }
+    }
     return ''
   })
   expanded = transform(expanded, '.wxml', /<template\b(?=[^>]*\bname\s*=)([^>]*)>[\s\S]*?<\/template\s*>/gi, match => {
     return attribute(match[1], 'name') ? '' : match[0]
   })
-  const fragment = expandWxmlFragment(expanded, normalized, definitions, root, nextStack, [], expandIncludes)
+  const fragment = expandWxmlFragment(expanded, normalized, scopeCache, root, nextStack, [], expandIncludes)
   return [fragment, ...importedDeclarations].filter(Boolean).join('\n')
 }
 

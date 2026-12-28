@@ -1,0 +1,25 @@
+<import src="/pages/shared/confirmation-sheet.wxml" />
+<wxs module="sheetDrag" src="../../utils/sheetDrag.wxs"></wxs>
+<template name="settingsHelpBottomSheet">
+  <view wx:if="{{sheetMounted}}" class="sheet-host {{sheetHostClass}}">
+    <view class="day-sheet-mask sheet-{{sheetPhase}}" bindtap="{{maskHandler}}" catchtouchmove="noop" aria-role="button" aria-label="关闭{{sheetName}}" aria-hidden="{{sheetPhase !== 'open' || !!sheetCovered}}" hover-start-time="20" hover-stay-time="70" hover-class="day-sheet-mask-hover"></view>
+    <view class="sheet-slide sheet-slide-{{sheetId}} sheet-{{sheetPhase}}" change:reset="{{sheetDrag.clearInline}}" reset="{{sheetDragClear}}" aria-hidden="{{sheetPhase !== 'open' || !!sheetCovered}}">
+      <view class="day-action-sheet {{sheetPanelClass}}" catchtap="noop" aria-label="{{sheetName}}">
+        <template is="sharedSheetHead" data="{{sheetId: sheetId, sheetTitle: sheetTitle, sheetSubtitle: sheetSubtitle, sheetName: sheetName, closeHandler: closeHandler}}" />
+        <scroll-view class="sheet-body" scroll-y="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}"
+          data-sheet="{{sheetId}}" bind:scroll="{{sheetDrag.bodyScroll}}"
+          bind:touchstart="{{sheetDrag.bodyStart}}" bind:touchmove="{{sheetDrag.touchMove}}"
+          bind:touchend="{{sheetDrag.touchEnd}}" bind:touchcancel="{{sheetDrag.touchCancel}}">
+          <template is="{{bodyTemplate}}" data="{{helpTopics: helpTopics}}" />
+        </scroll-view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<template name="settingsHelpSheetBody">
+  <view wx:for="{{helpTopics}}" wx:key="key" class="help-topic">
+    <text class="help-topic-title">{{item.title}}</text>
+    <text wx:for="{{item.paragraphs}}" wx:for-item="paragraph" wx:key="*this" class="help-copy">{{paragraph}}</text>
+  </view>
+</template>

@@ -25,10 +25,8 @@ const SYNCED_ROOM_LIFECYCLE_COPIES = [
 // 护栏 1 棘轮预算：页面层跨层绕过已由 #355 与 #356 全部清零（storageSync、clipboard、viewport、cloudApi、directCloudModule 恒为 0）。
 const PAGE_ISOLATION_BUDGET = {}
 
-// 护栏 2 棘轮预算：pages/shared/** 既有对具体页面目录的反向引用（由 #360 清零）。
-const SHARED_DIRECTION_BUDGET = {
-  'pages/shared/confirmation-sheet.wxml': ['pages/index/vinylTouch.wxs']
-}
+// 护栏 2 棘轮预算：pages/shared/** 对具体业务页面目录的反向引用已由 #360 清零（恒为 0）。
+const SHARED_DIRECTION_BUDGET = {}
 
 // 护栏 4 棘轮预算：已由 #358 清零，任何新增无生产调用导出立即红灯（绝不移入 DEAD_EXPORT_EXEMPT）。
 const DEAD_EXPORT_BUDGET = {}

@@ -8,12 +8,20 @@ const { renderWxmlAttribute, wxmlOpeningTags } = require('./wxmlTemplate')
 
 const repoRoot = path.join(__dirname, '..')
 const pages = [
-  ['pages/index/index.wxml', 4],
-  ['pages/settings/settings.wxml', 2],
-  ['pages/period/edit/edit.wxml', 2],
-  ['pages/memory/edit/edit.wxml', 2],
-  ['pages/bind/bind.wxml', 1]
+  ['pages/index/index.wxml', 4, { sharedBottomSheet: 1, homeBottomSheet: 3 }],
+  ['pages/settings/settings.wxml', 2, { sharedBottomSheet: 1, settingsHelpBottomSheet: 1 }],
+  ['pages/period/edit/edit.wxml', 2, { sharedBottomSheet: 2 }],
+  ['pages/memory/edit/edit.wxml', 2, { sharedBottomSheet: 2 }],
+  ['pages/bind/bind.wxml', 1, { sharedBottomSheet: 1 }]
 ]
+
+const SHEET_TEMPLATE_FILES = [
+  { file: 'pages/shared/confirmation-sheet.wxml', shell: 'sharedBottomSheet', allowVinyl: false },
+  { file: 'pages/index/home-sheets.wxml', shell: 'homeBottomSheet', allowVinyl: true },
+  { file: 'pages/settings/help-sheet.wxml', shell: 'settingsHelpBottomSheet', allowVinyl: false }
+]
+
+const SHEET_SHELL_NAMES = new Set(SHEET_TEMPLATE_FILES.map(item => item.shell))
 
 function declarations(file, selector) {
   return Object.assign({}, ...parseWxssRules(readSource(path.join(repoRoot, file), 'utf8'))
@@ -21,11 +29,15 @@ function declarations(file, selector) {
     .map(rule => rule.decls))
 }
 
-test('all bottom sheets use one shared shell, page guard and reduced-motion probe', () => {
-  for (const [file, sheetCount] of pages) {
+test('all bottom sheets use the shared sheet family shell, sharedSheetHead chrome, page guard and reduced-motion probe', () => {
+  for (const [file, sheetCount, expectedShells] of pages) {
     const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
     const invocations = wxmlOpeningTags(raw).filter(tag => tag.tag === 'template')
-    assert.equal(invocations.filter(tag => tag.attrs.is === 'sharedBottomSheet').length, sheetCount, `${file} shares the bottom-sheet shell`)
+    const shellInvocations = invocations.filter(tag => SHEET_SHELL_NAMES.has(tag.attrs.is))
+    assert.equal(shellInvocations.length, sheetCount, `${file} uses bottom-sheet shells for every sheet`)
+    const actualCounts = {}
+    for (const tag of shellInvocations) actualCounts[tag.attrs.is] = (actualCounts[tag.attrs.is] || 0) + 1
+    assert.deepEqual(actualCounts, expectedShells, `${file} routes cross-page vs page-local sheets to their scoped shell templates`)
     assert.equal(invocations.filter(tag => tag.attrs.is === 'sharedSheetPage').length, 1, `${file} shares one page guard and probe`)
 
     const expanded = readSource(path.join(repoRoot, file), 'utf8')
@@ -38,12 +50,33 @@ test('all bottom sheets use one shared shell, page guard and reduced-motion prob
   }
 })
 
-test('shared sheet templates own their WXS module scope instead of relying on each host page', () => {
-  const shared = fs.readFileSync(path.join(repoRoot, 'pages/shared/confirmation-sheet.wxml'), 'utf8')
-  assert.equal((shared.match(/<wxs\s+module="sheetDrag"\s+src="\.\.\/\.\.\/utils\/sheetDrag\.wxs"><\/wxs>/g) || []).length, 1)
+test('sheet template files own their WXS module scope and keep vinylTouch isolated to Home', () => {
+  for (const { file, shell, allowVinyl } of SHEET_TEMPLATE_FILES) {
+    const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+    assert.equal(
+      (raw.match(/<wxs\s+module="sheetDrag"\s+src="\.\.\/\.\.\/utils\/sheetDrag\.wxs"><\/wxs>/g) || []).length,
+      1,
+      `${file} must declare sheetDrag once inside its template scope`
+    )
+    assert.equal(
+      raw.includes('vinylTouch'),
+      allowVinyl,
+      allowVinyl ? `${file} owns Home vinylTouch.wxs` : `${file} must not reference Home vinylTouch.wxs`
+    )
+    const tags = wxmlOpeningTags(raw)
+    assert.ok(tags.some(tag => tag.tag === 'template' && tag.attrs.name === shell), `${file} defines ${shell}`)
+    assert.ok(
+      tags.some(tag => tag.tag === 'template' && tag.attrs.is === 'sharedSheetHead'),
+      `${file} reuses sharedSheetHead for the drag-zone header chrome`
+    )
+  }
   for (const [file] of pages) {
     const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
     assert.equal(raw.includes('<wxs module="sheetDrag"'), false, `${file} must consume the template-local WXS binding`)
+    if (file !== 'pages/index/index.wxml') {
+      const expanded = readSource(path.join(repoRoot, file), 'utf8')
+      assert.equal(expanded.includes('vinylTouch'), false, `${file} must never load Home vinylTouch.wxs`)
+    }
   }
 })
 
@@ -62,13 +95,17 @@ test('shared sheet drag zones light the handle rose while pressed and instantly 
 
 test('shared sheet masks catch touch move and page-meta locks scrolling only while obscured', () => {
   const sharedDir = path.join(repoRoot, 'pages/shared')
-  for (const name of fs.readdirSync(sharedDir).filter(file => file.endsWith('.wxml'))) {
-    const sharedRaw = fs.readFileSync(path.join(sharedDir, name), 'utf8')
+  const templateFiles = [
+    ...fs.readdirSync(sharedDir).filter(file => file.endsWith('.wxml')).map(name => `pages/shared/${name}`),
+    ...SHEET_TEMPLATE_FILES.map(item => item.file).filter(file => !file.startsWith('pages/shared/'))
+  ]
+  for (const rel of templateFiles) {
+    const templateRaw = fs.readFileSync(path.join(repoRoot, rel), 'utf8')
     for (const restricted of ['page-meta', 'navigation-bar']) {
       assert.equal(
-        wxmlOpeningTags(sharedRaw).filter(tag => tag.tag === restricted).length,
+        wxmlOpeningTags(templateRaw).filter(tag => tag.tag === restricted).length,
         0,
-        `pages/shared/${name}: <${restricted}> must live directly at page root, never inside a shared <template> virtual wrapper`
+        `${rel}: <${restricted}> must live directly at page root, never inside a <template> virtual wrapper`
       )
     }
   }
@@ -113,14 +150,16 @@ test('shared sheet masks catch touch move and page-meta locks scrolling only whi
 })
 
 test('shared sheets keep chrome fixed above a cropped independently scrolling body with concentric close geometry', () => {
-  const nativeWxml = fs.readFileSync(path.join(repoRoot, 'pages/shared/confirmation-sheet.wxml'), 'utf8')
-  const nativeBody = wxmlOpeningTags(nativeWxml).find(tag => tag.classes.includes('sheet-body'))
-  assert.ok(nativeBody)
-  assert.equal(nativeBody.tag, 'scroll-view')
-  assert.equal(nativeBody.attrs['scroll-y'], '{{true}}')
-  assert.equal(nativeBody.attrs.enhanced, '{{true}}')
-  assert.equal(nativeBody.attrs['show-scrollbar'], '{{false}}')
-  assert.equal(nativeBody.attrs['scroll-top'], undefined, 'scrolling remains native and uncontrolled')
+  for (const { file } of SHEET_TEMPLATE_FILES) {
+    const nativeWxml = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+    const nativeBody = wxmlOpeningTags(nativeWxml).find(tag => tag.classes.includes('sheet-body'))
+    assert.ok(nativeBody, `${file} defines .sheet-body`)
+    assert.equal(nativeBody.tag, 'scroll-view')
+    assert.equal(nativeBody.attrs['scroll-y'], '{{true}}')
+    assert.equal(nativeBody.attrs.enhanced, '{{true}}')
+    assert.equal(nativeBody.attrs['show-scrollbar'], '{{false}}')
+    assert.equal(nativeBody.attrs['scroll-top'], undefined, `${file}: scrolling remains native and uncontrolled`)
+  }
 
   const panel = declarations('pages/shared/confirmation-sheet.wxss', '.day-action-sheet')
   assert.equal(panel.display, 'flex')
@@ -304,26 +343,44 @@ test('date picker disables native masks, aligns pixel geometry and keeps the dis
   assert.equal(disabled.color, 'var(--text-on-accent)', 'native disabled buttons keep navy label text')
 })
 
-test('shared bottom sheet calls keep template data flat for the WXML compiler', () => {
+test('bottom sheet calls keep template data flat and narrow forwarded fields to each shell scope', () => {
   for (const [file] of pages) {
     const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
-    const invocations = wxmlOpeningTags(raw).filter(tag => tag.tag === 'template' && tag.attrs.is === 'sharedBottomSheet')
+    const invocations = wxmlOpeningTags(raw).filter(tag => tag.tag === 'template' && SHEET_SHELL_NAMES.has(tag.attrs.is))
     for (const tag of invocations) {
       assert.doesNotMatch(tag.attrs.data || '', /\bbody\s*:\s*\{/, `${file} must not nest an object literal in template data`)
     }
   }
 
   const shared = fs.readFileSync(path.join(repoRoot, 'pages/shared/confirmation-sheet.wxml'), 'utf8')
-  const forwarded = [
-    'year', 'month', 'jumpYear', 'jumpMonth', 'jumpYearAtMin', 'jumpYearAtMax', 'jumpMonths',
-    'selectedDayDetail', 'daySheetMode', 'dayDetailFade', 'periodBandSample', 'calendarDensity',
-    'infoSheetMode', 'predictionExplanation', 'monthlyRecap', 'legendItems', 'helpTopics',
+  const homeSheets = fs.readFileSync(path.join(repoRoot, 'pages/index/home-sheets.wxml'), 'utf8')
+  const helpSheet = fs.readFileSync(path.join(repoRoot, 'pages/settings/help-sheet.wxml'), 'utf8')
+
+  const sharedFields = [
     'confirmationDateText', 'confirmationContent', 'confirmationActions', 'confirmationHasDanger',
     'datePickerName', 'datePickerYears', 'datePickerMonths', 'datePickerDays', 'datePickerValue', 'datePickerPicking',
     'datePickerRowHeight', 'datePickerHeight', 'datePickerMaskHeight', 'datePickerIndicatorTop',
     'datePickerYearAria', 'datePickerMonthAria', 'datePickerDayAria', 'datePickerConfirmAria'
   ]
-  for (const field of forwarded) assert.ok(shared.includes(`${field}: ${field}`), `${field} is forwarded to the selected body template`)
+  const homeFields = [
+    'year', 'month', 'jumpYear', 'jumpMonth', 'jumpYearAtMin', 'jumpYearAtMax', 'jumpMonths',
+    'selectedDayDetail', 'daySheetMode', 'dayDetailFade', 'dayActionBusy', 'periodBandSample', 'calendarDensity',
+    'infoSheetMode', 'predictionExplanation', 'monthlyRecap', 'legendItems'
+  ]
+  const settingsFields = ['helpTopics']
+
+  for (const field of sharedFields) assert.ok(shared.includes(`${field}: ${field}`), `sharedBottomSheet forwards ${field}`)
+  for (const field of [...homeFields, ...settingsFields]) {
+    assert.equal(shared.includes(`${field}: ${field}`), false, `sharedBottomSheet must not forward page-local field ${field}`)
+  }
+  for (const field of homeFields) assert.ok(homeSheets.includes(`${field}: ${field}`), `homeBottomSheet forwards ${field}`)
+  for (const field of [...sharedFields, ...settingsFields]) {
+    assert.equal(homeSheets.includes(`${field}: ${field}`), false, `homeBottomSheet must not forward unrelated field ${field}`)
+  }
+  for (const field of settingsFields) assert.ok(helpSheet.includes(`${field}: ${field}`), `settingsHelpBottomSheet forwards ${field}`)
+  for (const field of [...sharedFields, ...homeFields]) {
+    assert.equal(helpSheet.includes(`${field}: ${field}`), false, `settingsHelpBottomSheet must not forward unrelated field ${field}`)
+  }
 
   for (const file of ['pages/index/index.wxml', 'pages/settings/settings.wxml', 'pages/period/edit/edit.wxml', 'pages/memory/edit/edit.wxml', 'pages/bind/bind.wxml']) {
     const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
@@ -398,4 +455,147 @@ test('scroll-view scroll-into-view never shares the same dynamic binding as a de
     const hits = findSameTickScrollIntoViewConflicts(raw)
     assert.deepEqual(hits, [], `${file} must commit descendant dynamic id before updating scroll-into-view`)
   }
+})
+
+test('non-home sheets share one page-obscuring decorator so help, confirmation and datePicker stay synchronized through switches and overlapping exits', async (t) => {
+  const { createMiniProgram } = require('./helpers/miniProgram')
+  const { confirmationSheet, confirmationSheetData, settingsHelpSheet } = require('../utils/confirmationSheet')
+  const { datePickerSheet, datePickerSheetData } = require('../utils/datePickerSheet')
+
+  function makeNonHomePage() {
+    const page = {
+      data: {
+        ...confirmationSheetData(),
+        ...datePickerSheetData(),
+        helpOpen: false,
+        helpMounted: false,
+        helpPhase: 'closed',
+        helpDragClear: { token: 0, action: '', sheet: 'help' }
+      },
+      setData(patch, callback) {
+        Object.assign(this.data, patch)
+        if (typeof callback === 'function') callback()
+      }
+    }
+    return page
+  }
+
+  await t.test('unmounting datePicker while help stays open keeps pageObscured, sheetExitGuard and native tabBar hidden', async (t) => {
+    const app = createMiniProgram()
+    t.after(() => app.teardown())
+    const page = makeNonHomePage()
+
+    settingsHelpSheet(page).open(page)
+    await app.settle()
+    assert.equal(page.data.helpPhase, 'open')
+    assert.equal(page.data.pageObscured, true)
+    assert.equal(page.data.sheetExitGuard, true)
+    assert.equal(app.tabBar.visible, false)
+
+    datePickerSheet(page).open({ label: '开始日期', value: '2026-06-20', maxDate: '2026-06-26', onConfirm() {} })
+    await app.settle()
+    assert.equal(page.data.datePickerPhase, 'open')
+    assert.equal(page.data.pageObscured, true)
+    assert.equal(app.tabBar.visible, false)
+
+    datePickerSheet(page).cancel()
+    await app.advance(199)
+    assert.equal(page.data.datePickerMounted, true)
+    assert.equal(page.data.pageObscured, true)
+    await app.advance(1)
+    assert.equal(page.data.datePickerMounted, false)
+    assert.equal(page.data.helpMounted, true)
+    assert.equal(page.data.pageObscured, true, 'help is still mounted so pageObscured must remain true')
+    assert.equal(page.data.sheetExitGuard, true, 'help is still mounted so sheetExitGuard must remain true')
+    assert.equal(app.tabBar.visible, false, 'help is still mounted so native tabBar must stay hidden')
+
+    settingsHelpSheet(page).leave(page)
+    await app.advance(200)
+    assert.equal(page.data.helpMounted, false)
+    assert.equal(page.data.pageObscured, false)
+    assert.equal(page.data.sheetExitGuard, false)
+    assert.equal(app.tabBar.visible, true)
+  })
+
+  await t.test('overlapping leave handoffs between datePicker and help keep page lock and tabBar synchronized', async (t) => {
+    const app = createMiniProgram()
+    t.after(() => app.teardown())
+    const page = makeNonHomePage()
+
+    // datePicker leaving -> help opens -> datePicker unmounts
+    datePickerSheet(page).open({ label: '日期', value: '2026-06-20', maxDate: '2026-06-26', onConfirm() {} })
+    await app.settle()
+    datePickerSheet(page).cancel()
+    assert.equal(page.data.datePickerPhase, 'leaving')
+
+    settingsHelpSheet(page).open(page)
+    await app.settle()
+    assert.equal(page.data.helpPhase, 'open')
+    await app.advance(200)
+    assert.equal(page.data.datePickerMounted, false)
+    assert.equal(page.data.helpPhase, 'open')
+    assert.equal(page.data.pageObscured, true)
+    assert.equal(page.data.sheetExitGuard, true)
+    assert.equal(app.tabBar.visible, false)
+
+    // help leaving -> datePicker opens -> help unmounts
+    settingsHelpSheet(page).leave(page)
+    assert.equal(page.data.helpPhase, 'leaving')
+    datePickerSheet(page).open({ label: '日期', value: '2026-06-20', maxDate: '2026-06-26', onConfirm() {} })
+    await app.settle()
+    assert.equal(page.data.datePickerPhase, 'open')
+    await app.advance(200)
+    assert.equal(page.data.helpMounted, false)
+    assert.equal(page.data.datePickerPhase, 'open')
+    assert.equal(page.data.pageObscured, true)
+    assert.equal(page.data.sheetExitGuard, true)
+    assert.equal(app.tabBar.visible, false)
+
+    datePickerSheet(page).cancel()
+    await app.advance(200)
+    assert.equal(page.data.datePickerMounted, false)
+    assert.equal(page.data.pageObscured, false)
+    assert.equal(page.data.sheetExitGuard, false)
+    assert.equal(app.tabBar.visible, true)
+  })
+
+  await t.test('confirmation and help share systemBack priority and keep sheetExitGuard until all mounted sheets exit', async (t) => {
+    const app = createMiniProgram()
+    t.after(() => app.teardown())
+    const page = makeNonHomePage()
+
+    settingsHelpSheet(page).open(page)
+    await app.settle()
+    const pending = confirmationSheet(page).open({
+      name: '确认操作',
+      title: '确认吗？',
+      content: '测试堆叠',
+      actions: [{ id: 'cancel', text: '取消', kind: 'secondary' }]
+    })
+    await app.settle()
+    assert.equal(page.data.confirmationPhase, 'open')
+    assert.equal(page.data.helpPhase, 'open')
+
+    confirmationSheet(page).systemBack()
+    await app.settle()
+    assert.equal(page.data.confirmationPhase, 'leaving')
+    assert.equal(page.data.helpPhase, 'open')
+    assert.equal(page.data.sheetExitGuard, true)
+    await app.advance(200)
+    assert.equal(await pending, null)
+    assert.equal(page.data.confirmationMounted, false)
+    assert.equal(page.data.helpMounted, true)
+    assert.equal(page.data.pageObscured, true)
+    assert.equal(page.data.sheetExitGuard, true)
+    assert.equal(app.tabBar.visible, false)
+
+    settingsHelpSheet(page).systemBack(page)
+    await app.settle()
+    assert.equal(page.data.helpPhase, 'leaving')
+    await app.advance(200)
+    assert.equal(page.data.helpMounted, false)
+    assert.equal(page.data.pageObscured, false)
+    assert.equal(page.data.sheetExitGuard, false)
+    assert.equal(app.tabBar.visible, true)
+  })
 })

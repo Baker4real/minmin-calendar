@@ -172,7 +172,7 @@ test('period list failure retry is a recognizable operation, distinct from the q
   assert.match(readRawPageFile('pages/period/period.wxss'), /@import '\.\.\/shared\/empty-state\.wxss';/)
   assert.match(readRawPageFile('pages/index/index.wxss'), /@import '\.\.\/shared\/empty-state\.wxss';/)
   assert.match(readPageFile('pages/index/index.wxml'), /class="empty-state empty-guide"/)
-  assert.match(readRawPageFile('pages/shared/confirmation-sheet.wxml'), /class="empty-state day-detail-empty future-notice"/)
+  assert.match(readRawPageFile('pages/index/home-sheets.wxml'), /class="empty-state day-detail-empty future-notice"/)
 
   // 重试保留 88rpx 触控目标；玫瑰底、单层 0.96 缩放和柔光均来自既有 .btn-premium，不在本页复制。
   const retryRule = /\.retry-btn\s*\{[^}]*\}/.exec(periodWxss)

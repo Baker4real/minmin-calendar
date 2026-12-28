@@ -1,13 +1,9 @@
 // R2 自有日期面板：草稿只在确定时交回表单，所有取消路径都丢弃草稿。
-const { createSheetLifecycle, sheetPageDecorator } = require('./sheetLifecycle')
-const { registeredSheetInteractions } = require('./confirmationSheet')
+const { nonHomeSheets } = require('./confirmationSheet')
 const util = require('./util')
 const { getWindowWidth } = require('./wxWindow')
 
 const DEFAULT_MIN_DATE = '1900-01-01'
-const decorate = sheetPageDecorator({
-  mountedKeys: ['confirmationMounted', 'datePickerMounted']
-})
 
 function pad(value) {
   return String(value).padStart(2, '0')
@@ -139,12 +135,9 @@ function datePickerSheetData() {
 
 function datePickerSheet(page) {
   if (page._datePickerSheet) return page._datePickerSheet
-  const lifecycle = createSheetLifecycle({
-    visibleKey: 'datePickerVisible',
-    mountedKey: 'datePickerMounted',
-    phaseKey: 'datePickerPhase',
-    decorate
-  })
+  const controller = nonHomeSheets(page)
+  const sheet = controller.sheet('datePicker')
+  const { lifecycle } = sheet
   let confirmDraft = null
   let range = null
   let activePick = null
@@ -167,12 +160,9 @@ function datePickerSheet(page) {
     }, { ...extra, datePickerPicking: false })
   }
 
-  const interactions = registeredSheetInteractions(page, {
-    name: 'datePicker',
-    phaseKey: 'datePickerPhase',
-    dragClearKey: 'datePickerDragClear',
-    close: (detailPage, extra) => leave(extra),
-    isMounted: detailPage => lifecycle.isMounted(detailPage)
+  sheet.setClose(extra => {
+    confirmDraft = null
+    leave(extra)
   })
 
   page._datePickerSheet = {
@@ -287,20 +277,20 @@ function datePickerSheet(page) {
       leave()
     },
     dragRelease(detail) {
-      interactions.dragRelease(page, detail)
+      sheet.dragRelease(detail)
     },
     dragCancel(detail) {
-      interactions.dragCancel(page, detail)
+      sheet.dragCancel(detail)
     },
     systemBack() {
-      interactions.systemBack(page)
+      controller.systemBack()
     },
     unload() {
       confirmBarrier = null
       activePick = null
       confirmDraft = null
       range = null
-      lifecycle.dismissPatch()
+      sheet.unload()
     }
   }
   return page._datePickerSheet

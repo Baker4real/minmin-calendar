@@ -4,6 +4,23 @@
 
 const SHEET_EXIT_MS = 200
 
+const CONFIRMATION_PRIVATE_CLEAR = {
+  confirmationDateText: '',
+  confirmationContent: ''
+}
+
+const CONFIRMATION_SHELL_CLEAR = {
+  confirmationName: '',
+  confirmationTitle: '',
+  confirmationActions: [],
+  confirmationHasDanger: false
+}
+
+const CONFIRMATION_CLEAR = {
+  ...CONFIRMATION_SHELL_CLEAR,
+  ...CONFIRMATION_PRIVATE_CLEAR
+}
+
 function nextRender(fn) {
   if (typeof wx !== 'undefined' && wx && typeof wx.nextTick === 'function') {
     wx.nextTick(fn)
@@ -175,11 +192,252 @@ function decideSheetDragRelease(displacement, elapsed, panelHeight, velocity) {
   return pastDistance || pastSpeed ? 'close' : 'reset'
 }
 
+// 统一声明式弹层注册表原语：
+// - 按注册顺序派生堆叠遮挡（isCovered）与系统返回优先级（systemBack）；
+// - 共用单一页面遮挡装饰器（覆盖注册表内全部 mountedKey），保持 pageObscured、sheetExitGuard 与原生 tabBar 严格同步；
+// - 统一 Promise 确认结算、拖拽清理令牌、手势释放/取消与批量离页清理。
+function createSheetRegistry({ sheets: definitions, dragClearMapKey = null, onObscuredChange = null }) {
+  const entries = definitions.map(entry => ({
+    ...entry,
+    visibleKey: entry.visibleKey || `${entry.name}Visible`,
+    mountedKey: entry.mountedKey || `${entry.name}Mounted`,
+    phaseKey: entry.phaseKey || `${entry.name}Phase`,
+    dragClearKey: entry.dragClearKey || `${entry.name}DragClear`
+  }))
+
+  const decoratePage = sheetPageDecorator({
+    mountedKeys: entries.map(entry => entry.mountedKey)
+  })
+  const decorate = typeof onObscuredChange === 'function'
+    ? (page, patch) => {
+        const next = decoratePage(page, patch)
+        if (next.pageObscured !== page.data.pageObscured) onObscuredChange(page, next)
+        return next
+      }
+    : decoratePage
+
+  const instances = new WeakMap()
+
+  function initialData(names, { includePageGuard = true } = {}) {
+    const selected = Array.isArray(names)
+      ? entries.filter(entry => names.includes(entry.name))
+      : entries
+    const data = includePageGuard ? { pageObscured: false, sheetExitGuard: false } : {}
+    if (dragClearMapKey) data[dragClearMapKey] = {}
+    for (const entry of selected) {
+      data[entry.visibleKey] = false
+      data[entry.mountedKey] = false
+      data[entry.phaseKey] = 'closed'
+      if (entry.kind === 'confirmation') Object.assign(data, CONFIRMATION_CLEAR)
+      if (dragClearMapKey) {
+        data[dragClearMapKey][entry.name] = { token: 0, action: '', sheet: entry.name }
+      } else {
+        data[entry.dragClearKey] = { token: 0, action: '', sheet: entry.name }
+      }
+    }
+    return data
+  }
+
+  function forPage(page) {
+    if (instances.has(page)) return instances.get(page)
+
+    const sheets = entries.map(entry => ({
+      ...entry,
+      customClose: null,
+      lifecycle: createSheetLifecycle({
+        visibleKey: entry.visibleKey,
+        mountedKey: entry.mountedKey,
+        phaseKey: entry.phaseKey,
+        decorate
+      })
+    }))
+    const find = name => sheets.find(entry => entry.name === name)
+    const confirmationEntry = sheets.find(entry => entry.kind === 'confirmation') || null
+    let pendingConfirmation = null
+
+    function settleConfirmation(value) {
+      const resolve = pendingConfirmation
+      pendingConfirmation = null
+      if (resolve) resolve(value)
+    }
+
+    function finishConfirmation(entry, value, extra = {}) {
+      if (!entry || !entry.lifecycle.isMounted(page)) {
+        settleConfirmation(value)
+        return
+      }
+      if (page.data[entry.phaseKey] === 'leaving') return
+      if (entry.clearPrivateOnLeave) {
+        entry.lifecycle.leave(page, () => {
+          page.setData(CONFIRMATION_SHELL_CLEAR)
+          settleConfirmation(value)
+        }, { ...extra, ...CONFIRMATION_PRIVATE_CLEAR })
+        return
+      }
+      entry.lifecycle.leave(page, () => {
+        page.setData(CONFIRMATION_CLEAR)
+        settleConfirmation(value)
+      }, extra)
+    }
+
+    function isCoveredEntry(entry) {
+      const index = sheets.indexOf(entry)
+      return index > 0 && sheets.slice(0, index).some(upper => upper.lifecycle.isMounted(page))
+    }
+
+    function closeEntry(entry, extra = {}) {
+      if (!entry) return
+      if (entry.kind === 'confirmation') return finishConfirmation(entry, null, extra)
+      if (typeof entry.customClose === 'function') return entry.customClose(extra)
+      if (typeof entry.close === 'function') return entry.close(page, entry.lifecycle, extra)
+      const leaveExtra = typeof entry.leaveExtra === 'function' ? entry.leaveExtra(page, extra) : extra
+      const onUnmount = entry.clear ? () => page.setData(entry.clear) : undefined
+      return entry.lifecycle.leave(page, onUnmount, leaveExtra)
+    }
+
+    function dragClearPatch(entry, action) {
+      if (dragClearMapKey) {
+        const current = page.data[dragClearMapKey]
+        return {
+          [dragClearMapKey]: {
+            ...current,
+            [entry.name]: { token: current[entry.name].token + 1, action, sheet: entry.name }
+          }
+        }
+      }
+      const current = page.data[entry.dragClearKey]
+      return {
+        [entry.dragClearKey]: { token: (current ? current.token : 0) + 1, action, sheet: entry.name }
+      }
+    }
+
+    function dragReleaseEntry(entry, detail) {
+      if (!entry || !detail || detail.sheet !== entry.name || page.data[entry.phaseKey] !== 'open') return
+      if (isCoveredEntry(entry)) {
+        page.setData(dragClearPatch(entry, 'reset'))
+        return
+      }
+      const action = decideSheetDragRelease(detail.displacement, detail.elapsed, detail.panelHeight, detail.velocity)
+      const extra = dragClearPatch(entry, action)
+      if (action === 'close') closeEntry(entry, extra)
+      else page.setData(extra)
+    }
+
+    function dragCancelEntry(entry, detail) {
+      if (!entry || !detail || detail.sheet !== entry.name || page.data[entry.phaseKey] !== 'open') return
+      page.setData(dragClearPatch(entry, 'reset'))
+    }
+
+    const controller = {
+      open(name, extra = {}) {
+        const entry = find(name)
+        if (!entry) return
+        if (typeof entry.canOpen === 'function' && !entry.canOpen(page)) return
+        entry.lifecycle.open(page, extra)
+      },
+      openConfirmation({ name, title, dateText = '', content, actions }) {
+        if (!confirmationEntry) return Promise.resolve(null)
+        if (typeof confirmationEntry.canOpen === 'function' && !confirmationEntry.canOpen(page)) {
+          return Promise.resolve(null)
+        }
+        // 离场途中打开另一项确认时，旧询问按取消结束，不留下悬挂的调用。
+        settleConfirmation(null)
+        return new Promise(resolve => {
+          pendingConfirmation = resolve
+          confirmationEntry.lifecycle.open(page, {
+            confirmationName: name,
+            confirmationTitle: title,
+            confirmationDateText: dateText,
+            confirmationContent: content,
+            confirmationActions: actions,
+            confirmationHasDanger: Array.isArray(actions) && actions.some(action => action && action.kind === 'danger')
+          })
+        })
+      },
+      confirmationAction(id) {
+        finishConfirmation(confirmationEntry, id === 'cancel' ? null : id)
+      },
+      cancelConfirmation() {
+        finishConfirmation(confirmationEntry, null)
+      },
+      isCovered(name) {
+        const entry = find(name)
+        return Boolean(entry && isCoveredEntry(entry))
+      },
+      close(name, extra = {}) {
+        const entry = find(name)
+        if (!entry || isCoveredEntry(entry)) return
+        closeEntry(entry, extra)
+      },
+      dragRelease(detail) {
+        dragReleaseEntry(detail && find(detail.sheet), detail)
+      },
+      dragCancel(detail) {
+        dragCancelEntry(detail && find(detail.sheet), detail)
+      },
+      systemBack() {
+        dismissSheetOnSystemBack(page, {
+          dismissTop() {
+            const entry = sheets.find(sheet => page.data[sheet.mountedKey] && page.data[sheet.phaseKey] !== 'leaving')
+            if (entry) closeEntry(entry)
+          },
+          isMounted: () => sheets.some(entry => entry.lifecycle.isMounted(page))
+        })
+      },
+      dismiss(predicate, { extra = {}, force = false } = {}) {
+        const patch = {}
+        for (const entry of sheets) {
+          if (!entry.lifecycle.isMounted(page)) continue
+          if (predicate(entry)) {
+            Object.assign(
+              patch,
+              entry.lifecycle.dismissPatch(),
+              entry.kind === 'confirmation' ? CONFIRMATION_CLEAR : entry.clear
+            )
+          }
+        }
+        if (Object.keys(patch).length || force) {
+          page.setData(decoratePage(page, { ...patch, ...extra }))
+        }
+        settleConfirmation(null)
+      },
+      unload(name) {
+        const targets = name ? [find(name)].filter(Boolean) : sheets
+        for (const entry of targets) {
+          entry.lifecycle.dismissPatch()
+          if (entry.kind === 'confirmation') settleConfirmation(null)
+        }
+      },
+      sheet(name) {
+        const entry = find(name)
+        return {
+          lifecycle: entry.lifecycle,
+          setClose(fn) {
+            entry.customClose = fn
+          },
+          dragRelease(detail) {
+            dragReleaseEntry(entry, detail)
+          },
+          dragCancel(detail) {
+            dragCancelEntry(entry, detail)
+          },
+          unload() {
+            controller.unload(name)
+          }
+        }
+      }
+    }
+
+    instances.set(page, controller)
+    return controller
+  }
+
+  return { initialData, forPage }
+}
+
 module.exports = {
   createSheetLifecycle,
-  sheetPageDecorator,
-  decideSheetDragRelease,
-  dismissSheetOnSystemBack,
+  createSheetRegistry,
   probeReducedMotion,
   readReducedMotionProbe,
   restoreTabBarOnShow,
