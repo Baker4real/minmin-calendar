@@ -3,8 +3,9 @@ const roomSession = require('../../utils/room')
 const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
 const roomPresence = require('../../utils/roomPresence')
 const settingsFlow = require('../../utils/settingsFlow')
-const cloud = require('../../utils/cloud')
+const roomRecordsSnapshot = require('../../utils/roomRecordsSnapshot')
 const roomRecordsSync = require('../../utils/roomRecordsSync')
+const { isValidRoomCode, normalizeRoomCode } = require('../../utils/roomCode')
 const safeArea = require('../../utils/safeArea')
 const { getWindowWidth } = require('../../utils/wxWindow')
 const { withPageVisibility } = require('../../utils/pageVisibility')
@@ -19,27 +20,17 @@ const ROOM_CODE_INPUT_ARIA_LABEL = '输入\xA06\xA0位房间码'
 const ROOM_CODE_REQUIRED_TEXT = '请输入\xA06\xA0位房间码'
 const OPENING_CALENDAR_HINT_DELAY = 800
 
-function normalizeRoomCode(value) {
-  return String(value || '').replace(/\s/g, '').toUpperCase()
-}
-
 function inviteCodeFromLaunchQuery(options) {
   const raw = options && options.roomCode
   if (typeof raw !== 'string') return ''
-  const code = normalizeRoomCode(raw)
-  return code.length === ROOM_CODE_LENGTH ? code : ''
+  const code = normalizeRoomCode(raw, { stripAllSpaces: true })
+  return isValidRoomCode(code) ? code : ''
 }
 
 async function restoredRoomNotice() {
   try {
-    const client = cloud.createRoomDataClient()
-    const [periods, memories] = await Promise.all([
-      client.list('periods'),
-      client.list('memories')
-    ])
-    if (!periods || periods.kind !== 'success' || !memories || memories.kind !== 'success') return ''
-    const count = (periods.data || []).length + (memories.data || []).length
-    if (count <= 0) return ''
+    const count = await roomRecordsSnapshot.loadRestoredRoomRecordCount()
+    if (!count || count <= 0) return ''
     return `已恢复原来的房间和 ${util.formatQuantity(count, '条')}记录`
   } catch (error) {
     return ''
@@ -188,7 +179,7 @@ Page(withPageVisibility({
 
   onCodeInput(e) {
     if (this.data.loading || this.data.unbinding) return
-    this.setData({ joinCode: normalizeRoomCode(e.detail.value), errorMsg: '', needUnbind: false })
+    this.setData({ joinCode: normalizeRoomCode(e.detail.value, { stripAllSpaces: true }), errorMsg: '', needUnbind: false })
   },
 
   onCodeFocus(e) {
@@ -228,8 +219,8 @@ Page(withPageVisibility({
 
   async joinRoom() {
     if (this.data.loading || this.data.checkingRoom || this.data.bound || this.data.unbinding) return
-    const code = normalizeRoomCode(this.data.joinCode)
-    if (code.length !== 6) return
+    const code = normalizeRoomCode(this.data.joinCode, { stripAllSpaces: true })
+    if (code.length !== ROOM_CODE_LENGTH) return
     this.setData({ loading: true, errorMsg: '', checkFailed: false, needUnbind: false })
     const res = await roomSession.joinRoom(code)
     if (res.code === 0) {

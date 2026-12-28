@@ -1016,7 +1016,8 @@ test('bind page normalizes every whitespace in an invite and ignores malformed i
   for (const [code, tab, joinCode] of [
     ['ROOM05', 'join', 'ROOM05'],
     [' a b\tc 1 2 3 ', 'join', 'ABC123'],
-    ['ABC', '', '']
+    ['ABC', '', ''],
+    ['AB&123', '', '']
   ]) {
     await t.test(JSON.stringify(code), async (t) => {
       const app = bindPlatform(t)
@@ -1108,6 +1109,22 @@ test('Home uses a completed same-Room launch once, presents its pairing and refr
   await app.settle()
   assert.deepEqual(lists(), ['periods', 'memories', 'periods', 'memories'])
   assert.equal(home.data.partnerWelcome, false)
+})
+
+test('Home still displays partner welcome when cached roomCode differs only in casing or surrounding spaces', async t => {
+  const app = bindPlatform(t, {
+    storage: {
+      roomCode: ' room01 ',
+      roomStatusSeen: { roomCode: 'ROOM01', status: 'waiting' }
+    },
+    periods: listed([], 'paired'),
+    memories: listed([], 'paired')
+  })
+  const home = app.launch('/pages/index/index')
+  await app.settle()
+  assert.equal(app.rendered(home).partnerWelcome, true)
+  assert.equal(app.storage.partnerWelcome, 'seen')
+  assert.deepEqual(app.storage.roomStatusSeen, { roomCode: 'ROOM01', status: 'paired' })
 })
 
 test('launch can hand Home a same-Room read it joined before validation finished', async t => {

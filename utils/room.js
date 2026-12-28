@@ -1,10 +1,8 @@
-const ROOM_CODE_KEY = 'roomCode'
 const roomAccessOutcome = require('./roomAccessOutcome')
 const roomPresence = require('./roomPresence')
+const { ROOM_CODE_KEY, normalizeRoomCode } = require('./roomCode')
+const { createWxStorage } = require('./wxPlatform')
 const { clearDepartedDrafts } = require('./recordDraft')
-
-// An uncached lookup can span a binding and leave, with an empty cache at both ends.
-let leaveGeneration = 0
 
 // Only create/join code -5 means membership in another Room; copy is independently filtered.
 function roomEntryFailure(result, logger) {
@@ -19,6 +17,8 @@ function createRoomSession(options = {}) {
   const storage = options.storage || createWxStorage()
   const cloud = options.cloud || createWxCloud()
   const logger = options.logger || console
+  // An uncached lookup can span a binding and leave, with an empty cache at both ends.
+  let leaveGeneration = 0
 
   function cacheBinding(code) {
     storage.set(ROOM_CODE_KEY, code)
@@ -159,7 +159,7 @@ function createRoomSession(options = {}) {
 
         const joinedRoomCode = normalizeRoomCode(res.result.roomCode) || roomCode
         cacheBinding(joinedRoomCode)
-        roomPresence.markPartnerWelcomePending(storage)
+        roomPresence.markPartnerWelcomePending(storage, joinedRoomCode)
         return { code: 0, roomCode: joinedRoomCode }
       } catch (error) {
         return roomEntryFailure({ msg: getErrorMessage(error) }, logger)
@@ -190,55 +190,53 @@ function createRoomSession(options = {}) {
   }
 }
 
+let defaultRoomSession = null
+
+function getDefaultRoomSession() {
+  if (!defaultRoomSession) {
+    defaultRoomSession = createRoomSession()
+  }
+  return defaultRoomSession
+}
+
 function getRoomCode() {
-  return createRoomSession().getRoomCode()
+  return getDefaultRoomSession().getRoomCode()
 }
 
 async function getActiveRoom() {
-  return createRoomSession().getActiveRoom()
+  return getDefaultRoomSession().getActiveRoom()
 }
 
 async function getVerifiedActiveRoom() {
-  return createRoomSession().getVerifiedActiveRoom()
+  return getDefaultRoomSession().getVerifiedActiveRoom()
 }
 
 async function repairCachedRoom(roomCode) {
-  return createRoomSession().repairCachedRoom(roomCode)
+  return getDefaultRoomSession().repairCachedRoom(roomCode)
 }
 
 async function createRoom() {
-  return createRoomSession().createRoom()
+  return getDefaultRoomSession().createRoom()
 }
 
 async function joinRoom(roomCode) {
-  return createRoomSession().joinRoom(roomCode)
+  return getDefaultRoomSession().joinRoom(roomCode)
 }
 
 function clearLocalRoom() {
-  createRoomSession().clearLocalRoom()
+  getDefaultRoomSession().clearLocalRoom()
 }
 
 async function leaveRoom() {
-  return createRoomSession().leaveRoom()
-}
-
-function createWxStorage() {
-  const wxApi = getWx()
-  return {
-    get(key) {
-      return wxApi.getStorageSync(key) || ''
-    },
-    set(key, value) {
-      wxApi.setStorageSync(key, value)
-    },
-    remove(key) {
-      wxApi.removeStorageSync(key)
-    }
-  }
+  return getDefaultRoomSession().leaveRoom()
 }
 
 function createWxCloud() {
-  return getWx().cloud
+  return {
+    callFunction(args) {
+      return getWx().cloud.callFunction(args)
+    }
+  }
 }
 
 function getWx() {
@@ -246,10 +244,6 @@ function getWx() {
     throw new Error('wx is unavailable outside the WeChat runtime')
   }
   return wx
-}
-
-function normalizeRoomCode(value) {
-  return String(value || '').trim().toUpperCase()
 }
 
 function withMembershipStatus(outcome, room) {

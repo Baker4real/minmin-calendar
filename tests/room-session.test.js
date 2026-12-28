@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 
-const { createRoomSession } = require('../utils/room')
+const room = require('../utils/room')
+const roomPresence = require('../utils/roomPresence')
+const { createRoomSession } = room
 
 test('RoomSession exposes waiting or paired status from getMyRoom without changing the cached room code path', async () => {
   const storage = createMemoryStorage({ roomCode: 'ROOM01' })
@@ -538,6 +540,130 @@ test('RoomSession retains drafts across unknown and same-Room lookups and drops 
   results.getMyRoom = { code: 0, room: { roomCode: 'ROOM02' } }
   await session.getVerifiedActiveRoom()
   assert.equal(storage.get(key), '')
+})
+
+test('RoomSession isolates leaveGeneration across independent createRoomSession instances', async () => {
+  const storageA = createMemoryStorage()
+  const lookupA = Promise.withResolvers()
+  const sessionA = createRoomSession({
+    storage: storageA,
+    cloud: { callFunction: () => lookupA.promise }
+  })
+
+  const storageRepair = createMemoryStorage({ roomCode: 'ROOMR1' })
+  const repairLookup = Promise.withResolvers()
+  const sessionRepair = createRoomSession({
+    storage: storageRepair,
+    cloud: { callFunction: () => repairLookup.promise }
+  })
+
+  const storageB = createMemoryStorage({ roomCode: 'ROOMB1' })
+  const sessionB = createRoomSession({
+    storage: storageB,
+    cloud: createFakeCloud({ leaveRoom: { code: 0, archivedCount: 1 } })
+  })
+
+  const pendingA = sessionA.getActiveRoom()
+  const pendingRepair = sessionRepair.repairCachedRoom('ROOMR1')
+  assert.deepEqual(await sessionB.leaveRoom(), { code: 0, archivedCount: 1 })
+  assert.equal(storageB.get('roomCode'), '')
+
+  lookupA.resolve({ result: { code: 0, room: { roomCode: 'ROOMA1', status: 'waiting' } } })
+  repairLookup.resolve({ result: { code: 1, msg: '未加入任何房间' } })
+  const [resultA, resultRepair] = await Promise.all([pendingA, pendingRepair])
+
+  assert.deepEqual(resultA, {
+    kind: 'success',
+    bound: true,
+    roomCode: 'ROOMA1',
+    status: 'waiting'
+  })
+  assert.equal(storageA.get('roomCode'), 'ROOMA1')
+  assert.deepEqual(resultRepair, {
+    kind: 'success',
+    bound: false,
+    roomCode: ''
+  })
+  assert.equal(storageRepair.get('roomCode'), '')
+})
+
+test('RoomSession top-level exports reuse one default session instance while staying isolated from custom instances', async (t) => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(global, 'wx')
+  t.after(() => {
+    if (originalDescriptor) Object.defineProperty(global, 'wx', originalDescriptor)
+    else delete global.wx
+  })
+
+  const defaultStore = {}
+  const defaultLookup = Promise.withResolvers()
+  global.wx = {
+    getStorageSync: key => defaultStore[key] || '',
+    setStorageSync: (key, value) => { defaultStore[key] = value },
+    removeStorageSync: key => { delete defaultStore[key] },
+    cloud: {
+      callFunction({ name }) {
+        if (name === 'getMyRoom') return defaultLookup.promise
+        return Promise.resolve({ result: { code: 0, archivedCount: 0 } })
+      }
+    }
+  }
+
+  const customStorage = createMemoryStorage()
+  const customLookup = Promise.withResolvers()
+  const customSession = createRoomSession({
+    storage: customStorage,
+    cloud: { callFunction: () => customLookup.promise }
+  })
+
+  const pendingDefault = room.getActiveRoom()
+  const pendingCustom = customSession.getActiveRoom()
+
+  assert.deepEqual(await room.joinRoom('ROOM02'), { code: 0, roomCode: 'ROOM02' })
+  assert.deepEqual(await room.leaveRoom(), { code: 0, archivedCount: 0 })
+  assert.equal(room.getRoomCode(), '')
+
+  defaultLookup.resolve({ result: { code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } } })
+  customLookup.resolve({ result: { code: 0, room: { roomCode: 'ROOM99', status: 'waiting' } } })
+
+  assert.deepEqual(await pendingDefault, { kind: 'no-room', bound: false, roomCode: '' })
+  assert.equal(defaultStore.roomCode, undefined)
+  assert.deepEqual(await pendingCustom, { kind: 'success', bound: true, roomCode: 'ROOM99', status: 'waiting' })
+  assert.equal(customStorage.get('roomCode'), 'ROOM99')
+
+  // Replacing global.wx at runtime still resolves dynamically through the reused default session.
+  const swappedStore = { roomCode: ' room77 ' }
+  global.wx = {
+    getStorageSync: key => swappedStore[key] || '',
+    setStorageSync: (key, value) => { swappedStore[key] = value },
+    removeStorageSync: key => { delete swappedStore[key] },
+    cloud: { callFunction: () => Promise.resolve({ result: { code: 0 } }) }
+  }
+  assert.equal(room.getRoomCode(), 'ROOM77')
+})
+
+test('roomPresence normalizes room codes with casing or whitespace differences and clears stale welcomes across rooms', () => {
+  const storage = createMemoryStorage({
+    roomCode: ' room01 ',
+    roomStatusSeen: { roomCode: 'ROOM01', status: 'waiting' }
+  })
+
+  assert.equal(roomPresence.rememberRoomStatus('paired', storage), true)
+  assert.deepEqual(storage.get('roomStatusSeen'), { roomCode: 'ROOM01', status: 'paired' })
+  assert.equal(storage.get('partnerWelcome'), 'pending')
+
+  storage.set('roomCode', '  RoOm01\t')
+  assert.equal(roomPresence.isPartnerWelcomePending(storage), true)
+
+  // Switching to another Room must neither treat the old welcome as pending nor carry it over.
+  storage.set('roomCode', ' room02 ')
+  assert.equal(roomPresence.isPartnerWelcomePending(storage), false)
+  assert.equal(roomPresence.rememberRoomStatus('paired', storage), false)
+  assert.equal(storage.get('partnerWelcome'), '')
+  assert.deepEqual(storage.get('roomStatusSeen'), { roomCode: 'ROOM02', status: 'paired' })
+
+  // Whitespace-only cached code is treated as unbound.
+  storage.set('roomCode', '   ')
+  assert.equal(roomPresence.rememberRoomStatus('waiting', storage), false)
 })
 
 function createMemoryStorage(initial = {}) {

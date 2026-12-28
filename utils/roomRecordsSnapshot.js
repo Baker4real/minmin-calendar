@@ -1,3 +1,5 @@
+const cloud = require('./cloud')
+
 // Collection outcomes are addressed directly, without synthesizing *Outcome keys.
 // The shared records' load (roomRecordsSync) accepts retryable partial success; export stops at the first failed list.
 async function loadSharedRecordsSnapshot(options = {}) {
@@ -27,6 +29,15 @@ async function loadExportRecordsSnapshot(options = {}) {
   return { kind: 'success', collections }
 }
 
+async function loadRestoredRoomRecordCount(options = {}) {
+  const client = Object.prototype.hasOwnProperty.call(options, 'client')
+    ? requireRoomDataClient(options.client)
+    : cloud.createRoomDataClient()
+  const snapshot = await loadSharedRecordsSnapshot({ client })
+  if (snapshot.kind !== 'success') return null
+  return snapshot.collections.periods.data.length + snapshot.collections.memories.data.length
+}
+
 function requireRoomDataClient(client) {
   if (!client || typeof client.list !== 'function') {
     throw new Error('RoomDataClient is required')
@@ -44,4 +55,8 @@ async function listRecordCollection({ client, collection }) {
   return { kind: 'malformed-failure', message: '导出失败' }
 }
 
-module.exports = { loadExportRecordsSnapshot, loadSharedRecordsSnapshot }
+module.exports = {
+  loadExportRecordsSnapshot,
+  loadRestoredRoomRecordCount,
+  loadSharedRecordsSnapshot
+}
