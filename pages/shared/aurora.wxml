@@ -1,2 +1,0 @@
-<!-- 保留各页共用的 include 路径，静态墨玉画布由 .page::before 绘制。 -->
-<view class="aurora" aria-hidden="true"></view>

@@ -4,7 +4,6 @@
 <page-meta page-style="{{pageObscured ? 'overflow: hidden;' : ''}}"></page-meta>
 <template is="sharedSheetPage" data="{{sheetExitGuard: sheetExitGuard}}" />
 <view class="page safe-top {{pageObscured ? 'page-obscured' : ''}} {{pageHidden ? 'page-hidden' : ''}}" style="--safe-top: {{safeTop}}px; --safe-bottom: {{safeBottom}}px; --nav-bar-height: {{navBarHeight}}px; --capsule-right: {{capsuleRight}}px; --nav-title-padding-left: {{navTitlePaddingLeft}}px; --nav-title-padding-right: {{navTitlePaddingRight}}px">
-  <include src="/pages/shared/aurora.wxml" />
   <!-- sheetDrag is declared by the shared bottom-sheet template -->
   <template is="sharedNavbar" data="{{variant: 'immersive', title: '', pageObscured: pageObscured}}" />
   <view class="content" aria-hidden="{{pageObscured}}" style="--hero-height: {{bound || checkFailed || leaveRecoveryNotice || tab === 'create' || (errorMsg && !tab) ? '280rpx' : tab === 'join' ? '360rpx' : '586rpx'}}; --keyboard-inset: {{keyboardHeight}}px;">

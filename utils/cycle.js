@@ -326,7 +326,6 @@ function isPeriodStatus(value) {
   return PERIOD_STATUS_OPTIONS.some(option => option.value === value)
 }
 
-// 保留既有 cycle interface；经期规则由 periodCoverage 回答。
 function findOngoingPeriod(periods = []) {
   const entry = decidePeriodRecordForDate(periods, '')
   return entry.reason === 'ongoing' ? entry.record : null
@@ -600,22 +599,17 @@ function isDateString(value) {
 
 module.exports = {
   FLOW_OPTIONS,
-  SYMPTOM_GROUPS,
   SYMPTOM_OPTIONS,
   PERIOD_STATUS_OPTIONS,
   predictNextPeriod,
   describeKnownPeriodLength,
   buildPeriodPayload,
-  getPeriodStatus,
   isPeriodStatus,
-  findOngoingPeriod,
-  decidePeriodRecordForDate,
   buildPeriodQuickAction,
   buildHomeStatusLine,
   buildHomeStatusSegments,
   buildPredictionThresholdText,
   periodStatusHint,
-  projectPeriodRange,
   getPeriodDuration,
   MEMORY_EMPTY_NOTE,
   formatMemoryCountLabel,
@@ -625,6 +619,5 @@ module.exports = {
   recordNoteSummary,
   memoryEditAriaLabel,
   decoratePeriod,
-  buildSymptomOptions,
-  formatPredictionRange
+  buildSymptomOptions
 }

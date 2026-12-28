@@ -276,23 +276,6 @@ const RETIRED_ANIMATIONS = ['orbRotate', 'bounceIn', 'auroraPulse', 'orbFloat', 
   'auroraViolet', 'auroraRose', 'auroraLavender', '@keyframes float']
 const DECORATIVE_CYCLE_SEC = [6, 12]
 
-// 共享极光标记里和每个类同在一个元素上的类。色团元素都带 aurora-bloom 和自己的色名类，
-// 所以暂停规则和减弱动效名单写一个 .aurora-bloom 就落在每个色团上，增减色团不用改这两处
-const AURORA_SHARED_MARKUP = 'pages/shared/aurora.wxml'
-
-function auroraSameElementClasses() {
-  const sameElement = {}
-  for (const match of readRepo(AURORA_SHARED_MARKUP).matchAll(/<view class="([^"]+)"/g)) {
-    const classes = match[1].split(/\s+/)
-    for (const cls of classes) {
-      const others = classes.filter((other) => other !== cls)
-      sameElement[cls] = sameElement[cls] ? sameElement[cls].filter((other) => others.includes(other)) : others
-    }
-  }
-  return sameElement
-}
-const AURORA_SAME_ELEMENT = auroraSameElementClasses()
-
 function appPages() {
   return JSON.parse(readRepo('app.json')).pages
 }
@@ -763,7 +746,7 @@ function laterInCascade(rm, rule) {
 // rule 是声明动画或过渡的那条规则，只算层叠里排在它之后的覆盖
 function reducedMotionCoverage(files, file, rule, selector, prop) {
   return reducedMotionRulesFor(files, file).filter((rm) => rm.decls[prop] !== undefined && laterInCascade(rm, rule) &&
-    rm.selectors.some((rmSelector) => reducedMotionSelectorCovers(selector, rmSelector, AURORA_SAME_ELEMENT)))
+    rm.selectors.some((rmSelector) => reducedMotionSelectorCovers(selector, rmSelector)))
 }
 
 function movementFreeIn(files, file) {
@@ -1135,12 +1118,7 @@ test('obscured or hidden pages pause every decorative continuous animation on th
     }
   }
   assert.ok(decorative.size > 0)
-  // 色团的暂停写在它们同一元素上共有的 .aurora-bloom，其余装饰写自己的选择器
-  const pauseTarget = (selector) => {
-    const [shared, ...more] = AURORA_SAME_ELEMENT[selector.slice(1)] || []
-    return shared && more.length === 0 ? `.${shared}` : selector
-  }
-  const missing = [...new Set([...decorative].map(pauseTarget))]
+  const missing = [...decorative]
     .flatMap((selector) => [`.page.page-obscured ${selector}`, `.page.page-hidden ${selector}`])
     .filter((selector) => !paused.has(selector))
   assert.deepEqual(missing, [])
@@ -1157,8 +1135,9 @@ test('obscured or hidden pages pause every decorative continuous animation on th
 test('jade canvas and fixed navbar stay still and never intercept taps with decorative layers', () => {
   const css = readRepo('app.wxss')
   const rules = analyzeFile(css).rules
-  assert.doesNotMatch(readRepo(AURORA_SHARED_MARKUP), /aurora-bloom/)
-  for (const selector of ['.page::before', '.aurora', '.aurora-bloom', '.header-gradient::before', '.header-gradient::after']) {
+  assert.equal(fs.existsSync(path.join(repoRoot, 'pages/shared/aurora.wxml')), false)
+  assert.doesNotMatch(css, /\.aurora(?:-bloom)?\b/)
+  for (const selector of ['.page::before', '.header-gradient::before', '.header-gradient::after']) {
     const matches = rules.filter(rule => rule.selectors.includes(selector))
     assert.ok(matches.some(rule => rule.decls['pointer-events'] === 'none'), selector)
     for (const rule of matches) {
