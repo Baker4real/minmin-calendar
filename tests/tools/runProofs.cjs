@@ -48,6 +48,18 @@ function selectProofs(argv) {
   return selected
 }
 
+function formatProofOutcome(script, elapsedSeconds, res) {
+  const ok = res && res.status === 0 && !res.error
+  if (ok) return `PASS proof ${script} (${elapsedSeconds}s)`
+  const details = []
+  if (res && res.error) details.push(`error=${res.error.code || res.error.message || 'unknown'}`)
+  if (res && res.signal) details.push(`signal=${res.signal}`)
+  if (res && typeof res.status === 'number') details.push(`exit=${res.status}`)
+  return details.length
+    ? `FAIL proof ${script} (${elapsedSeconds}s; ${details.join(', ')})`
+    : `FAIL proof ${script} (${elapsedSeconds}s)`
+}
+
 function main(argv = process.argv.slice(2)) {
   const selected = selectProofs(argv)
   const env = { ...process.env }
@@ -61,7 +73,7 @@ function main(argv = process.argv.slice(2)) {
     const res = spawnSync(process.execPath, [fullPath], { cwd: root, env, stdio: 'inherit', timeout: 180000 })
     const elapsed = ((Date.now() - started) / 1000).toFixed(1)
     const ok = res.status === 0 && !res.error
-    console.log(`${ok ? 'PASS' : 'FAIL'} proof ${script} (${elapsed}s)`)
+    console.log(formatProofOutcome(script, elapsed, res))
     if (!ok) {
       allOk = false
       break
@@ -71,4 +83,4 @@ function main(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) main()
-module.exports = { PROOFS, PROOF_HELPERS, selectProofs, findUnregisteredProofs }
+module.exports = { PROOFS, PROOF_HELPERS, selectProofs, findUnregisteredProofs, formatProofOutcome }

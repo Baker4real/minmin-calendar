@@ -19,7 +19,7 @@ intent: "连接与资源诊断、官方 CLI/MCP 入口及 GUI 验收边界"
 |---|---|
 | `DevTools loaded project.config.json` 为 FAIL | 开发者工具还在用旧配置：关闭并重新打开项目后重跑。SKIP 表示没找到本项目的状态文件，先在开发者工具里打开项目。 |
 | CLI 未确认登录或超时 | 检查 IDE 登录与服务端口；脚本 10 秒后退出，保留诊断摘要。偶发瞬态退出码 `4294967295` / `-1` 时预检自动重试 1 次（恢复时打印 `note`），业务退出码（如 `10`）仍立即失败。 |
-| CLI 正常，9420 未监听 | 运行下面的 `auto` 命令一次；若仍停在 preparing，使用 MCP 备用路径。 |
+| CLI 正常，9420 未监听 | 若预检报 `Windows TCP excluded port range` 或 `devtools:cli -- auto` 返回 `status=port-excluded`，说明所选端口落入本机 Windows TCP 排除段（如 `9356–9455`），改用排除段外端口（如 `--port 15080` 与 `--ws ws://127.0.0.1:15080`）；未命中排除段时运行下面的 `auto` 命令一次，若仍停在 preparing，使用 MCP 备用路径。 |
 | 9420 已监听 | 运行 `npm run devtools:standin`（或使用 `withStandin`）；握手超过 15 秒即失败，转 MCP。 |
 | `DevTools project window` 为 FAIL，或 CLI 与 9420 都正常、截图却报 `fail to capture screenshot` 或等 `.page` 渲染超时 | 项目窗口最小化时截图会失败（2026-11-04 实测）：请维护者还原窗口，重跑预检后再截。最小化只挡截图，页面数据、选择器查询和元素 tap 照常（2026-11-14 用 automator、11-15 用 MCP 的 `getData`、`querySelectorAll` 实测）；只需核对运行态时不必等还原，用 MCP 的 `automation_page_action` 读数据、数元素，`automation_element_action` 点元素，截图在交付报告里记为未验证。窗口正常仍失败时，看是否有别的程序窗口挡住模拟器区域，同样请维护者处理；还失败就停下，报失败行和截图目录。`SKIP` 若报 `shell-cannot-observe-desktop`，说明当前非交互子 shell 看不到任何桌面窗口（`MainWindowHandle=0`），需由交互桌面或维护者确认窗口可见性；报 `no matching DevTools window found` 则先在开发者工具里打开项目（若点击项目仍无窗口弹起，排查滞留隐藏/最小化窗口并先 `devtools:cli -- close` 再 `open`）。本机排查记录见知识库「微信开发者工具 CLI 自动化验收环境坑」。 |
 | 页面切换后真实鼠标点击无反应，selector tap 与导航 API 正常，鼠标移出再移回模拟器即恢复 | 这是 DevTools 模拟器的鼠标/触摸模式状态问题（2026-11-24 维护者再次确认），不要据此给业务按钮加兼容层。先把鼠标移出再移回恢复；反复出现时重开项目并核对官方更新说明。官方 `2.02.2609240 Stable` 明确修复“模拟器需要 touch 两次才能生效”，本机已于 2026-11-24 切换并由维护者连续实点验收正常。永久运行时补丁必须另行取得明确授权，按官方安装物白名单、完整备份与真实坐标验收执行；无法验收就回滚，不把 selector 通过当作补丁有效。 |

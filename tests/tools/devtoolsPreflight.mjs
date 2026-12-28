@@ -4,8 +4,35 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findProjectState, findWatcherIgnore, staleConfig, summarizeQuality, userDataDirs } from './devtoolsState.mjs'
 import { runOfficialCli } from './devtoolsCli.mjs'
-import { checkLatestLaunch, launchLines, probeEndpoint } from './devtoolsLaunchHealth.mjs'
-export { launchResult, launchLines, probeEndpoint } from './devtoolsLaunchHealth.mjs'
+import {
+  checkLatestLaunch,
+  checkWindowsPortExcluded,
+  findExcludedPortRange,
+  launchLines,
+  parseWindowsExcludedPortRanges,
+  probeEndpoint,
+} from './devtoolsLaunchHealth.mjs'
+export {
+  checkWindowsPortExcluded,
+  findExcludedPortRange,
+  launchLines,
+  launchResult,
+  parseWindowsExcludedPortRanges,
+  probeEndpoint,
+} from './devtoolsLaunchHealth.mjs'
+
+export function formatAutomatorProbeError(endpoint, error, { checkExcluded = checkWindowsPortExcluded } = {}) {
+  const baseMessage = error && error.message ? error.message : String(error)
+  let port = null
+  try {
+    port = Number(new URL(endpoint).port || 80)
+  } catch {
+    return baseMessage
+  }
+  const excluded = checkExcluded(port)
+  if (!excluded) return baseMessage
+  return `${baseMessage} (port ${port} is inside Windows TCP excluded port range ${excluded.start}-${excluded.end}; retry with an unexcluded port e.g. --port 15080 / --ws ws://127.0.0.1:15080)`
+}
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
@@ -114,7 +141,10 @@ async function main() {
       const extra = await check()
       results.push({ name, ok: true, ...(extra?.note ? { note: extra.note } : {}) })
     }
-    catch (error) { results.push({ name, ok: false, error: error.message }) }
+    catch (error) {
+      const message = name === 'automator TCP' ? formatAutomatorProbeError(options.ws, error) : error.message
+      results.push({ name, ok: false, error: message })
+    }
   }
   const connectionFailed = results.some(result => !result.ok)
   const { result: configResult, quality } = checkLoadedConfig(options.ide)

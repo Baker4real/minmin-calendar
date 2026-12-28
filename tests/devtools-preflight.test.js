@@ -121,3 +121,55 @@ test('a failing launch check lists the recent launches with the pages each one r
     '2026-11-08 22:09:00 no page loaded',
   ])
 })
+
+test('Windows TCP excluded port range parser handles English and Chinese netsh output and boundary ports', async () => {
+  const { parseWindowsExcludedPortRanges, findExcludedPortRange, formatAutomatorProbeError } = await import('./tools/devtoolsPreflight.mjs')
+  const englishNetsh = [
+    '',
+    'Protocol tcp Port Exclusion Ranges',
+    '',
+    'Start Port    End Port',
+    '----------    --------',
+    '      1455        1455     *',
+    '      9356        9455',
+    '     50000       50059     *',
+    '',
+    '* - Administered port exclusions.',
+  ].join('\r\n')
+  const chineseNetsh = [
+    '协议 tcp 端口排除范围',
+    '',
+    '开始端口    结束端口',
+    '----------    --------',
+    '      9373        9472',
+  ].join('\r\n')
+
+  const enRanges = parseWindowsExcludedPortRanges(englishNetsh)
+  assert.deepEqual(enRanges, [
+    { start: 1455, end: 1455, administered: true },
+    { start: 9356, end: 9455, administered: false },
+    { start: 50000, end: 50059, administered: true },
+  ])
+  assert.deepEqual(parseWindowsExcludedPortRanges(chineseNetsh), [
+    { start: 9373, end: 9472, administered: false },
+  ])
+
+  assert.deepEqual(findExcludedPortRange(9356, enRanges), { start: 9356, end: 9455, administered: false })
+  assert.deepEqual(findExcludedPortRange(9420, enRanges), { start: 9356, end: 9455, administered: false })
+  assert.deepEqual(findExcludedPortRange(9455, enRanges), { start: 9356, end: 9455, administered: false })
+  assert.equal(findExcludedPortRange(9355, enRanges), null)
+  assert.equal(findExcludedPortRange(9456, enRanges), null)
+  assert.equal(findExcludedPortRange(15080, enRanges), null)
+
+  const excludedMsg = formatAutomatorProbeError('ws://127.0.0.1:9420', new Error('connect ECONNREFUSED 127.0.0.1:9420'), {
+    checkExcluded: port => findExcludedPortRange(port, enRanges),
+  })
+  assert.match(excludedMsg, /ECONNREFUSED 127\.0\.0\.1:9420/)
+  assert.match(excludedMsg, /Windows TCP excluded port range 9356-9455/)
+  assert.match(excludedMsg, /15080/)
+
+  const normalMsg = formatAutomatorProbeError('ws://127.0.0.1:15080', new Error('connect ECONNREFUSED 127.0.0.1:15080'), {
+    checkExcluded: port => findExcludedPortRange(port, enRanges),
+  })
+  assert.equal(normalMsg, 'connect ECONNREFUSED 127.0.0.1:15080')
+})

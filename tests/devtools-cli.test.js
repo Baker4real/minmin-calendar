@@ -73,3 +73,21 @@ test('auto timeout is recovered only by endpoint and real page-launch evidence',
   }
   assert.deepEqual(autoRecovery({ status: 'failed', exitCode: 2 }, { endpoint: { ok: true }, launch: { ok: true } }), {})
 })
+
+test('auto command fails fast with port-excluded when the requested port falls inside a Windows TCP exclusion range', async () => {
+  const { checkAutoPortAvailability } = await import('./tools/devtoolsCli.mjs')
+  const blocked = checkAutoPortAvailability(9420, {
+    checkExcluded: port => (port === 9420 ? { start: 9356, end: 9455, administered: false } : null),
+  })
+  assert.deepEqual(blocked, {
+    status: 'port-excluded',
+    exitCode: 1,
+    port: 9420,
+    excludedRange: '9356-9455',
+    hint: 'Port 9420 is inside Windows TCP excluded port range 9356-9455; retry with an unexcluded --port (for example 15080).',
+  })
+  const allowed = checkAutoPortAvailability(15080, {
+    checkExcluded: port => (port === 9420 ? { start: 9356, end: 9455, administered: false } : null),
+  })
+  assert.equal(allowed, null)
+})

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { electronEnvironment } from './electronProcess.mjs'
-import { readAutoHealth } from './devtoolsLaunchHealth.mjs'
+import { checkWindowsPortExcluded, readAutoHealth } from './devtoolsLaunchHealth.mjs'
 
 export const defaultIde = 'D:/Program Files (x86)/Tencent/微信web开发者工具'
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -79,6 +79,19 @@ export function autoRecovery(result, health) {
   return { health }
 }
 
+export function checkAutoPortAvailability(port = 9420, { checkExcluded = checkWindowsPortExcluded } = {}) {
+  const excluded = checkExcluded(port)
+  if (!excluded) return null
+  const range = `${excluded.start}-${excluded.end}`
+  return {
+    status: 'port-excluded',
+    exitCode: 1,
+    port,
+    excludedRange: range,
+    hint: `Port ${port} is inside Windows TCP excluded port range ${range}; retry with an unexcluded --port (for example 15080).`,
+  }
+}
+
 export async function runOfficialCli({ ide = defaultIde, command = 'islogin', project = root, port = 9420, timeoutMs = 10000, env, names } = {}) {
   const args = cliArguments(command, project, port, { env, names })
   const executable = path.join(ide, '微信开发者工具.exe')
@@ -97,6 +110,15 @@ async function main() {
     const value = process.argv[i + 1]
     if (!['ide', 'project', 'port', 'timeout', 'env', 'names'].includes(key) || !value) throw new Error('Options: --ide directory --project absolute-path --port number --timeout ms --env cloud-environment-id --names function,function')
     options[key === 'timeout' ? 'timeoutMs' : key] = ['port', 'timeout'].includes(key) ? Number(value) : key === 'names' ? value.split(',') : value
+  }
+  if (options.command === 'auto') {
+    const blocked = checkAutoPortAvailability(options.port ?? 9420)
+    if (blocked) {
+      const report = { command: options.command, ...blocked }
+      console.log(JSON.stringify(report))
+      process.exitCode = report.exitCode
+      return
+    }
   }
   const result = await runOfficialCli(options)
   // Never print raw CLI output: login responses may contain account details.

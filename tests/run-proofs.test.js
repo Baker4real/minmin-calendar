@@ -89,3 +89,23 @@ test('jadePageProof centralizes WXSS page->body rewrite, rpx->px conversion, HTM
     assert.doesNotMatch(source, /\.replace\(\/\^page\\s\*\\\{\/gm/, `${script} must rewrite page->body through jadePageProof.cjs`)
   }
 })
+
+test('runProofs formats timeout, signal and non-zero exit details explicitly on proof failure', () => {
+  assert.equal(typeof runProofs.formatProofOutcome, 'function', 'runProofs must export formatProofOutcome')
+  assert.equal(
+    runProofs.formatProofOutcome('vinylBrowseProof.cjs', '24.5', { status: 0, signal: null, error: null }),
+    'PASS proof vinylBrowseProof.cjs (24.5s)'
+  )
+  assert.equal(
+    runProofs.formatProofOutcome('vinylBrowseProof.cjs', '4.2', { status: 1, signal: null, error: null }),
+    'FAIL proof vinylBrowseProof.cjs (4.2s; exit=1)'
+  )
+  assert.equal(
+    runProofs.formatProofOutcome('vinylBrowseProof.cjs', '180.0', {
+      status: null,
+      signal: 'SIGTERM',
+      error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' })
+    }),
+    'FAIL proof vinylBrowseProof.cjs (180.0s; error=ETIMEDOUT, signal=SIGTERM)'
+  )
+})
