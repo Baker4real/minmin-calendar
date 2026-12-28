@@ -289,7 +289,6 @@ function createSheetRegistry({ sheets: definitions, dragClearMapKey = null, onOb
       if (!entry) return
       if (entry.kind === 'confirmation') return finishConfirmation(entry, null, extra)
       if (typeof entry.customClose === 'function') return entry.customClose(extra)
-      if (typeof entry.close === 'function') return entry.close(page, entry.lifecycle, extra)
       const leaveExtra = typeof entry.leaveExtra === 'function' ? entry.leaveExtra(page, extra) : extra
       const onUnmount = entry.clear ? () => page.setData(entry.clear) : undefined
       return entry.lifecycle.leave(page, onUnmount, leaveExtra)
@@ -386,9 +385,11 @@ function createSheetRegistry({ sheets: definitions, dragClearMapKey = null, onOb
       },
       dismiss(predicate, { extra = {}, force = false } = {}) {
         const patch = {}
+        let dismissedConfirmation = false
         for (const entry of sheets) {
           if (!entry.lifecycle.isMounted(page)) continue
           if (predicate(entry)) {
+            if (entry.kind === 'confirmation') dismissedConfirmation = true
             Object.assign(
               patch,
               entry.lifecycle.dismissPatch(),
@@ -397,9 +398,11 @@ function createSheetRegistry({ sheets: definitions, dragClearMapKey = null, onOb
           }
         }
         if (Object.keys(patch).length || force) {
-          page.setData(decoratePage(page, { ...patch, ...extra }))
+          page.setData(decorate(page, { ...patch, ...extra }))
         }
-        settleConfirmation(null)
+        if (dismissedConfirmation || !confirmationEntry || !confirmationEntry.lifecycle.isMounted(page)) {
+          settleConfirmation(null)
+        }
       },
       unload(name) {
         const targets = name ? [find(name)].filter(Boolean) : sheets

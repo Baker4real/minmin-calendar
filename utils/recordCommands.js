@@ -16,7 +16,7 @@ const { createRoomResolver } = require('./roomResolver')
 const roomRecordsSync = require('./roomRecordsSync')
 const wxPrompts = require('./wxPrompts')
 const safeArea = require('./safeArea')
-const { confirmationSheet, confirmationSheetData } = require('./confirmationSheet')
+const { confirmationSheet, confirmationSheetData, nonHomeSheets } = require('./confirmationSheet')
 const { datePickerSheet, datePickerSheetData } = require('./datePickerSheet')
 const { probeReducedMotion } = require('./sheetLifecycle')
 const { withPageVisibility } = require('./pageVisibility')
@@ -25,11 +25,11 @@ const NOTE_LIMIT = 500
 
 function clampNote(value) {
   const text = String(value == null ? '' : value)
-  if (text.length <= NOTE_LIMIT) return text
-  // 与云端 500 字 UTF-16 截断一致：第 500 位置落在高代理（0xD800-0xDBFF）时退回 499，避免切碎表情符号。
-  const lastCode = text.charCodeAt(NOTE_LIMIT - 1)
-  const end = lastCode >= 0xd800 && lastCode <= 0xdbff ? NOTE_LIMIT - 1 : NOTE_LIMIT
-  return text.slice(0, end)
+  if (text.length < NOTE_LIMIT) return text
+  const capped = text.length > NOTE_LIMIT ? text.slice(0, NOTE_LIMIT) : text
+  // 与云端 500 字 UTF-16 截断一致：第 500 位置（含原生 maxlength=500 预截断结果）落在高代理（0xD800-0xDBFF）时退回 499，避免切碎表情符号。
+  const lastCode = capped.charCodeAt(NOTE_LIMIT - 1)
+  return lastCode >= 0xd800 && lastCode <= 0xdbff ? capped.slice(0, NOTE_LIMIT - 1) : capped
 }
 
 // 编辑页字段错误：提交校验失败时滚动到顶栏下方的首个报错字段；编辑期间只重查已显错误，不提前报新错。
@@ -210,7 +210,8 @@ function buildDeleteConfirmation({ kind, id, record, authorLabel, today }) {
 // 重开页面持有同一引用，迟到结果不影响用户主动新建的下一条。
 const pendingDraftAdds = new Map()
 
-// The render callback is the only form output. No Page or page.data enters a session.
+// Session internals never touch Page or page.data (the render callback is the only form output);
+// withRecordEditPage below owns Page wiring.
 function openRecordEditSession({ kind, route, render, confirm }) {
   const config = EDIT_KINDS[kind]
   if (!config) throw new Error(`Unsupported record kind: ${kind}`)
@@ -776,16 +777,15 @@ function handleFailureOutcome({ outcome, operation, wxApi, navigateToBind }) {
 }
 
 // 保存与删除遇可重试网络失败时共用对称回读核对入口（供编辑会话与后续首页快捷增删复用）。
-async function reconcileUnconfirmedMutation({ operation, outcome, refetch, reconcile, logger = console }) {
+async function reconcileUnconfirmedMutation({ operation, outcome, refetch, reconcile }) {
   if (operation !== 'save' && operation !== 'delete') return { outcome }
-  const sink = logger && typeof logger.error === 'function' ? logger : console
-  if (outcome.message) sink.error(`[recordCommands] unconfirmed ${operation}:`, outcome.message)
+  if (outcome.message) console.error(`[recordCommands] unconfirmed ${operation}:`, outcome.message)
   const reconciled = operation === 'save'
     ? await confirmUnconfirmedSave({ refetch, reconcile })
     : await confirmUnconfirmedDelete({ refetch, id: reconcile && reconcile.id })
   if (reconciled.refetchFailed) {
     const refetchMessage = reconciled.error && reconciled.error.message
-    if (refetchMessage) sink.error(`[recordCommands] unconfirmed ${operation} refetch failed:`, refetchMessage)
+    if (refetchMessage) console.error(`[recordCommands] unconfirmed ${operation} refetch failed:`, refetchMessage)
   }
   if (operation === 'save') {
     if (reconciled.confirmed && reconciled.record) {
@@ -898,7 +898,7 @@ function withRecordEditPage({
   const pickerHandlers = {}
   Object.entries(datePickers).forEach(([handlerName, resolvePicker]) => {
     pickerHandlers[handlerName] = function openEditDatePicker(event) {
-      if (this.data.saving) return
+      if (this.data.pageHidden || this.data.saving || this.data.deleting || this.data.submitted) return
       const pickerConfig = resolvePicker(this)
       if (!pickerConfig) return
       datePickerSheet(this).open({
@@ -1056,18 +1056,15 @@ function withRecordEditPage({
     },
 
     onSheetDragRelease(detail) {
-      confirmationSheet(this).dragRelease(detail)
-      datePickerSheet(this).dragRelease(detail)
+      nonHomeSheets(this).dragRelease(detail)
     },
 
     onSheetDragCancel(detail) {
-      confirmationSheet(this).dragCancel(detail)
-      datePickerSheet(this).dragCancel(detail)
+      nonHomeSheets(this).dragCancel(detail)
     },
 
     onSheetSystemBack() {
-      if (this.data.datePickerMounted) datePickerSheet(this).systemBack()
-      else confirmationSheet(this).systemBack()
+      nonHomeSheets(this).systemBack()
     },
 
     noop() {},

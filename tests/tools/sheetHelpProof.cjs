@@ -38,7 +38,7 @@ async function check(page, html, width, blur) {
   const simulated = blur ? style : style.replace(/@supports [^{]*backdrop-filter[^{]*\{/g, '@supports (unknown-effect: unsupported) {')
   await page.setContent(buildProofDocument({
     css: simulated,
-    overrideCss: 'body{margin:0; --safe-bottom:24px} #entry{position:fixed;inset:0}',
+    overrideCss: 'body{--safe-bottom:24px} #entry{position:fixed;inset:0}',
     body: '<div class="page page-obscured"><div class="content"><div id="entry">使用说明</div></div>' + html + '</div>'
   }))
   const layout = await page.evaluate(async () => {
@@ -124,7 +124,7 @@ async function checkLongConfirmation(page, html, width) {
   const style = compileProofCss(css, width)
   await page.setContent(buildProofDocument({
     css: style,
-    overrideCss: 'body{margin:0; --safe-bottom:24px} #entry{position:fixed;inset:0}',
+    overrideCss: 'body{--safe-bottom:24px} #entry{position:fixed;inset:0}',
     body: '<div class="page page-obscured"><div class="content" aria-hidden="true"><div id="entry">删除此记录</div></div>' + html + '</div>'
   }))
   const layout = await page.evaluate(async () => {

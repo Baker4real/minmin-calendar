@@ -28,7 +28,6 @@ async function show(page, name, options) {
   const style = compileProofCss(baseWxss, width)
   await page.setContent(buildProofDocument({
     css: style,
-    overrideCss: 'body{margin:0}',
     body: `<div class="page page-obscured recap-open">${before}</div>`
   }))
   await page.evaluate(async () => {

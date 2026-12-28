@@ -15,8 +15,12 @@ function nonHomeSheets(page) {
   return nonHomeRegistry.forPage(page)
 }
 
+function nonHomeSheetData(names, options) {
+  return nonHomeRegistry.initialData(names, options)
+}
+
 function confirmationSheetData() {
-  return nonHomeRegistry.initialData(['confirmation'])
+  return nonHomeSheetData(['confirmation'])
 }
 
 function confirmationSheet(page) {
@@ -68,4 +72,4 @@ function settingsHelpSheet(page) {
   return page._settingsHelpSheet
 }
 
-module.exports = { confirmationSheetData, confirmationSheet, settingsHelpSheet, nonHomeSheets }
+module.exports = { confirmationSheetData, confirmationSheet, settingsHelpSheet, nonHomeSheets, nonHomeSheetData }

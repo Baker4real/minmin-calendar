@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 const util = require('../utils/util')
@@ -7,10 +8,8 @@ const { trackedFiles, pickTargets } = require('./tools/verify.cjs')
 
 // 可执行架构护栏棘轮（#355 / Epic #354）：
 // 把页面隔离、共享模板单向依赖、生产零循环依赖、零无主死导出、非周期模块解耦与跨层常量一致性钉进完整门禁。
-// 尚待 #356–#360 清理的既有条目全部登记在对应 BUDGET 中：
-// - 多于预算（新增违规）立即红灯；
-// - 少于预算（清理有进展）同样红灯提醒把预算收紧到新值，直至清零；
-// - 已在 #355 完成收敛的视口直调、生产循环依赖与跨层常量不设历史债务预算（恒为 0）。
+// Epic #354 已将全部四份棘轮预算（页面隔离、共享方向、死导出、非周期耦合）彻底清零：
+// 任何新增违规立即红灯；日常运行直接扫描磁盘生产文件（含未 git add 的新文件），pre-commit --tracked 时按索引隔离。
 
 const repoRoot = path.join(__dirname, '..')
 
@@ -50,16 +49,7 @@ const DEAD_EXPORT_EXEMPT = {
   'utils/calendarRowHeight.js': {
     CALENDAR_LEDGER: '首页几何账本与 WXSS 槽位对锁常量，由 tests/narrow-screen-geometry.test.js 与 tests/calendar-micro-labels.test.js 校验',
     CALENDAR_ROW_CAP_RPX: '首页行高上限常量，由 tests/calendar-micro-labels.test.js 与 WXSS 对锁',
-    calendarCellContentMinRpx: '首页日历格最小内容高度投影 seam，由 tests/narrow-screen-geometry.test.js 验证',
-    cellRpx: '首页日历格槽位账本，由 tests/narrow-screen-geometry.test.js 与 WXSS 对锁',
-    edgeClearanceRpx: '首页边缘留白账本，由 tests/narrow-screen-geometry.test.js 与 WXSS 对锁',
-    firstScreenBorderPx: '首页首屏边框账本，由 tests/narrow-screen-geometry.test.js 与 WXSS 对锁',
-    infoRowBorderPx: '首页信息行边框账本，由 tests/narrow-screen-geometry.test.js 与 WXSS 对锁',
-    infoRowRpx: '首页信息行高度账本，由 tests/narrow-screen-geometry.test.js 与 WXSS 对锁',
-    predictMarkRpx: '首页预测标记账本，由 tests/narrow-screen-geometry.test.js 与 WXSS 对锁',
-    stickyControlFloorPx: '首页吸顶控件下限账本，由 tests/narrow-screen-geometry.test.js 与 WXSS 对锁',
-    stickyControlRpx: '首页吸顶控件槽位账本，由 tests/narrow-screen-geometry.test.js 与 WXSS 对锁',
-    stickyNavChromeRpx: '首页吸顶导航占位账本，由 tests/narrow-screen-geometry.test.js 与 WXSS 对锁'
+    calendarCellContentMinRpx: '首页日历格最小内容高度投影 seam，由 tests/narrow-screen-geometry.test.js 验证'
   },
   'utils/chinaHolidays.js': {
     PUBLISHED_HOLIDAY_END_YEAR: '已发布节假日年份上界，由 tests/docs-index.test.js 与 tests/calendar-display.test.js 对锁文档与数据边界',
@@ -92,11 +82,12 @@ const DEAD_EXPORT_EXEMPT = {
   }
 }
 
-// 护栏 5 目标与棘轮预算：已由 #359 清零，以下非周期模块不得依赖 utils/cycle.js。
+// 护栏 5 目标与棘轮预算：已由 #359 清零，以下非周期模块及其传递依赖均不得到达 utils/cycle.js。
 const NON_CYCLE_MODULES = [
   'pages/index/monthlyVinyl.js',
   'utils/calendarRowHeight.js',
-  'utils/memoryMonthGroups.js'
+  'utils/memoryMonthGroups.js',
+  'utils/recordPresentation.js'
 ]
 const CYCLE_COUPLING_BUDGET = []
 
@@ -108,13 +99,14 @@ const PAGE_ISOLATION_PATTERNS = {
 }
 const REGEX_PRECEDING_KEYWORDS = new Set(['return', 'case', 'throw', 'else', 'in', 'of', 'typeof', 'void', 'delete', 'new', 'yield', 'await'])
 
-// 剥离 JS 注释，并可选把字符串与正则字面量内容替换为空格（保留行号与引号），避免注释或日志字符串误报。
+// 剥离 JS 注释，并可选把字符串、正则与模板静态文本段内容替换为空格（保留行号、引号与模板 ${...} 表达式代码），避免注释或日志字符串误报，同时不制造模板插值盲区。
 function stripJsComments(source, { blankStrings = false } = {}) {
   let out = ''
   let state = 'code'
   let quote = ''
   let inRegexClass = false
   let regexAllowed = true
+  const templateBraceDepths = []
 
   for (let i = 0; i < source.length; i += 1) {
     const ch = source[i]
@@ -132,11 +124,32 @@ function stripJsComments(source, { blankStrings = false } = {}) {
         state = 'regex'
         inRegexClass = false
         out += ch
-      } else if (ch === '\'' || ch === '"' || ch === '`') {
+      } else if (ch === '\'' || ch === '"') {
         state = 'string'
         quote = ch
         out += ch
         regexAllowed = false
+      } else if (ch === '`') {
+        state = 'template'
+        out += ch
+        regexAllowed = false
+      } else if (ch === '{') {
+        if (templateBraceDepths.length > 0) templateBraceDepths[templateBraceDepths.length - 1] += 1
+        out += ch
+        regexAllowed = true
+      } else if (ch === '}') {
+        if (templateBraceDepths.length > 0) {
+          if (templateBraceDepths[templateBraceDepths.length - 1] === 0) {
+            templateBraceDepths.pop()
+            state = 'template'
+            out += ch
+            regexAllowed = false
+            continue
+          }
+          templateBraceDepths[templateBraceDepths.length - 1] -= 1
+        }
+        out += ch
+        regexAllowed = true
       } else {
         out += ch
         if (/\s/.test(ch)) continue
@@ -181,6 +194,23 @@ function stripJsComments(source, { blankStrings = false } = {}) {
       } else {
         out += blankStrings && ch !== '\n' ? ' ' : ch
       }
+    } else if (state === 'template') {
+      if (ch === '\\') {
+        out += blankStrings ? (' ' + (next === '\n' ? '\n' : ' ')) : (ch + (next || ''))
+        i += 1
+      } else if (ch === '`') {
+        state = 'code'
+        out += ch
+        regexAllowed = false
+      } else if (ch === '$' && next === '{') {
+        templateBraceDepths.push(0)
+        state = 'code'
+        out += '${'
+        regexAllowed = true
+        i += 1
+      } else {
+        out += blankStrings && ch !== '\n' ? ' ' : ch
+      }
     } else if (ch === '\\') {
       out += blankStrings ? (' ' + (next === '\n' ? '\n' : ' ')) : (ch + (next || ''))
       i += 1
@@ -193,8 +223,9 @@ function stripJsComments(source, { blankStrings = false } = {}) {
       }
     }
   }
-  if (state === 'block' || state === 'string') {
-    throw new Error(`源码在${state === 'block' ? '块注释' : '字符串'}中提前结束，无法做静态护栏分析`)
+  if (state === 'block' || state === 'string' || state === 'template') {
+    const label = state === 'block' ? '块注释' : state === 'template' ? '模板字符串' : '字符串'
+    throw new Error(`源码在${label}中提前结束，无法做静态护栏分析`)
   }
   return out
 }
@@ -322,25 +353,73 @@ function findDependencyCycles(graph) {
   return [...cycleSet].sort()
 }
 
-// 护栏 4：解析模块导出键与绑定感知的调用方使用表
+// 护栏 4：词法感知的顶层导出键解析（跳过嵌套对象/括号/字符串）与绑定感知的调用方使用表
+function extractTopLevelExportKey(rawEntry, blankedEntry) {
+  const trimmed = rawEntry.trim()
+  if (!trimmed || trimmed.startsWith('...')) return null
+  let braceDepth = 0
+  let parenDepth = 0
+  let bracketDepth = 0
+  let colonIndex = -1
+  for (let i = 0; i < blankedEntry.length; i += 1) {
+    const ch = blankedEntry[i]
+    if (ch === '{') braceDepth += 1
+    else if (ch === '}') braceDepth -= 1
+    else if (ch === '(') parenDepth += 1
+    else if (ch === ')') parenDepth -= 1
+    else if (ch === '[') bracketDepth += 1
+    else if (ch === ']') bracketDepth -= 1
+    else if (ch === ':' && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+      colonIndex = i
+      break
+    }
+  }
+  let candidate = ''
+  if (colonIndex >= 0) {
+    candidate = rawEntry.slice(0, colonIndex).trim()
+  } else {
+    const methodMatch = /^(?:async\s+|get\s+|set\s+)?([A-Za-z_$][\w$]*)\s*\(/.exec(trimmed)
+    candidate = methodMatch ? methodMatch[1] : trimmed
+  }
+  return /^[A-Za-z_$][\w$]*$/.test(candidate) ? candidate : null
+}
+
 function parseModuleExports(source) {
   const noComments = stripJsComments(source)
+  const blanked = stripJsComments(source, { blankStrings: true })
   const keys = []
-  const lastExportIdx = noComments.lastIndexOf('module.exports')
-  if (lastExportIdx >= 0) {
-    const tail = noComments.slice(lastExportIdx)
-    const objMatch = /^module\.exports\s*=\s*\{([\s\S]*?)\}/m.exec(tail)
-    if (objMatch) {
-      for (const part of objMatch[1].split(',')) {
-        const trimmed = part.trim()
-        if (!trimmed) continue
-        const colon = trimmed.indexOf(':')
-        const key = (colon >= 0 ? trimmed.slice(0, colon) : trimmed).trim()
-        if (/^[A-Za-z_$][\w$]*$/.test(key) && !keys.includes(key)) keys.push(key)
+
+  const exportMatches = [...blanked.matchAll(/(?:^|[^\w$.])module\.exports\s*=\s*\{/g)]
+  if (exportMatches.length > 0) {
+    const lastMatch = exportMatches[exportMatches.length - 1]
+    const openBrace = lastMatch.index + lastMatch[0].length - 1
+    let braceDepth = 1
+    let parenDepth = 0
+    let bracketDepth = 0
+    let entryStart = openBrace + 1
+
+    for (let i = openBrace + 1; i < blanked.length; i += 1) {
+      const ch = blanked[i]
+      if (ch === '{') braceDepth += 1
+      else if (ch === '}') {
+        braceDepth -= 1
+        if (braceDepth === 0) {
+          const key = extractTopLevelExportKey(noComments.slice(entryStart, i), blanked.slice(entryStart, i))
+          if (key && !keys.includes(key)) keys.push(key)
+          break
+        }
+      } else if (ch === '(') parenDepth += 1
+      else if (ch === ')') parenDepth -= 1
+      else if (ch === '[') bracketDepth += 1
+      else if (ch === ']') bracketDepth -= 1
+      else if (ch === ',' && braceDepth === 1 && parenDepth === 0 && bracketDepth === 0) {
+        const key = extractTopLevelExportKey(noComments.slice(entryStart, i), blanked.slice(entryStart, i))
+        if (key && !keys.includes(key)) keys.push(key)
+        entryStart = i + 1
       }
     }
   }
-  for (const match of noComments.matchAll(/(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g)) {
+  for (const match of blanked.matchAll(/(?:^|[^\w$.])(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g)) {
     if (!keys.includes(match[1])) keys.push(match[1])
   }
   return keys.sort()
@@ -449,14 +528,30 @@ function scanDeadExports(sourcesMap, targetFiles, { canonicalCopies = {} } = {})
   return { unusedByFile, copyExportDrift }
 }
 
-// 护栏 5：检查指定非周期模块是否依赖 utils/cycle.js
+// 护栏 5：检查指定非周期模块的完整传递依赖闭包是否到达 utils/cycle.js
 function scanCycleCoupling(sourcesMap, targetFiles) {
   const knownFiles = new Set(sourcesMap.keys())
   const coupled = []
   for (const file of targetFiles) {
     if (!sourcesMap.has(file)) continue
-    const deps = extractStaticRequires(file, sourcesMap.get(file), knownFiles)
-    if (deps.includes('utils/cycle.js')) coupled.push(file)
+    const visited = new Set([file])
+    const queue = [file]
+    let reachesCycle = false
+    while (queue.length && !reachesCycle) {
+      const current = queue.shift()
+      if (!sourcesMap.has(current)) continue
+      for (const dep of extractStaticRequires(current, sourcesMap.get(current), knownFiles)) {
+        if (dep === 'utils/cycle.js') {
+          reachesCycle = true
+          break
+        }
+        if (!visited.has(dep)) {
+          visited.add(dep)
+          queue.push(dep)
+        }
+      }
+    }
+    if (reachesCycle) coupled.push(file)
   }
   return coupled.sort()
 }
@@ -547,9 +642,51 @@ function checkNoteLimitConsistency({
   return { ok: errors.length === 0, limit: distinct.length === 1 ? distinct[0] : null, limits, errors }
 }
 
-function loadTrackedProductionJs() {
-  const files = trackedFiles(repoRoot).filter(file => file === 'app.js' || /^(?:pages|utils|cloudfunctions)\/.+\.js$/.test(file))
-  return new Map(files.map(file => [file, readRepoFile(file)]))
+function walkRepoFiles(rootDir, startDirs, predicate) {
+  const out = []
+  const walk = relDir => {
+    const absDir = path.join(rootDir, relDir)
+    if (!fs.existsSync(absDir)) return
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.scratch') continue
+        walk(path.posix.join(relDir, entry.name))
+      } else if (entry.isFile()) {
+        const rel = path.posix.join(relDir, entry.name)
+        if (predicate(rel)) out.push(rel)
+      }
+    }
+  }
+  for (const dir of startDirs) walk(dir)
+  return out.sort()
+}
+
+function discoverProductionJsFiles(rootDir = repoRoot, { tracked = process.env.MINMIN_VERIFY_TRACKED === '1' } = {}) {
+  const isProdJs = file =>
+    (file === 'app.js' || /^(?:pages|utils|cloudfunctions)\/.+\.js$/.test(file)) &&
+    file !== 'utils/__captureProbe.js'
+  if (tracked) return trackedFiles(rootDir).filter(isProdJs).sort()
+  const files = []
+  if (fs.existsSync(path.join(rootDir, 'app.js'))) files.push('app.js')
+  files.push(...walkRepoFiles(rootDir, ['pages', 'utils', 'cloudfunctions'], isProdJs))
+  return files.sort()
+}
+
+function discoverSharedFiles(rootDir = repoRoot, { tracked = process.env.MINMIN_VERIFY_TRACKED === '1' } = {}) {
+  const isShared = file => /^pages\/shared\/.+\.(?:wxml|wxss|wxs|js)$/.test(file)
+  if (tracked) return trackedFiles(rootDir).filter(isShared).sort()
+  return walkRepoFiles(rootDir, ['pages/shared'], isShared)
+}
+
+function loadProductionJs(rootDir = repoRoot, options) {
+  const files = discoverProductionJsFiles(rootDir, options)
+  return new Map(files.map(file => [file, fs.readFileSync(path.join(rootDir, file), 'utf8')]))
+}
+
+function isDeadExportTarget(file) {
+  return /^(?:utils|pages|cloudfunctions)\/.+\.js$/.test(file) &&
+    !/^cloudfunctions\/[^/]+\/index\.js$/.test(file)
 }
 
 // ============================================================================
@@ -557,7 +694,7 @@ function loadTrackedProductionJs() {
 // ============================================================================
 
 test('guardrail 1: pages stay isolated from storage, clipboard, viewport, wx.cloud and direct utils/cloud (ratchet)', () => {
-  const allProd = loadTrackedProductionJs()
+  const allProd = loadProductionJs()
   const knownFiles = new Set(allProd.keys())
   const pageFiles = [...allProd.keys()].filter(file => /^pages\/.+\.js$/.test(file)).sort()
   assert.ok(pageFiles.length > 0)
@@ -590,9 +727,7 @@ test('guardrail 1: pages stay isolated from storage, clipboard, viewport, wx.clo
 })
 
 test('guardrail 2: pages/shared/** never depends upward on concrete page directories (ratchet)', () => {
-  const sharedFiles = trackedFiles(repoRoot)
-    .filter(file => /^pages\/shared\/.+\.(?:wxml|wxss|wxs|js)$/.test(file))
-    .sort()
+  const sharedFiles = discoverSharedFiles()
   assert.ok(sharedFiles.length > 0)
 
   const drift = []
@@ -612,7 +747,7 @@ test('guardrail 2: pages/shared/** never depends upward on concrete page directo
 })
 
 test('guardrail 3: production JS dependency graph has zero circular dependencies', () => {
-  const allProd = loadTrackedProductionJs()
+  const allProd = loadProductionJs()
   const knownFiles = new Set(allProd.keys())
   const graph = new Map()
   for (const [file, source] of allProd.entries()) {
@@ -621,12 +756,9 @@ test('guardrail 3: production JS dependency graph has zero circular dependencies
   assert.deepEqual(findDependencyCycles(graph), [], '生产模块依赖图不允许出现循环依赖')
 })
 
-test('guardrail 4: utils and cloudfunctions modules have zero ownerless dead exports (ratchet)', () => {
-  const allProd = loadTrackedProductionJs()
-  const targetFiles = [...allProd.keys()].filter(file =>
-    /^(?:utils|cloudfunctions)\/.+\.js$/.test(file) &&
-    !/^cloudfunctions\/[^/]+\/index\.js$/.test(file)
-  )
+test('guardrail 4: utils, pages helpers and cloudfunctions modules have zero ownerless dead exports (ratchet)', () => {
+  const allProd = loadProductionJs()
+  const targetFiles = [...allProd.keys()].filter(isDeadExportTarget)
   const canonicalCopies = Object.fromEntries(
     SYNCED_ROOM_LIFECYCLE_COPIES.map(copy => [copy, SYNCED_ROOM_LIFECYCLE_CANONICAL])
   )
@@ -651,13 +783,13 @@ test('guardrail 4: utils and cloudfunctions modules have zero ownerless dead exp
   assert.deepEqual(drift, [])
 })
 
-test('guardrail 5: non-cycle presentation and geometry modules do not require utils/cycle.js (ratchet)', () => {
-  const allProd = loadTrackedProductionJs()
+test('guardrail 5: non-cycle presentation and geometry modules do not require utils/cycle.js directly or transitively (ratchet)', () => {
+  const allProd = loadProductionJs()
   const actual = scanCycleCoupling(allProd, NON_CYCLE_MODULES)
   const budget = [...CYCLE_COUPLING_BUDGET].sort()
   const added = actual.filter(file => !budget.includes(file))
   const removed = budget.filter(file => !actual.includes(file))
-  assert.deepEqual(added, [], `以下非周期模块新增了对 utils/cycle.js 的耦合：${added.join(', ')}`)
+  assert.deepEqual(added, [], `以下非周期模块新增了对 utils/cycle.js 的直接或传递耦合：${added.join(', ')}`)
   assert.deepEqual(removed, [], `以下模块已解耦 utils/cycle.js，请从 CYCLE_COUPLING_BUDGET 移除：${removed.join(', ')}`)
 })
 
@@ -680,16 +812,13 @@ test('guardrail 6: cross-layer month swipe threshold and 500-char note limit sta
 test('guardrail budgets and exemptions stay clean, tracked, non-overlapping and accurately justified', () => {
   const tracked = trackedFiles(repoRoot)
   const allTracked = new Set(tracked)
-  const allProd = loadTrackedProductionJs()
+  const allProd = loadProductionJs()
   assert.ok(
     pickTargets(tracked).tests.includes('tests/architecture-guardrails.test.js'),
     'tests/architecture-guardrails.test.js 必须被 tests/tools/verify.cjs 自动发现执行'
   )
 
-  const targetFiles = [...allProd.keys()].filter(file =>
-    /^(?:utils|cloudfunctions)\/.+\.js$/.test(file) &&
-    !/^cloudfunctions\/[^/]+\/index\.js$/.test(file)
-  )
+  const targetFiles = [...allProd.keys()].filter(isDeadExportTarget)
   const canonicalCopies = Object.fromEntries(
     SYNCED_ROOM_LIFECYCLE_COPIES.map(copy => [copy, SYNCED_ROOM_LIFECYCLE_CANONICAL])
   )
@@ -749,6 +878,7 @@ test('synthetic violations: page isolation and viewport bypass detectors flag re
     'const logText = "wx.setClipboardData wx.cloud.callFunction"',
     'const re = /wx\\.getWindowInfo\\(\\)/',
     'const v = wx.getStorageSync("k")',
+    'const templated = `prefix ${wx.getStorageSync("tpl")} ${(() => { const inner = { a: `nested ${wx.setStorageSync("nested", 1)}` }; return inner })()} wx.getStorageSync("static")`',
     'wx.setStorageSync("k", v)',
     'wx.removeStorageSync("k")',
     'wx.setClipboardData({ data: "hi" })',
@@ -758,7 +888,7 @@ test('synthetic violations: page isolation and viewport bypass detectors flag re
   ].join('\n')
 
   assert.deepEqual(scanPageIsolation('pages/demo/demo.js', leakyPage, knownFiles), {
-    storageSync: 3,
+    storageSync: 5,
     clipboard: 1,
     viewport: 2,
     cloudApi: 1,
@@ -864,18 +994,57 @@ test('synthetic violations: dead export detector catches unused exports and forw
     'utils/room.js': ['unusedRoomHelper'],
     'utils/util.js': ['deadConst']
   })
-})
 
-test('synthetic violations: cycle coupling detector flags forbidden requires of utils/cycle.js', () => {
-  const bad = new Map([
-    ['utils/cycle.js', 'module.exports = {}'],
-    ['utils/recordPresentation.js', 'module.exports = {}'],
-    ['pages/index/monthlyVinyl.js', "const { format } = require('../../utils/cycle')"],
-    ['utils/calendarRowHeight.js', "const { format } = require('./recordPresentation')"]
+  // Nested object literals inside module.exports must not produce ghost keys or mask trailing dead exports,
+  // and page helper modules under pages/**/*.js must also be checked for dead exports.
+  const nestedAndPageSources = new Map([
+    ['utils/ledger.js', [
+      'module.exports = {',
+      '  usedHelper() { return { brace: "}" } },',
+      '  NESTED_LEDGER: {',
+      '    alpha: 1,',
+      '    deep: { beta: 2, text: "a, b, }" }',
+      '  },',
+      '  trailingDeadExport: 42',
+      '}'
+    ].join('\n')],
+    ['pages/index/helper.js', 'module.exports = { usedPageHelper: 1, deadPageHelper: 2 }'],
+    ['pages/index/index.js', [
+      "const { usedHelper } = require('../../utils/ledger')",
+      "const { usedPageHelper } = require('./helper')",
+      'Page({ run() { return [usedHelper(), usedPageHelper] } })'
+    ].join('\n')]
   ])
   assert.deepEqual(
-    scanCycleCoupling(bad, ['pages/index/monthlyVinyl.js', 'utils/calendarRowHeight.js']),
-    ['pages/index/monthlyVinyl.js']
+    parseModuleExports(nestedAndPageSources.get('utils/ledger.js')),
+    ['NESTED_LEDGER', 'trailingDeadExport', 'usedHelper']
+  )
+  assert.deepEqual(
+    scanDeadExports(nestedAndPageSources, ['utils/ledger.js', 'pages/index/helper.js', 'pages/index/index.js']).unusedByFile,
+    {
+      'pages/index/helper.js': ['deadPageHelper'],
+      'utils/ledger.js': ['NESTED_LEDGER', 'trailingDeadExport']
+    }
+  )
+})
+
+test('synthetic violations: cycle coupling detector flags direct and transitive requires of utils/cycle.js', () => {
+  const bad = new Map([
+    ['utils/cycle.js', 'module.exports = {}'],
+    ['utils/bridge.js', "const cycle = require('./cycle'); module.exports = { cycle }"],
+    ['utils/recordPresentation.js', 'module.exports = {}'],
+    ['pages/index/monthlyVinyl.js', "const { format } = require('../../utils/cycle')"],
+    ['utils/calendarRowHeight.js', "const { format } = require('./recordPresentation')"],
+    ['utils/memoryMonthGroups.js', "const bridge = require('./bridge')"]
+  ])
+  assert.deepEqual(
+    scanCycleCoupling(bad, [
+      'pages/index/monthlyVinyl.js',
+      'utils/calendarRowHeight.js',
+      'utils/memoryMonthGroups.js',
+      'utils/recordPresentation.js'
+    ]),
+    ['pages/index/monthlyVinyl.js', 'utils/memoryMonthGroups.js']
   )
 })
 
@@ -910,4 +1079,30 @@ test('synthetic violations: cross-layer swipe threshold and note limit checks fa
   assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, memoryEditJsSource: 'const NOTE_LIMIT = 600' }).ok, false)
   assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, recordCommandsSource: 'const out = { noteCountText: `${n} / 450` }' }).ok, false)
   assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, periodEditWxmlSource: '<textarea maxlength="300" />' }).ok, false)
+})
+
+test('synthetic violations: default on-disk discovery catches untracked production and shared files before git add', t => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'minmin-guardrail-disk-'))
+  t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }))
+
+  fs.mkdirSync(path.join(tempRoot, 'pages', 'untracked'), { recursive: true })
+  fs.mkdirSync(path.join(tempRoot, 'pages', 'shared'), { recursive: true })
+  fs.mkdirSync(path.join(tempRoot, 'utils'), { recursive: true })
+  fs.mkdirSync(path.join(tempRoot, 'cloudfunctions', 'fn', 'node_modules', 'pkg'), { recursive: true })
+  fs.writeFileSync(path.join(tempRoot, 'app.js'), 'App({})')
+  fs.writeFileSync(path.join(tempRoot, 'pages', 'untracked', 'leak.js'), 'const x = wx.getStorageSync("k")')
+  fs.writeFileSync(path.join(tempRoot, 'pages', 'shared', 'bad.wxml'), '<import src="../untracked/up.wxml" />')
+  fs.writeFileSync(path.join(tempRoot, 'utils', '__captureProbe.js'), 'module.exports = { nonce: "ignored" }')
+  fs.writeFileSync(path.join(tempRoot, 'cloudfunctions', 'fn', 'node_modules', 'pkg', 'dep.js'), 'module.exports = {}')
+
+  const prod = loadProductionJs(tempRoot, { tracked: false })
+  assert.deepEqual([...prod.keys()], ['app.js', 'pages/untracked/leak.js'])
+  assert.equal(scanPageIsolation('pages/untracked/leak.js', prod.get('pages/untracked/leak.js'), new Set(prod.keys())).storageSync, 1)
+
+  const shared = discoverSharedFiles(tempRoot, { tracked: false })
+  assert.deepEqual(shared, ['pages/shared/bad.wxml'])
+  assert.deepEqual(
+    scanSharedDirection('pages/shared/bad.wxml', fs.readFileSync(path.join(tempRoot, 'pages/shared/bad.wxml'), 'utf8')),
+    ['pages/untracked/up.wxml']
+  )
 })

@@ -129,12 +129,12 @@ export function installStandin(cfg) {
       return ok({ code: 0, id: added._id, record: clone(added) })
     }
     if (data.action === 'update') {
-      if (index < 0) return ok({ code: -1, msg: '记录不存在或无权修改' })
+      if (index < 0) return ok({ code: -1, msg: '记录不存在或无权修改', errorCode: 'RECORD_NOT_FOUND' })
       list[index] = Object.assign({}, list[index], pick(collection, data.data))
       return ok({ code: 0, id: data.id, record: clone(list[index]) })
     }
     if (data.action === 'remove') {
-      if (index < 0) return ok({ code: -1, msg: '记录不存在或无权删除' })
+      if (index < 0) return ok({ code: -1, msg: '记录不存在或无权删除', errorCode: 'RECORD_NOT_FOUND' })
       list.splice(index, 1)
       return ok({ code: 0 })
     }

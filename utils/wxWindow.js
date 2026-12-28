@@ -27,9 +27,10 @@ function readWindowInfo(extract) {
 
 function extractSafeBottomInset(info) {
   if (!info || !info.safeArea) return null
-  if (typeof info.screenHeight !== 'number' || !Number.isFinite(info.screenHeight)) return null
+  const screenHeight = positiveNumber(info.screenHeight)
+  if (screenHeight === null) return null
   if (typeof info.safeArea.bottom !== 'number' || !Number.isFinite(info.safeArea.bottom)) return null
-  const inset = info.screenHeight - info.safeArea.bottom
+  const inset = screenHeight - info.safeArea.bottom
   return inset > 0 ? Math.round(inset) : 0
 }
 
@@ -61,7 +62,31 @@ function getSafeBottomInset() {
 }
 
 function getViewportMetrics() {
-  return readWindowInfo(extractViewportMetrics)
+  if (typeof wx === 'undefined' || !wx) return null
+  let modern = null
+  if (typeof wx.getWindowInfo === 'function') {
+    try {
+      modern = extractViewportMetrics(wx.getWindowInfo())
+    } catch (e) {
+      modern = null
+    }
+  }
+  if (modern && modern.pixelRatio !== null) return modern
+  let legacyInfo = null
+  if (typeof wx.getSystemInfoSync === 'function') {
+    try {
+      legacyInfo = wx.getSystemInfoSync()
+    } catch (e) {
+      legacyInfo = null
+    }
+  }
+  if (modern) {
+    return {
+      ...modern,
+      pixelRatio: positiveNumber(legacyInfo && legacyInfo.pixelRatio)
+    }
+  }
+  return extractViewportMetrics(legacyInfo)
 }
 
 module.exports = {

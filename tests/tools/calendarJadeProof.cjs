@@ -43,7 +43,7 @@ async function checkDense(page, width, density, css, dense) {
   const render = state => grid(state, density, width, 932)
   await page.setContent(buildProofDocument({
     css,
-    overrideCss: 'body{margin:0} .calendar-swipe+.calendar-swipe{margin-top:16px}',
+    overrideCss: '.calendar-swipe+.calendar-swipe{margin-top:16px}',
     body: `<div class="page"><div class="content">${[dense, august, dec2025, jan2026, ...special].map(render).join('')}</div></div>`
   }))
   await page.evaluate(() => document.fonts.ready)
@@ -382,9 +382,10 @@ async function checkLegend(page, width, density, css) {
   } finally {
     app.teardown()
   }
+  const lock = backgroundLock(data)
   await page.setContent(buildProofDocument({
     css,
-    overrideCss: `body{margin:0;${backgroundLock(data)}} #background{position:absolute;inset:0;min-height:1200px}`,
+    overrideCss: `${lock ? `body{${lock}} ` : ''}#background{position:absolute;inset:0;min-height:1200px}`,
     body: `<div class="page${data.pageObscured ? ' page-obscured' : ''}"><div id="background"></div>${legendMarkup(data)}</div>`
   }))
   await page.locator('.sheet-body').waitFor()
@@ -442,7 +443,6 @@ async function checkThumbnailsAndSheen(page, width, density, css, state) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setContent(buildProofDocument({
     css,
-    overrideCss: 'body{margin:0}',
     body: `<div class="page"><div class="content">${sheenGrid}${quickAndSheetHtml}</div></div>`
   }))
   await page.evaluate(() => document.fonts.ready)
@@ -586,7 +586,7 @@ async function checkMemoryCounts(page, width, density, css) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setContent(buildProofDocument({
     css,
-    overrideCss: 'body{margin:0} .calendar-swipe+.calendar-swipe{margin-top:16px}',
+    overrideCss: '.calendar-swipe+.calendar-swipe{margin-top:16px}',
     body: `<div class="page"><div class="content">${boards.map(b => b.html).join('')}</div></div>`
   }))
   await page.evaluate(() => document.fonts.ready)

@@ -1338,3 +1338,59 @@ function readPageFile(relativePath) {
 function waitForAsyncTurn() {
   return new Promise(resolve => setImmediate(resolve))
 }
+
+test('copyTextToClipboard guards re-entrant fail callback and synchronous throw after success against double toasts', async () => {
+  const { copyTextToClipboard } = require('../utils/wxPlatform')
+
+  // 1. success followed by re-entrant fail must only show successToast once.
+  const toastsAfterReentrantFail = []
+  const reentrantResult = await copyTextToClipboard({
+    text: 'ROOM01',
+    successToast: { title: '已复制' },
+    failToast: { title: '复制失败', icon: 'none' },
+    wx: {
+      showToast(options) { toastsAfterReentrantFail.push(options) },
+      setClipboardData({ success, fail }) {
+        success()
+        fail(new Error('late fail'))
+      }
+    }
+  })
+  assert.deepEqual(reentrantResult, { ok: true })
+  assert.deepEqual(toastsAfterReentrantFail, [{ title: '已复制' }])
+
+  // 2. success followed by synchronous throw must only show successToast once.
+  const toastsAfterPostSuccessThrow = []
+  const throwResult = await copyTextToClipboard({
+    text: 'ROOM01',
+    successToast: { title: '已复制' },
+    failToast: { title: '复制失败', icon: 'none' },
+    wx: {
+      showToast(options) { toastsAfterPostSuccessThrow.push(options) },
+      setClipboardData({ success }) {
+        success()
+        throw new Error('post-success native throw')
+      }
+    }
+  })
+  assert.deepEqual(throwResult, { ok: true })
+  assert.deepEqual(toastsAfterPostSuccessThrow, [{ title: '已复制' }])
+
+  // 3. fail followed by re-entrant success must only show failToast once.
+  const toastsAfterReentrantSuccess = []
+  const err = new Error('clipboard denied')
+  const failFirstResult = await copyTextToClipboard({
+    text: 'ROOM01',
+    successToast: { title: '已复制' },
+    failToast: { title: '复制失败', icon: 'none' },
+    wx: {
+      showToast(options) { toastsAfterReentrantSuccess.push(options) },
+      setClipboardData({ success, fail }) {
+        fail(err)
+        success()
+      }
+    }
+  })
+  assert.deepEqual(failFirstResult, { ok: false, unavailable: false, error: err })
+  assert.deepEqual(toastsAfterReentrantSuccess, [{ title: '复制失败', icon: 'none' }])
+})

@@ -12,7 +12,7 @@ const {
   restoreTabBarOnShow
 } = require('../../utils/sheetLifecycle')
 const { withPageVisibility } = require('../../utils/pageVisibility')
-const { confirmationSheet, confirmationSheetData, settingsHelpSheet, nonHomeSheets } = require('../../utils/confirmationSheet')
+const { confirmationSheet, settingsHelpSheet, nonHomeSheets, nonHomeSheetData } = require('../../utils/confirmationSheet')
 
 const SETTINGS_HELP_TOPICS = [
   {
@@ -72,16 +72,10 @@ function settingsInitialData() {
     roomStatus: '',
     roomMemberLabel: '',
     calendarDensity: readCalendarDensity(),
-    // 使用说明弹层：closed → open → leaving → closed，与首页弹层同一生命周期（issue #154）
-    helpOpen: false,
-    helpMounted: false,
-    helpPhase: 'closed',
+    // 使用说明弹层与确认面板共用非首页弹层注册表初始键（issue #154 / #360）
+    ...nonHomeSheetData(['help', 'confirmation']),
     helpTopics: SETTINGS_HELP_TOPICS,
-    helpDragClear: { token: 0, action: '', sheet: 'help' },
-    pageObscured: false,
-    sheetExitGuard: false,
-    exportConfirmation: false,
-    ...confirmationSheetData()
+    exportConfirmation: false
   }
 }
 

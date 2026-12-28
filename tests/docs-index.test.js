@@ -17,12 +17,28 @@ function section(markdown, heading) {
   return markdown.slice(start, end < 0 ? undefined : end)
 }
 
-test('every utils module is named in CONTEXT.md Technical Shape', () => {
+function checkContextUtilsIndex(shape, diskModules) {
+  const diskSet = new Set(diskModules)
+  const undocumented = diskModules.filter(name => !shape.includes(`utils/${name}`)).sort()
+  const referenced = [...new Set([...shape.matchAll(/`utils\/([A-Za-z0-9._-]+\.js)`/g)].map(match => match[1]))]
+  const stale = referenced.filter(name => !diskSet.has(name)).sort()
+  return { undocumented, stale }
+}
+
+test('every utils module is named in CONTEXT.md Technical Shape and every cited utils module exists on disk', () => {
   const shape = section(read('CONTEXT.md'), 'Technical Shape')
   // The compile challenge is a generated, git-ignored diagnostic module; package-contents owns its release rejection.
   const modules = fs.readdirSync(path.join(repoRoot, 'utils')).filter(name => name.endsWith('.js') && name !== '__captureProbe.js')
   assert.ok(modules.length > 0)
-  assert.deepEqual(modules.filter(name => !shape.includes(`utils/${name}`)), [], 'add each module above to CONTEXT.md Technical Shape with its responsibility')
+  const { undocumented, stale } = checkContextUtilsIndex(shape, modules)
+  assert.deepEqual(undocumented, [], 'add each module above to CONTEXT.md Technical Shape with its responsibility')
+  assert.deepEqual(stale, [], 'remove deleted utils/<name>.js references from CONTEXT.md Technical Shape')
+
+  // Negative control: both missing docs and stale deleted-module references are flagged.
+  assert.deepEqual(
+    checkContextUtilsIndex('- `utils/kept.js` and `utils/deletedGhost.js` stay aligned.', ['kept.js', 'unlisted.js']),
+    { undocumented: ['unlisted.js'], stale: ['deletedGhost.js'] }
+  )
 })
 
 test('the ADR index links every ADR under its own title', () => {

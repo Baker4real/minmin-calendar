@@ -34,7 +34,9 @@ const homeRegistry = createSheetRegistry({
   dragClearMapKey: 'sheetDragClear',
   onObscuredChange(page, next) {
     if (next.pageObscured) Object.assign(next, page.releaseDateDial())
-    else wx.nextTick(() => page.syncDateDial())
+    else if (!page._unloaded && typeof wx !== 'undefined' && wx && typeof wx.nextTick === 'function') {
+      wx.nextTick(() => page.syncDateDial())
+    }
   },
   sheets: [
     {

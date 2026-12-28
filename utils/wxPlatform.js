@@ -98,24 +98,25 @@ function copyTextToClipboard(options = {}) {
   }
   return new Promise(resolve => {
     let settled = false
-    const settle = result => {
+    const finishSuccess = () => {
       if (settled) return
       settled = true
-      resolve(result)
+      notify(successToast)
+      resolve({ ok: true })
+    }
+    const finishFail = error => {
+      if (settled) return
+      settled = true
+      resolve(finishFailure(error, false))
     }
     try {
       wxApi.setClipboardData({
         data: String(text == null ? '' : text),
-        success: () => {
-          notify(successToast)
-          settle({ ok: true })
-        },
-        fail: error => {
-          settle(finishFailure(error, false))
-        }
+        success: finishSuccess,
+        fail: finishFail
       })
     } catch (error) {
-      settle(finishFailure(error, false))
+      finishFail(error)
     }
   })
 }

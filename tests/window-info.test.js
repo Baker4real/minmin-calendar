@@ -180,3 +180,73 @@ test('safeArea and Home still fall back to default geometry when both modern and
   assert.equal(rendered.dialSizePx, expectedFallback.dialSizePx)
   assert.equal(rendered.calendarRowHeightPx, expectedFallback.heightPx)
 })
+
+test('wxWindow falls back to getSystemInfoSync when getWindowInfo reports zero screenHeight or omits pixelRatio', (t) => {
+  const originalWx = global.wx
+  t.after(() => { global.wx = originalWx })
+
+  let legacyCalls = 0
+  global.wx = {
+    getWindowInfo: () => ({
+      windowWidth: 390,
+      windowHeight: 844,
+      screenHeight: 0,
+      safeArea: { top: 0, bottom: 0, left: 0, right: 0 }
+    }),
+    getSystemInfoSync: () => {
+      legacyCalls += 1
+      return {
+        windowWidth: 390,
+        windowHeight: 844,
+        screenHeight: 844,
+        safeArea: { top: 47, bottom: 810, left: 0, right: 390 },
+        pixelRatio: 3
+      }
+    }
+  }
+
+  // Unready zero screenHeight must fall back to legacy safe-area metrics instead of short-circuiting to 0.
+  assert.equal(wxWindow.getSafeBottomInset(), 34)
+  assert.equal(legacyCalls, 1)
+
+  // Missing pixelRatio in getWindowInfo supplements positive pixelRatio from getSystemInfoSync.
+  assert.deepEqual(wxWindow.getViewportMetrics(), {
+    viewportWidth: 390,
+    viewportHeight: 844,
+    pixelRatio: 3
+  })
+  assert.equal(legacyCalls, 2)
+
+  // Non-positive pixelRatio (0 / -1) in getWindowInfo also supplements from getSystemInfoSync.
+  global.wx.getWindowInfo = () => ({ windowWidth: 390, windowHeight: 844, pixelRatio: 0 })
+  assert.deepEqual(wxWindow.getViewportMetrics(), {
+    viewportWidth: 390,
+    viewportHeight: 844,
+    pixelRatio: 3
+  })
+  assert.equal(legacyCalls, 3)
+
+  // When neither API yields a positive pixelRatio, viewport metrics still return width/height with pixelRatio: null.
+  global.wx.getSystemInfoSync = () => {
+    legacyCalls += 1
+    return { windowWidth: 390, windowHeight: 844, pixelRatio: 0 }
+  }
+  assert.deepEqual(wxWindow.getViewportMetrics(), {
+    viewportWidth: 390,
+    viewportHeight: 844,
+    pixelRatio: null
+  })
+  assert.equal(legacyCalls, 4)
+
+  // Legacy throwing while supplementing pixelRatio still preserves modern width/height with pixelRatio: null.
+  global.wx.getSystemInfoSync = () => {
+    legacyCalls += 1
+    throw new Error('legacy unavailable')
+  }
+  assert.deepEqual(wxWindow.getViewportMetrics(), {
+    viewportWidth: 390,
+    viewportHeight: 844,
+    pixelRatio: null
+  })
+  assert.equal(legacyCalls, 5)
+})

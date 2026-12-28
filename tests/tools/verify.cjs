@@ -19,13 +19,14 @@ function testCounts(log) {
   return counts.tests ? ` (${counts.pass ?? 0}/${counts.tests} pass, ${counts.fail ?? 0} fail)` : ''
 }
 
-function runLogged(name, args, logDir, cwd = root, summarize = () => '', report = console.log) {
+function runLogged(name, args, logDir, cwd = root, summarize = () => '', report = console.log, extraEnv = {}) {
   const log = path.join(logDir, `${name}.log`)
   const fd = fs.openSync(log, 'w')
   let result
   try {
-    const env = { ...process.env }
+    const env = { ...process.env, ...extraEnv }
     delete env.NODE_TEST_CONTEXT
+    if (!extraEnv.MINMIN_VERIFY_TRACKED) delete env.MINMIN_VERIFY_TRACKED
     const sharedModules = sharedNodeModulesPath(cwd)
     if (sharedModules) {
       env.NODE_PATH = env.NODE_PATH ? `${sharedModules}${path.delimiter}${env.NODE_PATH}` : sharedModules
@@ -109,7 +110,8 @@ function main() {
     process.exitCode = 1
     return
   }
-  const { sources: files, tests } = targets(process.argv.includes('--tracked'))
+  const tracked = process.argv.includes('--tracked')
+  const { sources: files, tests } = targets(tracked)
   const syntaxLog = path.join(logDir, 'syntax.log')
   const fd = fs.openSync(syntaxLog, 'w')
   let syntaxOK = true
@@ -124,8 +126,9 @@ function main() {
     }
   } finally { fs.closeSync(fd) }
   console.log(`${syntaxOK ? 'PASS' : 'FAIL'} syntax (${files.length} files): ${syntaxLog}`)
+  const testEnv = tracked ? { MINMIN_VERIFY_TRACKED: '1' } : {}
   const results = [syntaxOK,
-    runLogged('tests', ['--test', '--test-reporter=spec', ...tests], logDir, root, testCounts),
+    runLogged('tests', ['--test', '--test-reporter=spec', ...tests], logDir, root, testCounts, console.log, testEnv),
     runLogged('clock', ['tests/tools/clockRegression.cjs'], logDir),
     runLogged('room-artifacts', ['cloudfunctions/_shared/syncRoomMembershipLifecycle.js', '--check'], logDir),
     runLogged('coordinate-hit', ['tests/tools/navHitTest.cjs'], logDir)]

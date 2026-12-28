@@ -123,6 +123,11 @@ test('RoomRecords clamps 500-character notes without splitting UTF-16 surrogate 
       expected: 'a'.repeat(499)
     },
     {
+      label: 'exact 500-unit note ending in a lone high surrogate (native maxlength pre-truncation) drops the trailing half-pair',
+      input: 'a'.repeat(499) + '😀'[0],
+      expected: 'a'.repeat(499)
+    },
+    {
       label: 'ZWJ composite emoji whose second surrogate pair straddles 499/500 leaves valid UTF-16',
       input: 'a'.repeat(496) + '👨‍👩‍👧‍👦',
       expected: 'a'.repeat(496) + '👨' + String.fromCodePoint(0x200d)

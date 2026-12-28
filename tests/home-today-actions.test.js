@@ -1750,3 +1750,83 @@ test('homepageSheets registry shields every lower sheet from close and drag-clos
     }
   }
 })
+
+test('createSheetRegistry dismiss preserves mounted confirmation promise when predicate excludes it and notifies onObscuredChange on last-sheet dismiss', async t => {
+  const { createSheetRegistry } = require('../utils/sheetLifecycle')
+  const app = createMiniProgram()
+  t.after(() => app.teardown())
+
+  const obscuredEvents = []
+  const registry = createSheetRegistry({
+    onObscuredChange(page, next) {
+      obscuredEvents.push({ obscured: next.pageObscured, pageHidden: page.data.pageHidden })
+    },
+    sheets: [
+      { name: 'confirmation', kind: 'confirmation', clearPrivateOnLeave: true },
+      { name: 'dayActions', clear: { daySheetMode: 'actions' } }
+    ]
+  })
+  const page = {
+    data: { ...registry.initialData(), pageHidden: false, daySheetMode: 'detail' },
+    setData(patch) { Object.assign(this.data, patch) }
+  }
+  const controller = registry.forPage(page)
+
+  // Open dayActions and stack confirmation on top.
+  controller.open('dayActions')
+  await app.advance(50)
+  assert.equal(page.data.dayActionsPhase, 'open')
+  assert.equal(page.data.pageObscured, true)
+  assert.deepEqual(obscuredEvents, [{ obscured: true, pageHidden: false }])
+
+  const confirmationPromise = controller.openConfirmation({
+    name: '删除确认',
+    title: '删除这条记录？',
+    content: '测试确认层不被提前结算',
+    actions: [
+      { id: 'confirm', text: '删除', kind: 'danger' },
+      { id: 'cancel', text: '取消', kind: 'secondary' }
+    ]
+  })
+  await app.advance(50)
+  assert.equal(page.data.confirmationPhase, 'open')
+
+  // Dismiss only dayActions: confirmation stays mounted and its Promise must remain pending.
+  controller.dismiss(entry => entry.name === 'dayActions')
+  assert.equal(page.data.dayActionsMounted, false)
+  assert.equal(page.data.confirmationMounted, true)
+  assert.equal(page.data.pageObscured, true)
+  const raceState = await Promise.race([confirmationPromise, Promise.resolve('still-pending')])
+  assert.equal(raceState, 'still-pending', 'dismissing a non-confirmation sheet must not settle mounted confirmation Promise')
+
+  // Clicking confirm afterward still resolves the original confirmation Promise cleanly.
+  controller.confirmationAction('confirm')
+  await app.advance(250)
+  assert.equal(await confirmationPromise, 'confirm')
+  assert.equal(page.data.confirmationMounted, false)
+  assert.equal(page.data.pageObscured, false)
+  assert.deepEqual(obscuredEvents.map(item => item.obscured), [true, false])
+
+  // Dismissing the last mounted sheet on a foreground page must trigger onObscuredChange(false).
+  controller.open('dayActions')
+  await app.advance(50)
+  assert.equal(page.data.pageObscured, true)
+  controller.dismiss(entry => entry.name === 'dayActions')
+  assert.equal(page.data.dayActionsMounted, false)
+  assert.equal(page.data.pageObscured, false)
+  assert.deepEqual(obscuredEvents.map(item => item.obscured), [true, false, true, false])
+
+  // J8: nonHomeRegistry.initialData honors includePageGuard for datePickerSheetData and multi-sheet Settings setup.
+  const { datePickerSheetData } = require('../utils/datePickerSheet')
+  const { nonHomeSheetData } = require('../utils/confirmationSheet')
+  const pickerInit = datePickerSheetData()
+  assert.equal(Object.hasOwn(pickerInit, 'pageObscured'), false)
+  assert.equal(Object.hasOwn(pickerInit, 'sheetExitGuard'), false)
+  assert.deepEqual(pickerInit.datePickerDragClear, { token: 0, action: '', sheet: 'datePicker' })
+  const settingsSheetsInit = nonHomeSheetData(['help', 'confirmation'])
+  assert.equal(settingsSheetsInit.pageObscured, false)
+  assert.equal(settingsSheetsInit.sheetExitGuard, false)
+  assert.equal(settingsSheetsInit.helpOpen, false)
+  assert.deepEqual(settingsSheetsInit.helpDragClear, { token: 0, action: '', sheet: 'help' })
+  assert.deepEqual(settingsSheetsInit.confirmationDragClear, { token: 0, action: '', sheet: 'confirmation' })
+})

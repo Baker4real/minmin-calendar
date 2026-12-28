@@ -370,11 +370,11 @@ function buildMissingRecordFailure(msg) {
 function normalizeNote(note) {
   if (note === undefined || note === null) return ''
   const text = String(note)
-  if (text.length <= MAX_NOTE_LENGTH) return text
-  // 与前端 500 字 UTF-16 截断一致：第 500 位置落在高代理（0xD800-0xDBFF）时退回 499，避免写入孤立代理半字
-  const lastCode = text.charCodeAt(MAX_NOTE_LENGTH - 1)
-  const end = lastCode >= 0xd800 && lastCode <= 0xdbff ? MAX_NOTE_LENGTH - 1 : MAX_NOTE_LENGTH
-  return text.slice(0, end)
+  if (text.length < MAX_NOTE_LENGTH) return text
+  const capped = text.length > MAX_NOTE_LENGTH ? text.slice(0, MAX_NOTE_LENGTH) : text
+  // 与前端 500 字 UTF-16 截断一致：第 500 位置（含原生 maxlength=500 预截断结果）落在高代理（0xD800-0xDBFF）时退回 499，避免写入孤立代理半字
+  const lastCode = capped.charCodeAt(MAX_NOTE_LENGTH - 1)
+  return lastCode >= 0xd800 && lastCode <= 0xdbff ? capped.slice(0, MAX_NOTE_LENGTH - 1) : capped
 }
 
 function normalizeSymptoms(symptoms) {

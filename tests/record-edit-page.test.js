@@ -3821,6 +3821,15 @@ test('edit pages clamp 500-char notes without splitting UTF-16 surrogate pairs o
       assert.equal(page.data.note.isWellFormed(), true)
       assert.equal(page.data.noteCountText, '499 / 500')
 
+      // Native <textarea maxlength="500"> pre-truncation can pass an exact 500-code-unit string ending in a lone high surrogate.
+      const nativePreTruncated = `${straddlingEmojiPrefix}${'😊'[0]}`
+      assert.equal(nativePreTruncated.length, 500)
+      await app.dispatch(page, 'onNoteInput', value(nativePreTruncated))
+      assert.equal(page.data.note, straddlingEmojiPrefix)
+      assert.equal(page.data.note.length, 499)
+      assert.equal(page.data.note.isWellFormed(), true)
+      assert.equal(page.data.noteCountText, '499 / 500')
+
       const exactEmojiNote = `${'字'.repeat(498)}😊`
       await app.dispatch(page, 'onNoteInput', value(`${exactEmojiNote}溢出`))
       assert.equal(page.data.note, exactEmojiNote)
@@ -3954,4 +3963,64 @@ test('edit pages scroll to the first invalid field on failed save and only re-ch
     assert.deepEqual(page.data.fieldErrors, {})
     assert.deepEqual(writes(app), [])
   })
+})
+
+test('edit pages block openEditDatePicker while pageHidden, deleting, or submitted while preserving leaving-reversal', async (t) => {
+  for (const [spec, openHandler] of [
+    [period, 'openStartDatePicker'],
+    [records[1], 'openMemoryDatePicker']
+  ]) {
+    await t.test(spec.kind, async (t) => {
+      const app = setup(t)
+      const existing = { _id: 'picker-guard', ...spec.fields }
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [existing] })
+      const { page } = await openEditor(app, spec, { id: existing._id, ...spec.fields })
+
+      // 1. pageHidden blocks opening the date picker.
+      app.hide()
+      assert.equal(page.data.pageHidden, true)
+      await app.dispatch(page, openHandler, { timeStamp: 100 })
+      assert.equal(page.data.datePickerMounted, false, 'pageHidden must block openEditDatePicker')
+      app.show()
+      await app.settle()
+
+      // 2. leaving-reversal still works when foreground and idle.
+      await app.dispatch(page, openHandler, { timeStamp: 150 })
+      await app.settle()
+      assert.equal(page.data.datePickerPhase, 'open')
+      await app.dispatch(page, 'onDatePickerClose', { timeStamp: 160 })
+      assert.equal(page.data.datePickerPhase, 'leaving')
+      await app.dispatch(page, openHandler, { timeStamp: 170 })
+      assert.equal(page.data.datePickerPhase, 'open', 'leaving reversal remains allowed')
+      await app.dispatch(page, 'onDatePickerClose', { timeStamp: 180 })
+      await app.advance(200)
+      assert.equal(page.data.datePickerMounted, false)
+
+      // 3. deleting in flight blocks opening the date picker.
+      const removePending = cloudRoute(app, spec, 'remove').defer()
+      const deleting = app.dispatch(page, 'delete', { timeStamp: 200 })
+      await app.settle()
+      await app.dispatch(page, 'onConfirmationAction', { timeStamp: 210, ...dataset({ action: 'confirm' }) })
+      await app.advance(200)
+      await app.settle()
+      assert.equal(page.data.deleting, true)
+      await app.dispatch(page, openHandler, { timeStamp: 220 })
+      assert.equal(page.data.datePickerMounted, false, 'deleting must block openEditDatePicker')
+      removePending.reject(new Error('abort delete'))
+      cloudRoute(app, spec, 'list').replyOnce({ code: 0, data: [existing] })
+      await app.settle()
+      if (app.wx.modals.length) app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+      await deleting
+      await app.settle()
+      assert.equal(page.data.deleting, false)
+
+      // 4. submitted (awaiting navigateBack) blocks opening the date picker.
+      await app.dispatch(page, 'onNoteInput', value('已提交前变更'))
+      cloudRoute(app, spec, 'update').replyOnce({ code: 0, record: { _id: existing._id, ...spec.payload, note: '已提交前变更' } })
+      await app.dispatch(page, 'save', { timeStamp: 300 })
+      assert.equal(page.data.submitted, true)
+      await app.dispatch(page, openHandler, { timeStamp: 310 })
+      assert.equal(page.data.datePickerMounted, false, 'submitted must block openEditDatePicker')
+    })
+  }
 })

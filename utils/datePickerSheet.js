@@ -1,5 +1,5 @@
 // R2 自有日期面板：草稿只在确定时交回表单，所有取消路径都丢弃草稿。
-const { nonHomeSheets } = require('./confirmationSheet')
+const { nonHomeSheets, nonHomeSheetData } = require('./confirmationSheet')
 const util = require('./util')
 const { getWindowWidth } = require('./wxWindow')
 
@@ -125,11 +125,8 @@ function emptyDatePickerContent() {
 
 function datePickerSheetData() {
   return {
-    datePickerVisible: false,
-    datePickerMounted: false,
-    datePickerPhase: 'closed',
-    ...emptyDatePickerContent(),
-    datePickerDragClear: { token: 0, action: '', sheet: 'datePicker' }
+    ...nonHomeSheetData(['datePicker'], { includePageGuard: false }),
+    ...emptyDatePickerContent()
   }
 }
 

@@ -27,14 +27,18 @@ function listen({ size, commands }) {
   }
   window.events = []
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'click']) {
+    const consumeDiscTouch = type === 'touchstart' || type === 'touchmove'
     document.addEventListener(type, e => {
       const el = e.target.closest(type === 'click' ? 'button' : '.vinyl-frame, .sheet-drag-zone')
       if (!el) return
+      // Match WXML catch:touchstart / catch:touchmove on .vinyl-frame so Chromium never promotes a fast
+      // disc drag into a lingering compositor fling that swallows the subsequent stepper tap's click.
+      if (consumeDiscTouch && el.classList.contains('vinyl-frame')) e.preventDefault()
       const points = list => Array.from(list || [], ({ identifier, clientX, clientY, pageY }) => ({ identifier, clientX, clientY, pageY }))
       events.push({ type, trusted: e.isTrusted, selector: '.' + el.classList[0], handler: el.getAttribute('bindtap'),
         event: { currentTarget: { dataset: { ...el.dataset } }, timeStamp: e.timeStamp,
           touches: points(e.touches), changedTouches: points(e.changedTouches) } })
-    })
+    }, consumeDiscTouch ? { passive: false } : undefined)
   }
 }
 
@@ -106,7 +110,7 @@ async function run(browser, width, fallback) {
     const styles = compileProofCss(baseWxss, width)
     await page.setContent(buildProofDocument({
       css: styles,
-      overrideCss: `body{margin:0;${lock}}`,
+      overrideCss: lock ? `body{${lock}}` : '',
       body: `<div class="page page-obscured recap-open"><div style="height:1700px"></div>${markup(data())}</div>`
     }))
     await page.evaluate(listen, { commands, size: canvas.width })

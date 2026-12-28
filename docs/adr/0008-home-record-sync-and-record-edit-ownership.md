@@ -109,3 +109,10 @@ intent: "明确首页同步与记录编辑的目标归属、推翻旧决定的�
 - **当日面板快捷增删归属 `recordCommands`**：首页当日面板发起的「快速记一次」（无正文新增）与欢乐时光行内「快捷删除」，其防连点、Room 归属核对、`RoomDataClient` 写入、未确认回读核对及向 `roomRecordsSync` 交出记录变化，统一收归 `recordCommands` 协调；首页只转发事件、承载应用内确认面板并渲染投影，不私自拼装写入或核对流程。
 - **删除补齐未确认回读核对**：与既有 `confirmUnconfirmedSave` 对称，经期与欢乐时光的删除操作遇到可重试网络异常或超时时，经同一 `RoomDataClient` 回读一次目标集合列表；若列表成功返回且该 `_id` 已不存在，即确认为已删除并同步更新共享记录，避免服务端已删而客户端报错或重试返回「记录不存在或无权删除」。删除继续保持二次确认后永久生效，不引入回收站或删后撤销。
 - **欢乐时光读取同日次序**：除 #322 已登记的新增身份快照外，欢乐时光编辑会话与删除确认可从 `roomRecordsSync.readCurrentRoom()` 读取当前 Room 已持有的 `memories` 列表，仅用于派生该记录的**同日次序**（例如「第 2 次」）以用于删除确认与展示；不因此额外发起常规列表云读取，也不改变既有草稿隔离边界。
+
+## 2026-12-28 补充：统一双编辑页适配层与字段错误折叠（#357）
+
+在既有记录编辑会话基础上，#357 将经期编辑页（`pages/period/edit/edit.js`）与欢乐时光编辑页（`pages/memory/edit/edit.js`）重复的页面适配接线统一收归 `utils/recordCommands.js` 的 `withRecordEditPage`：
+
+- **双编辑页适配层收口**：`withRecordEditPage` 负责共享顶栏/安全区数据、会话生命周期（`onLoad`/`onReady`/`onHide`/`onUnload`）、减弱动效探测、自有日期选择器与防误触/防重入守卫、应用内确认面板与 `nonHomeSheets` 拖拽/系统返回转发、备注焦点与键盘高度同步、500 字 UTF-16 代理对安全截断，以及统一的 `save`/`delete` 防重入与返回。两页自身只声明领域选项、日期字段配置和专属表单处理函数。
+- **收私内部会话入口并折叠字段错误辅助**：`openRecordEditSession` 收私为 `recordCommands` 内部实现（外部页面仅经 `withRecordEditPage` 接入），原独立的薄辅助 `utils/recordFieldErrors.js` 折叠进 `recordCommands` 内部，继续保持「编辑期间只重查已显错误、保存校验失败滚动至顶栏下方首个报错字段」的既有行为。

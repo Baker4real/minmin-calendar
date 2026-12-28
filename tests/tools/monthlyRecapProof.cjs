@@ -75,7 +75,7 @@ async function main() {
       const style = compileProofCss(baseWxss, width)
       await page.setContent(buildProofDocument({
         css: style,
-        overrideCss: `body{margin:0;${lock}} #background{height:1500px}`,
+        overrideCss: `${lock ? `body{${lock}} ` : ''}#background{height:1500px}`,
         body: `<div class="page page-obscured recap-open" style="--safe-bottom:24px"><div id="background"></div>${content}</div>`
       }))
       await page.evaluate(() => document.fonts.ready)

@@ -432,3 +432,61 @@ test('devtoolsStandin facade preserves full public export contract across its th
   )
   assert.deepEqual(session.parseStandinCliArgs(['--restore']), { restore: true })
 })
+
+test('standin dataOp stub emits structured RECORD_NOT_FOUND for missing update and remove records', async t => {
+  const stub = await loadModule('tests/tools/standinStub.mjs')
+  const originalWx = global.wx
+  t.after(() => { global.wx = originalWx })
+
+  let realCloud = {}
+  const mockWx = {}
+  Object.defineProperty(mockWx, 'cloud', {
+    get: () => realCloud,
+    set: value => { realCloud = value },
+    configurable: true,
+    enumerable: true
+  })
+  global.wx = mockWx
+
+  const scenario = stub.resolveScenario({ room: 'paired', latencyMs: 0 }, '2026-06-22')
+  const installed = stub.installStandin({
+    token: 'standin-error-code-test',
+    ctxId: 'ctx-1',
+    pid: process.pid,
+    scenario: stub.stubConfig(scenario)
+  })
+  assert.equal(installed.ok, true)
+
+  for (const collection of ['periods', 'memories']) {
+    const missingUpdate = await global.wx.cloud.callFunction({
+      name: 'dataOp',
+      data: {
+        action: 'update',
+        collection,
+        roomCode: stub.FAKE_ROOM_CODE,
+        id: 'standin-missing',
+        data: collection === 'periods' ? { startDate: '2026-06-10', status: 'ongoing' } : { date: '2026-06-10', note: 'x' }
+      }
+    })
+    assert.deepEqual(missingUpdate.result, {
+      code: -1,
+      msg: '记录不存在或无权修改',
+      errorCode: 'RECORD_NOT_FOUND'
+    })
+
+    const missingRemove = await global.wx.cloud.callFunction({
+      name: 'dataOp',
+      data: {
+        action: 'remove',
+        collection,
+        roomCode: stub.FAKE_ROOM_CODE,
+        id: 'standin-missing'
+      }
+    })
+    assert.deepEqual(missingRemove.result, {
+      code: -1,
+      msg: '记录不存在或无权删除',
+      errorCode: 'RECORD_NOT_FOUND'
+    })
+  }
+})
