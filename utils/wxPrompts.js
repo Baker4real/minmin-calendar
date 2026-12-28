@@ -47,7 +47,6 @@ function runAction(action, options = {}) {
   return options.fallback
 }
 
-// Existing domain confirmations keep their copy and callbacks at their owner.
 function modal(options, wxApi = wx) {
   const fail = typeof options.fail === 'function' ? options.fail : () => {
     if (wxApi && typeof wxApi.showToast === 'function') {
@@ -61,4 +60,4 @@ function modal(options, wxApi = wx) {
   return wxApi.showModal({ ...options, fail })
 }
 
-module.exports = { present, runAction, modal }
+module.exports = { present, runAction }

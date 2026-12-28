@@ -37,11 +37,12 @@ const DROPPED_BLOCK_TAGS = new Set(['wxs', 'template'])
 const DROPPED_VOID_TAGS = new Set(['import', 'include', 'wxs'])
 const KEPT_ATTRS = new Set(['class', 'style', 'id', 'placeholder', 'maxlength', 'src', 'value'])
 
-function read(rel) {
-  const file = path.join(repoRoot, rel)
+function read(rel, root = repoRoot) {
+  const file = path.join(root, rel)
   // shim 自己为 include 保留 data-src 溯源；模板与样式仍经同一入口展开。
-  if (rel.endsWith('.wxml')) return sourceFiles.readExpandedSource(file, { expandIncludes: false })
-  return sourceFiles.readSource(file, 'utf8')
+  if (rel.endsWith('.wxml')) return sourceFiles.readExpandedSource(file, { root, expandIncludes: false })
+  if (rel.endsWith('.wxss')) return sourceFiles.readExpandedSource(file, { root })
+  return readFileSync(file, 'utf8')
 }
 
 function convertWxss(css, rpxRatio) {
@@ -108,7 +109,7 @@ function includePath(rawAttrs, wxmlRel) {
   return value.startsWith('/') ? path.posix.normalize(value.slice(1)) : path.posix.join(path.posix.dirname(wxmlRel), value)
 }
 
-function convertWxml(source, wxmlRel, inlined) {
+function convertWxml(source, wxmlRel, inlined, root = repoRoot) {
   // 注释换成等长空白，保持下标和行号不变。
   let text = source.replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, ' '))
   for (const tag of DROPPED_BLOCK_TAGS) {
@@ -127,7 +128,7 @@ function convertWxml(source, wxmlRel, inlined) {
     if (name === 'include' && !closing) {
       const includeRel = includePath(rawAttrs, wxmlRel)
       inlined.add(includeRel)
-      html.push(convertWxml(read(includeRel), includeRel, inlined))
+      html.push(convertWxml(read(includeRel, root), includeRel, inlined, root))
       continue
     }
     if (DROPPED_VOID_TAGS.has(name)) continue
@@ -153,14 +154,15 @@ function convertWxml(source, wxmlRel, inlined) {
   return html.join('')
 }
 
-export function generateImpeccableShims({ outDir, viewport = 390 } = {}) {
+export function generateImpeccableShims({ outDir, viewport = 390, root = repoRoot } = {}) {
   if (!outDir) throw new Error('outDir is required')
-  const resolvedOut = path.resolve(repoRoot, outDir)
+  const resolvedRoot = path.resolve(root)
+  const resolvedOut = path.resolve(resolvedRoot, outDir)
   const numericViewport = Number(viewport)
   if (!(numericViewport > 0)) throw new Error('viewport must be positive')
   const rpxRatio = numericViewport / 750
-  const app = JSON.parse(read('app.json'))
-  const appCss = convertWxss(read('app.wxss'), rpxRatio)
+  const app = JSON.parse(read('app.json', resolvedRoot))
+  const appCss = convertWxss(read('app.wxss', resolvedRoot), rpxRatio)
   mkdirSync(resolvedOut, { recursive: true })
 
   const written = []
@@ -169,14 +171,14 @@ export function generateImpeccableShims({ outDir, viewport = 390 } = {}) {
     const wxmlRel = `${route}.wxml`
     const wxssRel = `${route}.wxss`
     // sourceFiles 会把 import/template 展开进页面；这里同步登记共享模板的覆盖来源。
-    const rawWxml = readFileSync(path.join(repoRoot, wxmlRel), 'utf8')
+    const rawWxml = readFileSync(path.join(resolvedRoot, wxmlRel), 'utf8')
     for (const match of rawWxml.matchAll(/<import\b([^>]*)\/\s*>/gi)) {
       inlined.add(includePath(match[1], wxmlRel))
     }
-    const body = convertWxml(read(wxmlRel), wxmlRel, inlined)
+    const body = convertWxml(read(wxmlRel, resolvedRoot), wxmlRel, inlined, resolvedRoot)
     let pageCss = ''
     try {
-      pageCss = convertWxss(read(wxssRel), rpxRatio)
+      pageCss = convertWxss(read(wxssRel, resolvedRoot), rpxRatio)
     } catch {}
     const doc = [
       '<!doctype html>',
@@ -193,7 +195,7 @@ export function generateImpeccableShims({ outDir, viewport = 390 } = {}) {
     ].join('\n')
     const file = path.join(resolvedOut, route.replace(/^pages\//, '').replace(/\//g, '-') + '.html')
     writeFileSync(file, doc, 'utf8')
-    written.push(path.relative(repoRoot, file))
+    written.push(path.relative(resolvedRoot, file))
   }
   return { outDir: resolvedOut, viewport: numericViewport, files: written, inlined: [...inlined].sort() }
 }

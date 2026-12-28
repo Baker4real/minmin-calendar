@@ -926,15 +926,13 @@ test('bind page shows no green checkmark', () => {
 
 // ===== 装饰层与卡内控件 =====
 
-// 顶栏光斑和极光（基底、色团容器、每个色团）都是纯装饰，点按穿过它们落到下面的控件（issue #163）：
+// 顶栏光斑与墨玉底画布都是纯装饰，点按穿过它们落到下面的控件（issue #163）：
 // 装饰层一旦接住点按，下面控件的可点区域就被吃掉，触控目标落到下限以下
 test('ambient decorations cannot intercept taps on page controls', () => {
   for (const selector of [
     '.header-gradient::before',
     '.header-gradient::after',
-    '.page::before',
-    '.aurora',
-    '.aurora-bloom'
+    '.page::before'
   ]) {
     assert.equal(declsOf('app.wxss', selector)['pointer-events'], 'none', `${selector} must let taps reach navigation controls`)
   }

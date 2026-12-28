@@ -183,7 +183,6 @@ module.exports = {
   touchCancel: touchCancel
 }
 </wxs>
-  <include src="/pages/shared/aurora.wxml" />
 
   <template is="sharedNavbar" data="{{variant: 'home', title: '美少女的日历', pageObscured: pageObscured, syncStatusMounted: syncStatusMounted, syncStatusPhase: syncStatusPhase, refreshing: refreshing, syncStatusText: syncStatusText, showPairMark: roomPaired}}" />
 

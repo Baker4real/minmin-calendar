@@ -1,6 +1,5 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
-const recordEditRoute = require('../utils/recordEditRoute')
 
 let cycle = {}
 try {
@@ -218,117 +217,13 @@ test('buildPeriodPayload saves an ongoing record with only a start date and no i
   assert.equal(oneDay.status, 'known-end')
 })
 
-test('getPeriodStatus treats the explicit status as authoritative and interprets legacy data conservatively', () => {
-  assert.equal(cycle.getPeriodStatus({ status: 'ongoing', endDate: '' }), 'ongoing')
-  assert.equal(cycle.getPeriodStatus({ status: 'ongoing', endDate: '2026-06-10' }), 'ongoing')
-  assert.equal(cycle.getPeriodStatus({ status: 'unknown-end' }), 'unknown-end')
-  assert.equal(cycle.getPeriodStatus({ status: 'known-end', endDate: '2026-06-10' }), 'known-end')
-  // 旧记录：带合法结束日期视为已结束，缺结束日期保守解释为结束日期不详
-  assert.equal(cycle.getPeriodStatus({ startDate: '2026-06-01', endDate: '2026-06-05' }), 'known-end')
-  assert.equal(cycle.getPeriodStatus({ startDate: '2026-06-01', duration: 9 }), 'unknown-end')
+test('isPeriodStatus accepts only the three explicit period statuses', () => {
   assert.equal(cycle.isPeriodStatus('ongoing'), true)
+  assert.equal(cycle.isPeriodStatus('unknown-end'), true)
+  assert.equal(cycle.isPeriodStatus('known-end'), true)
   assert.equal(cycle.isPeriodStatus('finished'), false)
-})
-
-test('findOngoingPeriod returns the ongoing record and projectPeriodRange never invents future dates', () => {
-  const periods = [
-    { _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' },
-    { _id: 'p2', startDate: '2026-09-20', endDate: '', status: 'ongoing' },
-    { _id: 'p3', startDate: '2026-08-01', endDate: '', status: 'unknown-end' }
-  ]
-
-  assert.equal(cycle.findOngoingPeriod(periods)._id, 'p2')
-  assert.equal(cycle.findOngoingPeriod(periods.slice(0, 1)), null)
-
-  // 进行中投影开始日至今天；结束日期不详只投已知开始日；已知结束保持含首尾
-  assert.deepEqual(
-    cycle.projectPeriodRange(periods[1], '2026-09-24'),
-    { startDate: '2026-09-20', endDate: '2026-09-24', status: 'ongoing' }
-  )
-  assert.deepEqual(
-    cycle.projectPeriodRange(periods[2], '2026-09-24'),
-    { startDate: '2026-08-01', endDate: '2026-08-01', status: 'unknown-end' }
-  )
-  assert.deepEqual(
-    cycle.projectPeriodRange(periods[0], '2026-09-24'),
-    { startDate: '2026-06-01', endDate: '2026-06-05', status: 'known-end' }
-  )
-  // 开始日期晚于今天的进行中数据不投影未来
-  assert.equal(cycle.projectPeriodRange({ startDate: '2026-09-30', status: 'ongoing' }, '2026-09-24'), null)
-})
-
-test('periodCoverage entry destinations create an ended empty-end record before ongoing start and open covered owners', () => {
-  assert.equal(typeof cycle.decidePeriodRecordForDate, 'function')
-
-  const today = '2026-06-26'
-  const finished = { _id: 'finished', startDate: '2026-06-01', endDate: '2026-06-05', status: 'known-end' }
-  const ongoing = { _id: 'ongoing', startDate: '2026-06-20', endDate: '', status: 'ongoing' }
-
-  // 被覆盖的日子先问归属：另一条已结束记录覆盖时，不再被进行中记录抢走去向。
-  const covered = cycle.decidePeriodRecordForDate([finished, ongoing], '2026-06-03', { today })
-  assert.equal(covered.action, 'open')
-  assert.equal(covered.reason, 'coverage')
-  assert.equal(covered.record._id, 'finished')
-  assert.equal(covered.startDate, '2026-06-01')
-  assert.equal(Object.hasOwn(covered, 'notice'), false)
-
-  const duringOngoing = cycle.decidePeriodRecordForDate([finished, ongoing], '2026-06-22', { today })
-  assert.equal(duringOngoing.action, 'open')
-  assert.equal(duringOngoing.reason, 'ongoing')
-  assert.equal(duringOngoing.record._id, 'ongoing')
-  assert.equal(Object.hasOwn(duringOngoing, 'notice'), false)
-
-  // 进行中开始日之前的未覆盖日按所选日新建，沿用过去日期的已结束、空结束日默认值。
-  const earlierBlank = cycle.decidePeriodRecordForDate([finished, ongoing], '2026-06-10', { today })
-  assert.deepEqual(
-    {
-      action: earlierBlank.action,
-      startDate: earlierBlank.startDate,
-      record: earlierBlank.record
-    },
-    { action: 'create', startDate: '2026-06-10', record: null }
-  )
-  assert.equal(Object.hasOwn(earlierBlank, 'notice'), false)
-  assert.equal(Object.hasOwn(earlierBlank, 'ongoingNotice'), false)
-  const form = recordEditRoute.parsePeriodEditOptions({ startDate: earlierBlank.startDate }, { today })
-  assert.equal(form.status, 'known-end')
-  assert.equal(form.endDate, '')
-
-  const insideFinished = cycle.decidePeriodRecordForDate([finished], '2026-06-03', { today })
-  assert.equal(insideFinished.action, 'open')
-  assert.equal(insideFinished.record._id, 'finished')
-  assert.equal(Object.hasOwn(insideFinished, 'notice'), false)
-
-  const freeDay = cycle.decidePeriodRecordForDate([finished], '2026-06-10', { today })
-  assert.deepEqual(
-    {
-      action: freeDay.action,
-      startDate: freeDay.startDate,
-      record: freeDay.record
-    },
-    { action: 'create', startDate: '2026-06-10', record: null }
-  )
-})
-
-test('period record projection crosses months and keeps an unknown end on its start day', () => {
-  const today = '2026-06-26'
-  const crossMonth = {
-    _id: 'cross',
-    startDate: '2026-01-30',
-    endDate: '2026-02-02',
-    status: 'known-end'
-  }
-  assert.equal(cycle.decidePeriodRecordForDate([crossMonth], '2026-01-30', { today }).record._id, 'cross')
-  assert.equal(cycle.decidePeriodRecordForDate([crossMonth], '2026-01-31', { today }).record._id, 'cross')
-  assert.equal(cycle.decidePeriodRecordForDate([crossMonth], '2026-02-01', { today }).record._id, 'cross')
-  assert.equal(cycle.decidePeriodRecordForDate([crossMonth], '2026-02-02', { today }).record._id, 'cross')
-  assert.equal(cycle.decidePeriodRecordForDate([crossMonth], '2026-01-29', { today }).action, 'create')
-  assert.equal(cycle.decidePeriodRecordForDate([crossMonth], '2026-02-03', { today }).startDate, '2026-02-03')
-
-  const unknownEnd = { _id: 'unknown', startDate: '2026-08-12', endDate: '', status: 'unknown-end' }
-  assert.equal(cycle.decidePeriodRecordForDate([unknownEnd], '2026-08-12', { today }).record._id, 'unknown')
-  assert.equal(cycle.decidePeriodRecordForDate([unknownEnd], '2026-08-13', { today }).action, 'create')
-  assert.equal(cycle.decidePeriodRecordForDate([unknownEnd], '2026-09-12', { today }).action, 'create')
+  assert.equal(cycle.isPeriodStatus(''), false)
+  assert.equal(cycle.isPeriodStatus(undefined), false)
 })
 
 test('decoratePeriod exposes ongoing and unknown-end status copy instead of a blank date', () => {

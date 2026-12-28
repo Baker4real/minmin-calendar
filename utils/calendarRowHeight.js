@@ -206,7 +206,6 @@ module.exports = {
   computeCalendarRowHeight,
   calendarCellContentMinRpx: cellContentMinRpx,
   CALENDAR_ROW_CAP_RPX: ROW_CAP_RPX,
-  CALENDAR_ROW_FLOOR_PX: ROW_FLOOR_PX,
   // 同一份账本，供样式测试逐项核对 CSS
   CALENDAR_LEDGER: {
     firstScreenRpx: FIRST_SCREEN_RPX,

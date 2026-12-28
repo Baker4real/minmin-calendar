@@ -536,46 +536,6 @@ function buildJoinOutcomeForExistingMember(room, { openid, roomCode }) {
   return { code: -5, msg: '你已加入其他房间，请先解除绑定后再加入新房间', roomCode: room.roomCode || '' }
 }
 
-function isExpectedCreatedRoom(room, { openid, roomCode }) {
-  return Boolean(
-    room &&
-    room._id &&
-    room.roomCode === roomCode &&
-    room.createdBy === openid &&
-    room.status === 'waiting'
-  )
-}
-
-function isExpectedJoinedRoom(room, { openid, roomCode, roomId }) {
-  return Boolean(
-    room &&
-    room._id === roomId &&
-    isSameRoomCode(room, roomCode) &&
-    room.partnerOpenid === openid &&
-    room.status === 'paired'
-  )
-}
-
-function getCreatedRoomId(result) {
-  return result && (result._id || result.id)
-}
-
-function getUpdatedCount(result) {
-  if (!result) return null
-  if (typeof result.updated === 'number') return result.updated
-  if (typeof result.modified === 'number') return result.modified
-  if (result.stats && typeof result.stats.updated === 'number') return result.stats.updated
-  return null
-}
-
-function getRemovedCount(result) {
-  if (!result) return 0
-  if (typeof result.removed === 'number') return result.removed
-  if (typeof result.deleted === 'number') return result.deleted
-  if (result.stats && typeof result.stats.removed === 'number') return result.stats.removed
-  return 0
-}
-
 function isDuplicateRoomCodeError(error) {
   const text = [
     error && error.errCode,
@@ -590,22 +550,6 @@ function isDuplicateRoomCodeError(error) {
 
   return /duplicate|duplicated|E11000|dup key|唯一|重复/i.test(text) &&
     /roomCode|room_code|room\s*code|房间码/i.test(text)
-}
-
-function isDuplicateMemberLockError(error) {
-  const text = [
-    error && error.errCode,
-    error && error.code,
-    error && error.errMsg,
-    error && error.message,
-    error && error.index,
-    error && error.indexName,
-    error && error.keyPattern,
-    error && error.keyValue
-  ].map(stringifyErrorValue).join(' ')
-
-  return /duplicate|duplicated|E11000|dup key|唯一|重复/i.test(text) &&
-    /roomMembers|room_members|openid|_id/i.test(text)
 }
 
 function stringifyErrorValue(value) {
@@ -638,9 +582,6 @@ function normalizeRoomCode(value) {
 module.exports = {
   createRoomMembershipLifecycle,
   createRandomRoomCode,
-  getCreatedRoomId,
-  getUpdatedCount,
-  isDuplicateMemberLockError,
   isDuplicateRoomCodeError,
   normalizeRoomCode
 }

@@ -133,11 +133,6 @@ page {
   pointer-events: none;
   z-index: 0;
 }
-/* 兼容分票迁移中的背景挂点，任何装饰均不接收点按。 */
-.aurora,
-.aurora-bloom {
-  pointer-events: none;
-}
 
 /* 页面只淡入，不给固定画布的祖先添加 transform。 */
 @keyframes fadeIn {

@@ -296,7 +296,6 @@ module.exports = {
   formatDate,
   parseDate,
   isValidDateString,
-  MONTH_SWIPE_MIN_PX,
   decideMonthSwipe,
   normalizeDateRange,
   getDaysInMonth,

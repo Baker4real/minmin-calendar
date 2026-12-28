@@ -36,15 +36,15 @@ function discoverDefaultLauncher() {
   return ''
 }
 
-function collectWxml(target) {
-  const absolute = path.resolve(repoRoot, target)
+function collectWxml(target, root) {
+  const absolute = path.resolve(root, target)
   if (!existsSync(absolute)) fail(`Target does not exist: ${target}`)
   const stat = statSync(absolute)
   if (stat.isFile()) return absolute.endsWith('.wxml') ? [absolute] : []
   const files = []
   for (const entry of readdirSync(absolute, { withFileTypes: true })) {
     const child = path.join(absolute, entry.name)
-    if (entry.isDirectory()) files.push(...collectWxml(child))
+    if (entry.isDirectory()) files.push(...collectWxml(child, root))
     else if (entry.isFile() && child.endsWith('.wxml')) files.push(child)
   }
   return files
@@ -70,15 +70,16 @@ function invokeDetector(launcher, scanTarget) {
   return spawnSync(launcher, detectorArgs, { encoding: 'utf8' })
 }
 
+const root = args.root ? path.resolve(repoRoot, args.root) : repoRoot
 const target = args.target || 'pages'
 const launcher = args.launcher || process.env.IMPECCABLE_LAUNCHER || discoverDefaultLauncher()
 if (!launcher) fail('Pass --launcher or set IMPECCABLE_LAUNCHER')
-const sourceWxml = collectWxml(target)
+const sourceWxml = collectWxml(target, root)
 if (sourceWxml.length === 0) fail(`No WXML markup found under target: ${target}`)
 
 const outDir = args.out ? path.resolve(repoRoot, args.out) : defaultOutDir()
 const viewport = Number(args.viewport || 390)
-const generated = generateImpeccableShims({ outDir, viewport })
+const generated = generateImpeccableShims({ root, outDir, viewport })
 const result = invokeDetector(path.resolve(repoRoot, launcher), generated.outDir)
 if (result.error) fail(`Detector could not start: ${result.error.message}`)
 if (result.status !== 0 && result.status !== 2) {

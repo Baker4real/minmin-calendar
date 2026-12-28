@@ -30,25 +30,8 @@ const SHARED_DIRECTION_BUDGET = {
   'pages/shared/confirmation-sheet.wxml': ['pages/index/vinylTouch.wxs']
 }
 
-// 护栏 4 棘轮预算：待 #358 删除或收私的零生产调用导出（绝不移入 DEAD_EXPORT_EXEMPT）。
-const DEAD_EXPORT_BUDGET = {
-  'cloudfunctions/_shared/roomMembershipLifecycle.js': [
-    'getCreatedRoomId',
-    'getUpdatedCount',
-    'isDuplicateMemberLockError'
-  ],
-  'utils/calendarRowHeight.js': ['CALENDAR_ROW_FLOOR_PX'],
-  'utils/cycle.js': [
-    'SYMPTOM_GROUPS',
-    'decidePeriodRecordForDate',
-    'findOngoingPeriod',
-    'formatPredictionRange',
-    'getPeriodStatus',
-    'projectPeriodRange'
-  ],
-  'utils/util.js': ['MONTH_SWIPE_MIN_PX'],
-  'utils/wxPrompts.js': ['modal']
-}
+// 护栏 4 棘轮预算：已由 #358 清零，任何新增无生产调用导出立即红灯（绝不移入 DEAD_EXPORT_EXEMPT）。
+const DEAD_EXPORT_BUDGET = {}
 
 // 护栏 4 显式例外：经实测核清的公开契约枚举或测试/投影 seam，按「文件 → 导出键 → 理由」登记。
 const DEAD_EXPORT_EXEMPT = {
