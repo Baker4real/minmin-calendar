@@ -20,7 +20,7 @@ intent: "连接与资源诊断、官方 CLI/MCP 入口及 GUI 验收边界"
 | `DevTools loaded project.config.json` 为 FAIL | 开发者工具还在用旧配置：关闭并重新打开项目后重跑。SKIP 表示没找到本项目的状态文件，先在开发者工具里打开项目。 |
 | CLI 未确认登录或超时 | 检查 IDE 登录与服务端口；脚本 10 秒后退出，保留诊断摘要。偶发瞬态退出码 `4294967295` / `-1` 时预检自动重试 1 次（恢复时打印 `note`），业务退出码（如 `10`）仍立即失败。 |
 | CLI 正常，9420 未监听 | 运行下面的 `auto` 命令一次；若仍停在 preparing，使用 MCP 备用路径。 |
-| 9420 已监听 | 运行 `devtoolsCapture.mjs --ws`；握手超过 15 秒即失败，转 MCP。 |
+| 9420 已监听 | 运行 `npm run devtools:standin`（或使用 `withStandin`）；握手超过 15 秒即失败，转 MCP。 |
 | `DevTools project window` 为 FAIL，或 CLI 与 9420 都正常、截图却报 `fail to capture screenshot` 或等 `.page` 渲染超时 | 项目窗口最小化时截图会失败（2026-11-04 实测）：请维护者还原窗口，重跑预检后再截。最小化只挡截图，页面数据、选择器查询和元素 tap 照常（2026-11-14 用 automator、11-15 用 MCP 的 `getData`、`querySelectorAll` 实测）；只需核对运行态时不必等还原，用 MCP 的 `automation_page_action` 读数据、数元素，`automation_element_action` 点元素，截图在交付报告里记为未验证。窗口正常仍失败时，看是否有别的程序窗口挡住模拟器区域，同样请维护者处理；还失败就停下，报失败行和截图目录。`SKIP` 若报 `shell-cannot-observe-desktop`，说明当前非交互子 shell 看不到任何桌面窗口（`MainWindowHandle=0`），需由交互桌面或维护者确认窗口可见性；报 `no matching DevTools window found` 则先在开发者工具里打开项目（若点击项目仍无窗口弹起，排查滞留隐藏/最小化窗口并先 `devtools:cli -- close` 再 `open`）。本机排查记录见知识库「微信开发者工具 CLI 自动化验收环境坑」。 |
 | 页面切换后真实鼠标点击无反应，selector tap 与导航 API 正常，鼠标移出再移回模拟器即恢复 | 这是 DevTools 模拟器的鼠标/触摸模式状态问题（2026-11-24 维护者再次确认），不要据此给业务按钮加兼容层。先把鼠标移出再移回恢复；反复出现时重开项目并核对官方更新说明。官方 `2.02.2609240 Stable` 明确修复“模拟器需要 touch 两次才能生效”，本机已于 2026-11-24 切换并由维护者连续实点验收正常。永久运行时补丁必须另行取得明确授权，按官方安装物白名单、完整备份与真实坐标验收执行；无法验收就回滚，不把 selector 通过当作补丁有效。 |
 | `Latest app launch loaded a page` 报 `without loading a page`，或 console 报 `routeDone with a webviewId N is not found` | 最近一次逻辑层启动只跑了 `App onLaunch`，没加载任何页面；CLI 和 9420 照常应答，页面逻辑却要到下一次编译才恢复。常见于开发者工具刚启动的一分钟内（2026-11-07 实测）。等调试面板加载完，在开发者工具里点一次「编译」后重跑预检。SKIP 表示日志里还没有启动记录，或启动不到 5 秒还没写页面记录（日志每 3 秒落盘），稍后重跑。排查记录见知识库「微信开发者工具重载竞态与基础库本地补丁」。 |
@@ -33,7 +33,7 @@ intent: "连接与资源诊断、官方 CLI/MCP 入口及 GUI 验收边界"
 
 ```powershell
 npm run devtools:cli -- auto --project 'D:\agents\projects\敏敏子日历' --port 9420 --timeout 15000
-node tests/devtoolsCapture.mjs --ws ws://127.0.0.1:9420 --states 'home,home:legend'
+npm run devtools:standin -- --demo --ws ws://127.0.0.1:9420
 ```
 
 `--trust-project` 是自动化首次连接所需参数。CLI 的服务端口和 automator 的 9420 是不同通路；开启服务端口不保证 9420 会监听。不要因 `auto` 卡住而把业务代码改成兜底逻辑。
@@ -125,9 +125,9 @@ JSON-RPC error、`isError`、结构化或文本 JSON 中的 `success:false`、�
 
 `npm run test:hit` 从当前 WXML 提取导航栏，从 WXSS 提取相应规则，在 Chromium 的 320、375、390、430 宽度按坐标点击按钮中心，并验证原标题与 paired 标题＋双心整体居中、保持原槽位。每种宽度随后恢复装饰层拦截，必须观察到点击失效，证明检查能捕获原故障。截图和实际 viewport 保存到 `.scratch/coordinate-hit/`，每次运行覆盖上一次；截图偶发失败时打印 WARN 并重试一次，第二次仍失败则本次检查失败。这验证 CSS 命中，不模拟微信布局引擎或完整页面流程。
 
-`devtoolsCapture.mjs` 在已渲染的 `.page` 出现后截图，将微信 `systemInfo` 的实际 `windowWidth/windowHeight`、页面路径、具名状态、日历密度、采集时间和 `captureToolVersion` 追加到截图目录的 `captures.jsonl`。`source` 只表示采集时磁盘中 `app.*`、`pages/**`、`utils/**` 的 SHA-256 指纹，不单独证明模拟器加载了同一版。当前 version 2 另带 `runtime`；只有磁盘一致、本轮预期 nonce 相同、规范绝对 worktree 相同且从实际 ws URL 解析出的端口相同，才是 `current`。磁盘不同为 `stale`，没有磁盘指纹为 `historical-unbound`，磁盘一致但缺少任一运行或来源绑定（包括旧版图）为 `runtime-unconfirmed`；后三者都不能作为当前版本验收。current-only 接口统一接收 `createCaptureEvidenceContext({ projectPath, runtimeProof, wsEndpoint })` 的上下文，不能只传指纹冒充 current。MCP `--preflight` 同样报告实际视口；截图尺寸或机型名称不能证明逻辑视口。
+统一替身采集入口 `tests/tools/devtoolsStandin.mjs`（`npm run devtools:standin` 与 `withStandin`）在已渲染的 `.page` 出现并通过替身隔离检查后截图，将微信 `systemInfo` 的实际 `windowWidth/windowHeight`、页面路径、具名状态、日历密度、采集时间和 `captureToolVersion` 追加到截图目录的 `captures.jsonl`。`source` 只表示采集时磁盘中 `app.*`、`pages/**`、`utils/**` 的 SHA-256 指纹，不单独证明模拟器加载了同一版。当前 version 2 另带 `runtime`；只有磁盘一致、本轮预期 nonce 相同、规范绝对 worktree 相同且从实际 ws URL 解析出的端口相同，才是 `current`。磁盘不同为 `stale`，没有磁盘指纹为 `historical-unbound`，磁盘一致但缺少任一运行或来源绑定（包括旧版图）为 `runtime-unconfirmed`；后三者都不能作为当前版本验收。current-only 接口统一接收 `createCaptureEvidenceContext({ projectPath, runtimeProof, wsEndpoint })` 的上下文，不能只传指纹冒充 current。MCP `--preflight` 同样报告实际视口；截图尺寸或机型名称不能证明逻辑视口。
 
-需要当前版本证据时，先运行 `npm run devtools:runtime-proof -- prepare`，在当前 IDE 对本仓库完成编译，再运行 `node tests/devtoolsCapture.mjs --ws ws://127.0.0.1:9420 --states home --runtime-proof .scratch/runtime-probe.json`。若 `project.private.config.json` 的 `setting.ignoreDevUnusedFiles` 为 true，prepare 会临时设为 false 并把原值记入 proof，不再要求手工切换。prepare 以独占创建方式写入临时 `utils/__captureProbe.js`，自动包含新 nonce、业务源码指纹与规范绝对 `projectPath`；采集器从编译环境 require 此模块，截图前后回读并检查 nonce、worktree、源码和页面路径未变，不能通过 evaluate 人工赋值伪造通过。证据由采集器从实际 `--ws` 自动写入解析后的 `runtime.wsPort`，缺失、无效或与 current-only context 不同的端口直接拒绝。缺失、旧 nonce、不同 worktree 或源码变化同样拒绝登记。未传 proof 时仍可采集定位图，但明确记为运行版本未确认。
+需要当前版本证据时，先运行 `npm run devtools:runtime-proof -- prepare`，在当前 IDE 对本仓库完成编译，再运行 `npm run devtools:standin -- --demo --ws ws://127.0.0.1:9420 --runtime-proof .scratch/runtime-probe.json`（或在脚本中将 `runtimeProof` 传给 `withStandin` / `openStandin`）。若 `project.private.config.json` 的 `setting.ignoreDevUnusedFiles` 为 true，prepare 会临时设为 false 并把原值记入 proof，不再要求手工切换。prepare 以独占创建方式写入临时 `utils/__captureProbe.js`，自动包含新 nonce、业务源码指纹与规范绝对 `projectPath`；采集器从编译环境 require 此模块，截图前后回读并检查 nonce、worktree、源码和页面路径未变，不能通过 evaluate 人工赋值伪造通过。证据由采集器从实际 `--ws` 自动写入解析后的 `runtime.wsPort`，缺失、无效或与 current-only context 不同的端口直接拒绝。缺失、旧 nonce、不同 worktree 或源码变化同样拒绝登记。未传 proof 时仍可采集定位图，但明确记为运行版本未确认。
 
 采集后必须运行 `npm run devtools:runtime-proof -- clean`；若 prepare 改过 unused-file 过滤，clean 先恢复原值并保留其他私有配置，再只删除内容与本轮 proof 匹配的临时模块和证明文件，内容变动则拒绝清理；恢复失败时保留 proof 与探针供修正后重试。临时模块不参与业务指纹并被 git 忽略，完整验证的包内容检查会拒绝它的残留，防止进入发布。挑战证明本轮编译标记已进入运行环境，不替代页面状态、样式或关键交互验收。
 

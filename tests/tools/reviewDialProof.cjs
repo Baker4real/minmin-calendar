@@ -2,11 +2,10 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { readSource } = require('../sourceFiles')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlOpeningTags } = require('../wxmlTemplate')
 const { dateDialSurface, dialMarkup, paintDials } = require('./dateDialSurface.cjs')
-const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
-const { Jimp } = workspaceRequire(path.resolve(__dirname, '../..'))('jimp-modern')
+const { buildProofDocument, compileProofCss, loadJimp, loadProofWxss, withProofBrowser } = require('./jadePageProof.cjs')
+const Jimp = loadJimp()
 
 function reviewMarkup({ wxml, data }) {
   const start = wxml.indexOf('<view class="review-track"')
@@ -70,8 +69,10 @@ async function checkReview(page, width, css) {
     await native.tap('review-entry', { side: 'previous', date })
     assert.equal(native.data().selectedDate, date)
     capture(native)
-    await page.setContent('<style>body{margin:0}' + css + '</style><div class="page"><div class="content">' +
-      samples.map(sample => sample.html).join('') + '</div></div>')
+    await page.setContent(buildProofDocument({
+      css,
+      body: '<div class="page"><div class="content">' + samples.map(sample => sample.html).join('') + '</div></div>'
+    }))
     await page.evaluate(paintDials, samples)
     await page.evaluate(async () => {
       await Promise.all(document.getAnimations().map(animation => animation.finished))
@@ -183,20 +184,17 @@ async function checkReview(page, width, css) {
 }
 
 async function main() {
-  const root = path.resolve(__dirname, '../..')
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-  const browser = await workspaceRequire(root)('playwright').chromium.launch({ headless: true })
-  try {
+  const baseWxss = loadProofWxss(['app.wxss', 'pages/index/index.wxss'])
+  await withProofBrowser(async browser => {
     for (const width of [320, 375, 390, 430]) {
-      const css = ['app.wxss', 'pages/index/index.wxss'].map(file => readSource(path.join(root, file)))
-        .join('\n').replace(/^page\s*\{/gm, 'body {').replace(/(\d+(?:\.\d+)?)rpx/g, (_, n) => `${n * width / 750}px`)
+      const css = compileProofCss(baseWxss, width)
       const page = await browser.newPage({ viewport: { width, height: 932 } })
       try {
         const hits = await checkReview(page, width, css)
         console.log('PASS reviewDialProof', width + 'px', JSON.stringify(hits))
       } finally { await page.close() }
     }
-  } finally { await browser.close() }
+  })
 }
 
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1 })

@@ -383,3 +383,52 @@ test('recoverStaleRun clears orphaned synthetic ABC123 room only when --restore 
   assert.equal(orphan.stats().disconnected, 1)
   assert.equal(orphan.stats().relaunched, 1)
 })
+
+test('devtoolsStandin facade preserves full public export contract across its three internal modules', async () => {
+  const facade = await loadModule('tests/tools/devtoolsStandin.mjs')
+  const automator = await loadModule('tests/tools/standinAutomator.mjs')
+  const stub = await loadModule('tests/tools/standinStub.mjs')
+  const session = await loadModule('tests/tools/standinSession.mjs')
+
+  assert.equal(facade.FAKE_ROOM_CODE, 'ABC123')
+  assert.equal(facade.FAKE_ROOM_CODE, stub.FAKE_ROOM_CODE)
+  assert.equal(facade.StandinAbort, automator.StandinAbort)
+  assert.equal(facade.assertStandinRestored, stub.assertStandinRestored)
+  assert.equal(facade.defaultRecords, stub.defaultRecords)
+  assert.equal(facade.StandinSession, session.StandinSession)
+  assert.equal(facade.openStandin, session.openStandin)
+  assert.equal(facade.withStandin, session.withStandin)
+  assert.equal(facade.recoverStaleRun, session.recoverStaleRun)
+  assert.equal(fs.existsSync(path.join(repo, 'tests', 'devtoolsCapture.mjs')), false, 'legacy devtoolsCapture.mjs must stay retired')
+
+  // standinAutomator: bounded timeout & filename sanitization
+  await assert.rejects(
+    automator.bounded(new Promise(() => {}), 15, 'probe'),
+    error => error instanceof automator.StandinTimeout && /probe timed out after 15ms/.test(error.message)
+  )
+  assert.equal(automator.sanitizeName('home:legend.png'), 'home_legend')
+  assert.throws(() => automator.sanitizeName(''), /required/)
+
+  // standinStub: scenario normalization, storage plan & salted order-independent hashing
+  const scenario = stub.resolveScenario({ room: 'waiting', density: 'compact', listFailure: 'periods' }, '2026-06-22')
+  assert.equal(scenario.room, 'waiting')
+  assert.equal(stub.stubConfig(scenario).failures['dataOp:list:periods'], 'network')
+  assert.deepEqual(stub.storagePlan(scenario), [
+    { k: 'roomCode', t: 'json', v: 'ABC123' },
+    { k: 'roomStatusSeen', t: 'json', v: 'waiting' },
+    { k: 'calendarDensity', t: 'json', v: 'compact' }
+  ])
+  assert.throws(() => stub.normalizeRecords({ periods: [{ _id: 'real-1' }], memories: [] }), /must start with "standin-"/)
+  const h1 = stub.hashEntries([{ k: 'b', t: 'json', v: 2 }, { k: 'a', t: 'json', v: 1 }], 'salt-1')
+  const h2 = stub.hashEntries([{ k: 'a', t: 'json', v: 1 }, { k: 'b', t: 'json', v: 2 }], 'salt-1')
+  const h3 = stub.hashEntries([{ k: 'a', t: 'json', v: 1 }, { k: 'b', t: 'json', v: 2 }], 'salt-2')
+  assert.equal(h1, h2)
+  assert.notEqual(h1, h3)
+
+  // standinSession: CLI arg parser supports --demo, --runtime-proof, --ws, --out and --restore
+  assert.deepEqual(
+    session.parseStandinCliArgs(['--demo', '--simulate-reset', '--runtime-proof', '.scratch/runtime-probe.json', '--ws', 'ws://127.0.0.1:9420']),
+    { demo: true, 'simulate-reset': true, 'runtime-proof': '.scratch/runtime-probe.json', ws: 'ws://127.0.0.1:9420' }
+  )
+  assert.deepEqual(session.parseStandinCliArgs(['--restore']), { restore: true })
+})

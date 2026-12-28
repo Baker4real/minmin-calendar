@@ -1,15 +1,13 @@
 // Offline Chromium proof. Replay the Page's graphics commands in the expanded WXML sheet.
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { readSource } = require('../sourceFiles')
-const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
+const { buildProofDocument, compileProofCss, loadJimp, loadProofWxss, withProofBrowser } = require('./jadePageProof.cjs')
 const { vinylSurface } = require('./monthlyVinylSurface.cjs')
 const { markup } = require('./monthlyRecapProof.cjs')
 const jadeCalendar = require('../fixtures/jade-calendar.cjs')
 const root = path.resolve(__dirname, '../..')
-const local = workspaceRequire(root)
-const { Jimp } = local('jimp-modern')
-const css = ['app.wxss', 'pages/index/index.wxss'].map(file => readSource(path.join(root, file))).join('\n')
+const Jimp = loadJimp()
+const baseWxss = loadProofWxss(['app.wxss', 'pages/index/index.wxss'])
 const output = path.join(root, '.scratch/monthly-vinyl')
 const ratio = 3
 
@@ -27,8 +25,12 @@ async function show(page, name, options) {
     size = surface.canvas.width
   } finally { surface.app.teardown() }
   await page.emulateMedia({ reducedMotion: reducedMotion ? 'reduce' : 'no-preference' })
-  const style = css.replace(/^page\s*\{/gm, 'body{').replace(/(-?[\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
-  await page.setContent(`<style>${style}body{margin:0}</style><div class="page page-obscured recap-open">${before}</div>`)
+  const style = compileProofCss(baseWxss, width)
+  await page.setContent(buildProofDocument({
+    css: style,
+    overrideCss: 'body{margin:0}',
+    body: `<div class="page page-obscured recap-open">${before}</div>`
+  }))
   await page.evaluate(async () => {
     await document.fonts.ready
     await Promise.all(document.getAnimations().map(animation => animation.finished))
@@ -196,9 +198,7 @@ function junePixels(sample) {
 }
 
 async function main() {
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-  const browser = await local('playwright').chromium.launch({ headless: true })
-  try {
+  await withProofBrowser(async browser => {
     for (const width of [320, 375, 390, 430]) {
       const page = await browser.newPage({ viewport: { width, height: 800 }, deviceScaleFactor: ratio })
       const june = await show(page, 'june', { width })
@@ -253,7 +253,7 @@ async function main() {
       }
       await page.close()
     }
-  } finally { await browser.close() }
+  })
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })
