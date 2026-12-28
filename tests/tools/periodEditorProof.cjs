@@ -4,15 +4,16 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 const { createMiniProgram } = require('../helpers/miniProgram')
-const { readRaw, readSource } = require('../sourceFiles')
-const { checkSegment, checkTextContrast } = require('./jadePageProof.cjs')
+const { readRaw } = require('../sourceFiles')
+const {
+  checkSegment, checkTextContrast, buildProofDocument, compileProofCss, loadProofWxss, withProofBrowser
+} = require('./jadePageProof.cjs')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlOpeningTags } = require('../wxmlTemplate')
-const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const out = path.join(root, '.scratch', 'period-editor')
 const route = 'pages/period/edit/edit'
-const css = (readSource('app.wxss') + readSource(route + '.wxss')).replace(/^page\s*\{/gm, 'body {')
+const css = loadProofWxss(['app.wxss', route + '.wxss'])
 const source = readRaw(route + '.wxml')
 const form = source.slice(source.indexOf('<view class="page safe-top'), source.indexOf('<template is="sharedBottomSheet"'))
 const shared = readRaw('pages/shared/nav-bar.wxml') + readRaw('pages/shared/form-controls.wxml')
@@ -183,7 +184,7 @@ async function replay(browser, width, height, report) {
     const capsule = app.wx.getMenuButtonBoundingClientRect()
     app.wx.getMenuButtonBoundingClientRect = () => ({ ...capsule, left: width - 10 - capsule.width, right: width - 10 })
     const editor = app.launch('/' + route + '?id=sample&startDate=2026-06-15&status=ongoing')
-    const style = css.replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
+    const style = compileProofCss(css, width)
     const choose = (handler, value) => app.dispatch(editor, handler, { currentTarget: { dataset: { value } } })
     const long = '今天早点休息一下。\n'.repeat(50)
     for (const state of states) {
@@ -201,7 +202,11 @@ async function replay(browser, width, height, report) {
       if (state === 'picker') await app.dispatch(editor, 'openStartDatePicker')
       await app.settle()
       const html = render(app.rendered(editor))
-      await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}textarea{font-family:inherit;resize:none}textarea::placeholder{color:var(--text-placeholder)}' + style + '</style>' + html)
+      await page.setContent(buildProofDocument({
+        resetCss: 'view{display:block}block{display:contents}textarea{font-family:inherit;resize:none}textarea::placeholder{color:var(--text-placeholder)}',
+        css: style,
+        body: html
+      }))
       const keyboard = state === 'focus' ? 260 : 0
       const metrics = await page.evaluate(measure, { state, keyboard, note: ['focus', 'blur', 'picker'].includes(state) ? long : '' })
       if (state === 'ongoing' || state.endsWith('-end')) await checkSegment(page.locator('.status-options'), 'coral')
@@ -223,17 +228,13 @@ async function replay(browser, width, height, report) {
 
 async function main() {
   fs.mkdirSync(out, { recursive: true })
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-  const browser = await workspaceRequire(root)('playwright').chromium.launch({ headless: true })
   const report = []
-  try {
+  await withProofBrowser(async browser => {
     for (const [width, height] of widths) await replay(browser, width, height, report)
     assert.equal(report.length, widths.length * states.length)
     fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(report, null, 2))
     console.log('PASS', report.length, 'period editor layouts:', out)
-  } finally {
-    await browser.close()
-  }
+  })
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })

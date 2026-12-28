@@ -4,18 +4,16 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { readSource } = require('../sourceFiles')
 const { renderWxmlAttribute, wxmlOpeningTags } = require('../wxmlTemplate')
 const jadeCalendar = require('../fixtures/jade-calendar.cjs')
-const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
+const { buildProofDocument, compileProofCss, loadJimp, loadProofWxss, withProofBrowser } = require('./jadePageProof.cjs')
 const { markup } = require('./monthlyRecapProof.cjs')
 const { vinylSurface, tag, wxml } = require('./monthlyVinylSurface.cjs')
 const root = path.resolve(__dirname, '../..')
 const output = path.join(root, '.scratch/vinyl-browse')
-const local = workspaceRequire(root)
-const css = ['app.wxss', 'pages/index/index.wxss'].map(read => readSource(read)).join('\n')
+const baseWxss = loadProofWxss(['app.wxss', 'pages/index/index.wxss'])
 const ratio = 3
-const { Jimp } = local('jimp-modern')
+const Jimp = loadJimp()
 
 function listen({ size, commands }) {
   const canvas = document.querySelector('.vinyl-canvas')
@@ -105,8 +103,12 @@ async function run(browser, width, fallback) {
   try {
     await surface.open()
     const lock = renderWxmlAttribute(wxmlOpeningTags(wxml).find(node => node.tag === 'page-meta').attrs['page-style'], data())
-    const styles = css.replace(/^page\s*\{/gm, 'body{').replace(/(-?[\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
-    await page.setContent(`<style>${styles}body{margin:0;${lock}}</style><div class="page page-obscured recap-open"><div style="height:1700px"></div>${markup(data())}</div>`)
+    const styles = compileProofCss(baseWxss, width)
+    await page.setContent(buildProofDocument({
+      css: styles,
+      overrideCss: `body{margin:0;${lock}}`,
+      body: `<div class="page page-obscured recap-open"><div style="height:1700px"></div>${markup(data())}</div>`
+    }))
     await page.evaluate(listen, { commands, size: canvas.width })
     await page.evaluate(() => Promise.all([document.fonts.ready, ...document.getAnimations().map(anim => anim.finished)]))
     const title = await measure('.sheet-drag-zone')
@@ -258,10 +260,8 @@ async function run(browser, width, fallback) {
 }
 
 async function main() {
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-  const browser = await local('playwright').chromium.launch({ headless: true })
   const results = []
-  try {
+  await withProofBrowser(async browser => {
     for (const width of [320, 375, 390, 430]) {
       for (const fallback of [false, true]) {
         const result = await run(browser, width, fallback)
@@ -270,7 +270,7 @@ async function main() {
       }
     }
     fs.writeFileSync(path.join(output, 'measurements.json'), JSON.stringify(results, null, 2))
-  } finally { await browser.close() }
+  })
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })

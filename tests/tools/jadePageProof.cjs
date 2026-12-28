@@ -1,11 +1,59 @@
-// Offline WXML replays use the packaged artwork from the same checkout as the page.
+// Shared offline Playwright proof harness: WXSS rewriting, rpx->px conversion,
+// HTML document shell assembly, Chromium launch, packaged artwork & contrast checks.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { readSource } = require('../sourceFiles')
 const { contrastRatio } = require('../contrast')
-const { workspaceRequire } = require('./playwrightBrowsers.cjs')
+const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 const root = path.resolve(__dirname, '../..')
+
+let cachedJimp = null
+
+function loadJimp() {
+  if (!cachedJimp) cachedJimp = workspaceRequire(root)('jimp-modern').Jimp
+  return cachedJimp
+}
+
+function rewritePageSelector(wxss) {
+  return String(wxss).replace(/^page\s*\{/gm, 'body {')
+}
+
+function rpxToPx(text, width) {
+  assert.ok(Number.isFinite(width) && width > 0, `proof viewport width must be positive, got ${width}`)
+  return String(text).replace(/(-?(?:\d+\.?\d*|\.\d+))rpx/g, (_, n) => `${Number(n) * width / 750}px`)
+}
+
+function loadProofWxss(files) {
+  assert.ok(Array.isArray(files) && files.length > 0, 'loadProofWxss requires a non-empty array of WXSS paths')
+  return rewritePageSelector(
+    files.map(file => readSource(path.isAbsolute(file) ? file : path.join(root, file), 'utf8')).join('\n')
+  )
+}
+
+function compileProofCss(filesOrWxss, width) {
+  const base = Array.isArray(filesOrWxss) ? loadProofWxss(filesOrWxss) : rewritePageSelector(filesOrWxss)
+  return rpxToPx(base, width)
+}
+
+function buildProofDocument({ css = '', resetCss = '', overrideCss = '', body = '', doctype = true } = {}) {
+  const prefix = doctype ? '<!doctype html>' : ''
+  return `${prefix}<style>body{margin:0}${resetCss}${css}${overrideCss}</style>${body}`
+}
+
+function launchProofBrowser(options = {}) {
+  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
+  return workspaceRequire(root)('playwright').chromium.launch({ headless: true, ...options })
+}
+
+async function withProofBrowser(work, options = {}) {
+  const browser = await launchProofBrowser(options)
+  try {
+    return await work(browser)
+  } finally {
+    await browser.close()
+  }
+}
 
 function readBrandWxml(file) {
   const ribbon = fs.readFileSync(path.join(root, 'images/brand-ribbon.png')).toString('base64')
@@ -14,7 +62,7 @@ function readBrandWxml(file) {
 
 // Sample currentColor and the composited surface at the same point, including translucent tracks.
 async function checkTextContrast(locator) {
-  const { Jimp } = workspaceRequire(root)('jimp-modern')
+  const Jimp = loadJimp()
   const original = await locator.evaluate(node => {
     const style = node.getAttribute('style')
     node.style.webkitTextFillColor = 'transparent'
@@ -70,4 +118,16 @@ async function checkSegment(track, tone) {
   }
 }
 
-module.exports = { readBrandWxml, checkSegment, checkTextContrast }
+module.exports = {
+  readBrandWxml,
+  checkSegment,
+  checkTextContrast,
+  rewritePageSelector,
+  rpxToPx,
+  loadProofWxss,
+  compileProofCss,
+  buildProofDocument,
+  launchProofBrowser,
+  withProofBrowser,
+  loadJimp
+}

@@ -3,15 +3,16 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createMiniProgram } = require('../helpers/miniProgram')
-const { readSource, readRaw } = require('../sourceFiles')
-const { readBrandWxml, checkTextContrast } = require('./jadePageProof.cjs')
+const { readRaw } = require('../sourceFiles')
+const {
+  readBrandWxml, checkTextContrast, buildProofDocument, compileProofCss, loadJimp, loadProofWxss, rpxToPx, withProofBrowser
+} = require('./jadePageProof.cjs')
 const { evaluateWxmlExpression, renderWxmlAttribute, wxmlOpeningTags } = require('../wxmlTemplate')
-const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const out = path.join(root, '.scratch', 'memory-letter')
 const route = 'pages/memory/edit/edit'
-const css = (readSource('app.wxss') + readSource(route + '.wxss')).replace(/^page\s*\{/gm, 'body {')
+const css = loadProofWxss(['app.wxss', route + '.wxss'])
 const expanded = readBrandWxml(route + '.wxml')
 const form = expanded.match(/<view class="page safe-top[\s\S]*?(?=<view [^>]*class="sheet-host )/)[0]
 const calls = wxmlOpeningTags(readRaw(route + '.wxml') + readRaw('pages/shared/form-controls.wxml'))
@@ -130,7 +131,7 @@ async function replay(browser, width, height) {
     assert.ok(opacityMatch, 'footer silk ribbon SVG declares group opacity')
     const ribbonOpacity = Number(opacityMatch[1])
     assert.ok(ribbonOpacity >= 0.3 && ribbonOpacity <= 0.4, `footer ribbon opacity ${ribbonOpacity} outside toned-down range 0.30-0.40`)
-    const style = css.replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
+    const style = compileProofCss(css, width)
     const long = '傍晚的风吹过河岸。\n'.repeat(50)
     const results = {}
     for (const [name, note, keyboard = 0, blur = false] of [
@@ -142,8 +143,12 @@ async function replay(browser, width, height) {
       else if (blur) await app.dispatch(editor, 'onNoteBlur')
       await app.dispatch(editor, 'onNoteInput', { detail: { value: note } })
       await app.settle()
-      const html = render(app.rendered(editor)).replace(/([\d.]+)rpx/g, (_, n) => n * width / 750 + 'px')
-      await page.setContent('<!doctype html><style>body{margin:0}view{display:block}block{display:contents}textarea{font-family:inherit;resize:none}textarea::placeholder{color:var(--text-placeholder)}' + style + '</style>' + html)
+      const html = rpxToPx(render(app.rendered(editor)), width)
+      await page.setContent(buildProofDocument({
+        resetCss: 'view{display:block}block{display:contents}textarea{font-family:inherit;resize:none}textarea::placeholder{color:var(--text-placeholder)}',
+        css: style,
+        body: html
+      }))
       results[name] = await page.evaluate(measure, {
         keyboard, note, noteMinHeightPx: app.rendered(editor).noteMinHeightPx, focused: Boolean(keyboard)
       })
@@ -153,7 +158,7 @@ async function replay(browser, width, height) {
           ratios.push(await checkTextContrast(page.locator(selector)))
         }
         results.empty.minContrast = Math.min(...ratios)
-        const { Jimp } = workspaceRequire(root)('jimp-modern')
+        const Jimp = loadJimp()
         const { bitmap } = await Jimp.read(await page.locator('.memory-letter-threads').screenshot())
         // An empty middle leaves two disconnected strips instead of a woven footer.
         // At toned-down opacity (~.36 vs legacy .58), green > 35 (bg #0A1B1B G=27 + 8) tracks the same weave edges.
@@ -186,13 +191,9 @@ async function replay(browser, width, height) {
 
 async function main() {
   fs.mkdirSync(out, { recursive: true })
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
-  const browser = await workspaceRequire(root)('playwright').chromium.launch({ headless: true })
-  try {
+  await withProofBrowser(async browser => {
     for (const [width, height] of [[320, 568], [375, 667], [390, 844], [430, 932]]) await replay(browser, width, height)
-  } finally {
-    await browser.close()
-  }
+  })
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })
