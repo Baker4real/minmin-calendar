@@ -3,7 +3,7 @@
 // 导致自定义导航栏顶进系统状态栏、底部 sheet/表单操作贴进手势区；统一由 JS 计算，
 // 经页面根节点的 CSS 变量注入（--safe-top、--nav-bar-height、--capsule-right、
 // --safe-bottom）。顶栏高度由状态栏和胶囊矩形推出，右侧让出胶囊宽度。
-const { getWindowWidth } = require('./wxWindow')
+const { getWindowWidth, getStatusBarHeight, getSafeBottomInset } = require('./wxWindow')
 
 let cachedSafeTop = null
 let cachedSafeBottom = null
@@ -24,17 +24,8 @@ function getSafeTop() {
 }
 
 function queryStatusBarHeight() {
-  try {
-    if (typeof wx.getWindowInfo === 'function') {
-      const info = wx.getWindowInfo()
-      if (info && info.statusBarHeight > 0) return info.statusBarHeight
-    }
-    const legacy = wx.getSystemInfoSync()
-    if (legacy && legacy.statusBarHeight > 0) return legacy.statusBarHeight
-  } catch (e) {
-    // 查询失败走兜底
-  }
-  return 44 // 约等于 88rpx 的通用兜底
+  const height = getStatusBarHeight()
+  return height !== null ? height : 44 // 约等于 88rpx 的通用兜底
 }
 
 // 底部安全区插入（px）。与顶部不同：底部插入在无手势区的设备上就是 0，
@@ -45,23 +36,8 @@ function getSafeBottom() {
 }
 
 function querySafeBottomInset() {
-  try {
-    if (typeof wx.getWindowInfo === 'function') {
-      const inset = readBottomInset(wx.getWindowInfo())
-      if (inset !== null) return inset
-    }
-    const legacyInset = readBottomInset(wx.getSystemInfoSync())
-    if (legacyInset !== null) return legacyInset
-  } catch (e) {
-    // 查询失败走兜底
-  }
-  return 0
-}
-
-function readBottomInset(info) {
-  if (!info || !info.safeArea || typeof info.screenHeight !== 'number') return null
-  const inset = info.screenHeight - info.safeArea.bottom
-  return inset > 0 ? Math.round(inset) : 0
+  const inset = getSafeBottomInset()
+  return inset !== null ? inset : 0
 }
 
 // 胶囊矩形与顶/底安全区走同一套运行时查询。

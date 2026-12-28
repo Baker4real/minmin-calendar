@@ -298,3 +298,48 @@ test('isMissingRecordFailure classifies structured, raw and translated missing-r
     console.error = originalError
   }
 })
+
+test('presentRoomAccessFailure maps structured RECORD_NOT_FOUND to canonical missing-record copy even when server copy changes, while keeping legacy fallback', () => {
+  const reworded = roomAccess.presentRoomAccessFailure({
+    kind: 'business-failure',
+    errorCode: 'RECORD_NOT_FOUND',
+    message: '目标已被同伴移走'
+  }, 'delete')
+  assert.deepEqual(reworded, {
+    mode: 'toast',
+    title: '删除失败',
+    content: '这条记录已经不在了，请返回列表查看',
+    action: 'none',
+    actionText: '',
+    result: {
+      kind: 'business-failure',
+      errorCode: 'RECORD_NOT_FOUND',
+      message: '这条记录已经不在了，请返回列表查看'
+    }
+  })
+  assert.equal(roomAccess.isMissingRecordFailure(reworded.result), true)
+
+  const opaque = roomAccess.presentRoomAccessFailure({
+    kind: 'business-failure',
+    errorCode: 'RECORD_NOT_FOUND',
+    message: '这次没有完成，请重试'
+  }, 'save')
+  assert.equal(opaque.content, '这条记录已经不在了，请返回列表查看')
+  assert.equal(opaque.result.errorCode, 'RECORD_NOT_FOUND')
+  assert.equal(roomAccess.isMissingRecordFailure(opaque.result), true)
+
+  const legacy = roomAccess.presentRoomAccessFailure({
+    kind: 'business-failure',
+    message: '记录不存在或无权删除'
+  }, 'delete')
+  assert.equal(legacy.content, '这条记录已经不在了，请返回列表查看')
+  assert.equal(roomAccess.isMissingRecordFailure(legacy.result), true)
+
+  const validation = roomAccess.presentRoomAccessFailure({
+    kind: 'business-failure',
+    errorCode: 'VALIDATION_ERROR',
+    message: '参数错误'
+  }, 'save')
+  assert.equal(validation.content, '参数错误')
+  assert.equal(roomAccess.isMissingRecordFailure(validation.result), false)
+})

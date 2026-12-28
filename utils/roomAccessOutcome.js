@@ -217,7 +217,9 @@ function presentRoomAccessFailure(outcome, operation) {
     }
   }
 
-  const content = presentUserFailure(outcome && outcome.message ? outcome.message : copy.title)
+  const content = isMissingRecordFailure(outcome)
+    ? USER_FAILURE_COPY.missing
+    : presentUserFailure(outcome && outcome.message ? outcome.message : copy.title)
   return {
     mode: home ? 'inline' : 'toast', title: copy.title, content,
     action: home ? 'retry' : 'none', actionText: home ? '重试' : '',

@@ -6,6 +6,9 @@ const FLOW_VALUES = new Set(['light', 'normal', 'heavy'])
 const SYMPTOM_VALUES = new Set(['cramps', 'headache', 'tired', 'mood', 'sleep', 'acne', 'cravings'])
 const PERIOD_STATUS_VALUES = new Set(['ongoing', 'unknown-end', 'known-end'])
 const MAX_NOTE_LENGTH = 500
+const RECORD_ERROR_CODES = {
+  RECORD_NOT_FOUND: 'RECORD_NOT_FOUND'
+}
 // 一次读取的条数：锁定的 SDK（@cloudbase/database 1.4.1 Query.get）未指定条数时只取 100 条，指定时单次最多 1000 条
 const LIST_PAGE_SIZE = 1000
 
@@ -62,7 +65,7 @@ function createRoomRecords({ db, serverDate, today, getOpenid }) {
 
     async update({ collection, roomCode, id, data }) {
       const existing = await findRecord(collection, roomCode, id)
-      if (!existing) return { code: -1, msg: '记录不存在或无权修改' }
+      if (!existing) return buildMissingRecordFailure('记录不存在或无权修改')
 
       const normalized = normalizeRecord(collection, data, { today: resolveToday() })
       if (normalized.code !== 0) return normalized
@@ -74,7 +77,7 @@ function createRoomRecords({ db, serverDate, today, getOpenid }) {
 
       const updateResult = await db.collection(collection).doc(id).update({ data: normalized.data })
       if (getUpdatedCount(updateResult) === 0 && !(await findRecord(collection, roomCode, id))) {
-        return { code: -1, msg: '记录不存在或无权修改' }
+        return buildMissingRecordFailure('记录不存在或无权修改')
       }
 
       if (collection === 'periods' && normalized.data.status === 'ongoing') {
@@ -98,7 +101,7 @@ function createRoomRecords({ db, serverDate, today, getOpenid }) {
 
     async remove({ collection, roomCode, id }) {
       const existing = await findRecord(collection, roomCode, id)
-      if (!existing) return { code: -1, msg: '记录不存在或无权删除' }
+      if (!existing) return buildMissingRecordFailure('记录不存在或无权删除')
 
       await db.collection(collection).doc(id).remove()
       return { code: 0 }
@@ -360,9 +363,18 @@ function stripReservedFields(rawData) {
   return data
 }
 
+function buildMissingRecordFailure(msg) {
+  return { code: -1, msg, errorCode: RECORD_ERROR_CODES.RECORD_NOT_FOUND }
+}
+
 function normalizeNote(note) {
   if (note === undefined || note === null) return ''
-  return String(note).slice(0, MAX_NOTE_LENGTH)
+  const text = String(note)
+  if (text.length <= MAX_NOTE_LENGTH) return text
+  // 与前端 500 字 UTF-16 截断一致：第 500 位置落在高代理（0xD800-0xDBFF）时退回 499，避免写入孤立代理半字
+  const lastCode = text.charCodeAt(MAX_NOTE_LENGTH - 1)
+  const end = lastCode >= 0xd800 && lastCode <= 0xdbff ? MAX_NOTE_LENGTH - 1 : MAX_NOTE_LENGTH
+  return text.slice(0, end)
 }
 
 function normalizeSymptoms(symptoms) {
