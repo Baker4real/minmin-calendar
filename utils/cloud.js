@@ -55,8 +55,10 @@ function createRoomDataClient(options = {}) {
         const repair = await session.repairCachedRoom(roomCode)
         return { kind: 'room-repair', roomCode, repair }
       }
+      const errorCode = typeof result.errorCode === 'string' ? result.errorCode.trim() : ''
       return {
         kind: 'business-failure',
+        ...(errorCode ? { errorCode } : {}),
         message: roomAccessOutcome.presentUserFailure(result.msg || '操作失败')
       }
     } catch (error) {

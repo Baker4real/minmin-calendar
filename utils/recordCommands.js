@@ -742,15 +742,16 @@ function handleFailureOutcome({ outcome, operation, wxApi, navigateToBind }) {
 }
 
 // 保存与删除遇可重试网络失败时共用对称回读核对入口（供编辑会话与后续首页快捷增删复用）。
-async function reconcileUnconfirmedMutation({ operation, outcome, refetch, reconcile }) {
+async function reconcileUnconfirmedMutation({ operation, outcome, refetch, reconcile, logger = console }) {
   if (operation !== 'save' && operation !== 'delete') return { outcome }
-  if (outcome.message) roomAccessOutcome.presentUserFailure(outcome.message)
+  const sink = logger && typeof logger.error === 'function' ? logger : console
+  if (outcome.message) sink.error(`[recordCommands] unconfirmed ${operation}:`, outcome.message)
   const reconciled = operation === 'save'
     ? await confirmUnconfirmedSave({ refetch, reconcile })
     : await confirmUnconfirmedDelete({ refetch, id: reconcile && reconcile.id })
   if (reconciled.refetchFailed) {
     const refetchMessage = reconciled.error && reconciled.error.message
-    if (refetchMessage) roomAccessOutcome.presentUserFailure(refetchMessage)
+    if (refetchMessage) sink.error(`[recordCommands] unconfirmed ${operation} refetch failed:`, refetchMessage)
   }
   if (operation === 'save') {
     if (reconciled.confirmed && reconciled.record) {

@@ -110,6 +110,81 @@ test('RoomRecords add returns the canonical Period record that was persisted', a
   assert.deepEqual(pickClientRecord(db.data.periods[0]), result.record)
 })
 
+test('RoomRecords clamps 500-character notes without splitting UTF-16 surrogate pairs on add and update', async () => {
+  const cases = [
+    {
+      label: '4-byte emoji straddling index 499/500 drops the split pair',
+      input: 'a'.repeat(499) + '😀',
+      expected: 'a'.repeat(499)
+    },
+    {
+      label: 'non-BMP CJK character straddling index 499/500 drops the split pair',
+      input: 'a'.repeat(499) + '𠮷',
+      expected: 'a'.repeat(499)
+    },
+    {
+      label: 'ZWJ composite emoji whose second surrogate pair straddles 499/500 leaves valid UTF-16',
+      input: 'a'.repeat(496) + '👨‍👩‍👧‍👦',
+      expected: 'a'.repeat(496) + '👨' + String.fromCodePoint(0x200d)
+    },
+    {
+      label: '4-byte emoji ending exactly at index 499 stays intact',
+      input: 'a'.repeat(498) + '😀',
+      expected: 'a'.repeat(498) + '😀'
+    },
+    {
+      label: '4-byte emoji ending at index 499 followed by overflow drops only the overflow',
+      input: 'a'.repeat(498) + '😀' + '溢',
+      expected: 'a'.repeat(498) + '😀'
+    },
+    {
+      label: 'BMP heart plus variation selector across 499/500 keeps the valid BMP heart',
+      input: 'a'.repeat(499) + '❤️',
+      expected: 'a'.repeat(499) + String.fromCodePoint(0x2764)
+    }
+  ]
+
+  for (const item of cases) {
+    const db = createFakeDb({
+      memories: [{ _id: 'm1', roomCode: 'ROOM01', date: '2026-06-20', note: 'old' }]
+    })
+    const records = createRoomRecords({ db, serverDate: () => SERVER_DATE, today: TODAY })
+
+    const addedPeriod = await records.add({
+      collection: 'periods',
+      roomCode: 'ROOM01',
+      openid: 'user-a',
+      data: {
+        startDate: '2026-06-10',
+        endDate: '2026-06-12',
+        status: 'known-end',
+        note: item.input
+      }
+    })
+    const updatedMemory = await records.update({
+      collection: 'memories',
+      roomCode: 'ROOM01',
+      id: 'm1',
+      data: {
+        date: '2026-06-20',
+        note: item.input
+      }
+    })
+
+    for (const [phase, persisted] of [
+      ['period add', addedPeriod.record.note],
+      ['period db', db.data.periods[0].note],
+      ['memory update', updatedMemory.record.note],
+      ['memory db', db.data.memories[0].note]
+    ]) {
+      assert.equal(persisted, item.expected, `${item.label} (${phase})`)
+      assert.equal(persisted.isWellFormed(), true, `${item.label} (${phase}) must remain valid UTF-16`)
+      const lastCode = persisted.charCodeAt(persisted.length - 1)
+      assert.equal(lastCode >= 0xd800 && lastCode <= 0xdbff, false, `${item.label} (${phase}) must not end with a lone high surrogate`)
+    }
+  }
+})
+
 test('RoomRecords rejects unknown Period record fields before writing', async () => {
   const db = createFakeDb()
   const records = createRoomRecords({ db, serverDate: () => SERVER_DATE })
@@ -251,7 +326,11 @@ test('RoomRecords update rejects a record deleted after the authorization lookup
     data: { date: '2026-06-24', note: 'new' }
   })
 
-  assert.deepEqual(result, { code: -1, msg: '记录不存在或无权修改' })
+  assert.deepEqual(result, {
+    code: -1,
+    msg: '记录不存在或无权修改',
+    errorCode: 'RECORD_NOT_FOUND'
+  })
   assert.equal(Object.hasOwn(result, 'record'), false)
   assert.deepEqual(db.data.memories, [])
 })
@@ -332,11 +411,68 @@ test('RoomRecords blocks cross-Room updates and removes', async () => {
     id: 'm1'
   })
 
-  assert.deepEqual(update, { code: -1, msg: '记录不存在或无权修改' })
-  assert.deepEqual(remove, { code: -1, msg: '记录不存在或无权删除' })
+  assert.deepEqual(update, {
+    code: -1,
+    msg: '记录不存在或无权修改',
+    errorCode: 'RECORD_NOT_FOUND'
+  })
+  assert.deepEqual(remove, {
+    code: -1,
+    msg: '记录不存在或无权删除',
+    errorCode: 'RECORD_NOT_FOUND'
+  })
   assert.deepEqual(db.data.memories, [
     { _id: 'm1', roomCode: 'OTHER', date: '2026-06-24', note: 'private' }
   ])
+})
+
+test('RoomRecords update and remove return structured RECORD_NOT_FOUND for missing Period and Memory records', async () => {
+  const db = createFakeDb()
+  const records = createRoomRecords({ db, serverDate: () => SERVER_DATE, today: TODAY })
+
+  const missingPeriodUpdate = await records.update({
+    collection: 'periods',
+    roomCode: 'ROOM01',
+    id: 'missing-period',
+    data: { startDate: '2026-06-10', endDate: '2026-06-12', status: 'known-end' }
+  })
+  const missingPeriodRemove = await records.remove({
+    collection: 'periods',
+    roomCode: 'ROOM01',
+    id: 'missing-period'
+  })
+  const missingMemoryUpdate = await records.update({
+    collection: 'memories',
+    roomCode: 'ROOM01',
+    id: 'missing-memory',
+    data: { date: '2026-06-20', note: 'updated' }
+  })
+  const missingMemoryRemove = await records.remove({
+    collection: 'memories',
+    roomCode: 'ROOM01',
+    id: 'missing-memory'
+  })
+
+  assert.deepEqual(missingPeriodUpdate, {
+    code: -1,
+    msg: '记录不存在或无权修改',
+    errorCode: 'RECORD_NOT_FOUND'
+  })
+  assert.deepEqual(missingPeriodRemove, {
+    code: -1,
+    msg: '记录不存在或无权删除',
+    errorCode: 'RECORD_NOT_FOUND'
+  })
+  assert.deepEqual(missingMemoryUpdate, {
+    code: -1,
+    msg: '记录不存在或无权修改',
+    errorCode: 'RECORD_NOT_FOUND'
+  })
+  assert.deepEqual(missingMemoryRemove, {
+    code: -1,
+    msg: '记录不存在或无权删除',
+    errorCode: 'RECORD_NOT_FOUND'
+  })
 })
 
 test('RoomRecords add stores an ongoing Period with an empty end date and no invented duration', async () => {

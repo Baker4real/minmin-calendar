@@ -422,6 +422,7 @@ test('RoomDataClient does not repair non-room failures when a structured error c
 
   assert.deepEqual(outcome, {
     kind: 'business-failure',
+    errorCode: 'VALIDATION_ERROR',
     message: '备注里不能填写“无权访问该房间”'
   })
   assert.deepEqual(roomSession.repairCalls, [])
@@ -438,8 +439,47 @@ test('RoomDataClient keeps room-code conflicts as business failures', async () =
 
   assert.deepEqual(outcome, {
     kind: 'business-failure',
+    errorCode: 'ROOM_CODE_CONFLICT',
     message: '房间码状态异常，请联系维护者'
   })
+  assert.deepEqual(roomSession.repairCalls, [])
+})
+
+test('RoomDataClient preserves structured errorCode on business-failure and omits it for legacy failures without one', async () => {
+  const cloud = createFakeCloud([
+    { result: { code: -1, errorCode: 'RECORD_NOT_FOUND', msg: '记录不存在或无权删除' } },
+    { result: { code: -1, errorCode: 'RECORD_NOT_FOUND', msg: '目标已被对方移除' } },
+    { result: { code: -1, msg: '记录不存在或无权删除' } },
+    { result: { code: -1, errorCode: '   ', msg: '参数错误' } }
+  ])
+  const roomSession = createFakeRoomSession({ roomCode: 'ROOM01' })
+  const client = createRoomDataClient({ cloud, roomSession })
+
+  const standard = await client.remove('memories', 'm1')
+  const reworded = await client.update('periods', 'p1', { startDate: '2026-06-10', status: 'ongoing' })
+  const legacy = await client.remove('memories', 'm2')
+  const blankCode = await client.add('memories', { date: '2026-06-10', note: '' })
+
+  assert.deepEqual(standard, {
+    kind: 'business-failure',
+    errorCode: 'RECORD_NOT_FOUND',
+    message: '这条记录已经不在了，请返回列表查看'
+  })
+  assert.deepEqual(reworded, {
+    kind: 'business-failure',
+    errorCode: 'RECORD_NOT_FOUND',
+    message: '目标已被对方移除'
+  })
+  assert.deepEqual(legacy, {
+    kind: 'business-failure',
+    message: '这条记录已经不在了，请返回列表查看'
+  })
+  assert.equal(Object.hasOwn(legacy, 'errorCode'), false)
+  assert.deepEqual(blankCode, {
+    kind: 'business-failure',
+    message: '参数错误'
+  })
+  assert.equal(Object.hasOwn(blankCode, 'errorCode'), false)
   assert.deepEqual(roomSession.repairCalls, [])
 })
 
