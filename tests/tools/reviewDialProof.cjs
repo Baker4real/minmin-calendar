@@ -87,6 +87,24 @@ async function checkReview(page, width, css) {
     const image = await Jimp.read(await page.locator('.content').screenshot({ path: path.join(outDir, width + '.png') }))
     assert.equal(await rows.nth(2).locator('.review-next').count(), 0)
     assert.equal(await rows.nth(3).locator('.review-previous,canvas').count(), 0)
+    assert.equal(await rows.nth(3).locator('.dial-silk').count(), 1)
+    assert.equal(await rows.nth(3).locator('.dial-number').count(), 0)
+    // Verify the non-canvas static silk dial renders chromatic coral + mint strands rather than monochrome white text.
+    const staticDialBox = await rows.nth(3).locator('.date-dial').boundingBox()
+    let coralPixels = 0
+    let mintPixels = 0
+    for (let py = Math.floor(staticDialBox.y + staticDialBox.height * 0.22); py < Math.ceil(staticDialBox.y + staticDialBox.height * 0.62); py++) {
+      for (let px = Math.floor(staticDialBox.x + staticDialBox.width * 0.2); px < Math.ceil(staticDialBox.x + staticDialBox.width * 0.8); px++) {
+        const offset = (py * image.bitmap.width + px) * 4
+        const r = image.bitmap.data[offset]
+        const g = image.bitmap.data[offset + 1]
+        const b = image.bitmap.data[offset + 2]
+        if (r > 110 && r - g >= 18) coralPixels++
+        if (g > 110 && g - r >= 18) mintPixels++
+      }
+    }
+    assert.ok(coralPixels > 20 && mintPixels > 20,
+      `${width}px: static silk dial must keep coral & mint strokes (coral=${coralPixels}, mint=${mintPixels})`)
     const hits = []
     for (const [index, side, expected, strands] of [
       [0, 'previous', '2026-06-03', 9], [0, 'next', '2026-06-20', 8], [1, 'previous', '2026-05-28', 4],
@@ -179,8 +197,166 @@ async function checkReview(page, width, css) {
         assert.equal(native.data().dayActionsMounted, false)
       }
     }
-    return hits
+    const scrolled = await checkScrolledDial(page, width, css, outDir)
+    return { hits, scrolled }
   } finally { native.app.teardown() }
+}
+
+async function checkScrolledDial(page, width, css, outDir) {
+  const surface = await dateDialSurface({ width, height: 844, now: '2026-06-28' })
+  try {
+    const { app, home } = surface
+    assert.equal(surface.data().calendarDensity, 'compact')
+    assert.equal(surface.data().dialPainted, true)
+    const canvasScale = surface.commands.findLastIndex(([op]) => op === 'scale')
+    const canvasSample = { size: surface.canvas.width, commands: surface.commands.slice(canvasScale) }
+    const topDialHtml = dialMarkup(surface.data())
+
+    // Scroll past 16px so .home-sticky covers the top half of the dial numeral.
+    home.onPageScroll({ scrollTop: 72 })
+    await app.settle()
+    const scrolled28 = surface.data()
+    assert.equal(scrolled28.dialUnderHeader, true)
+    assert.equal(scrolled28.dialPainted, false)
+    const scrolled28Html = dialMarkup(scrolled28)
+
+    // Tap day 12 while scrolled: static silk updates immediately to '12'.
+    await surface.tap('day-cell', { date: '2026-06-12' })
+    const scrolled12 = surface.data()
+    assert.equal(scrolled12.dialUnderHeader, true)
+    assert.equal(scrolled12.dialPainted, false)
+    assert.equal(scrolled12.dateDial.digits, '12')
+    const scrolled12Html = dialMarkup(scrolled12)
+
+    // Fallback text state when dialSilkImage is empty.
+    const fallbackHtml = dialMarkup({ ...scrolled28, dialSilkImage: '' })
+
+    // Position the dial so .home-sticky (height 68px) slices across the middle of the digits on every width.
+    const stickyHeight = 68
+    const dialTop = Math.round(stickyHeight - scrolled28.dialSizePx * 0.44)
+    const stickyHtml = `<div class="home-sticky" style="position:absolute;top:0;left:0;right:0;height:${stickyHeight}px;display:flex;align-items:center;justify-content:center"><span class="month-title"><span class="month-year">2026年</span>6月</span></div>`
+    await page.setContent(buildProofDocument({
+      css,
+      overrideCss: `.dial-proof-stage{position:relative;padding:12px;display:flex;flex-direction:column;gap:16px}.dial-scroll-box{position:relative;height:${Math.ceil(dialTop + scrolled28.dialSizePx + 12)}px;overflow:hidden;background:#102d28}.dial-scroll-offset{position:relative;top:${dialTop}px}`,
+      body: `<div class="page"><div class="dial-proof-stage">` +
+        `<div id="pair-canvas" style="background:#102d28">${topDialHtml}</div>` +
+        `<div id="pair-svg" style="background:#102d28">${scrolled28Html}</div>` +
+        `<div id="scroll-28" class="dial-scroll-box"><div class="dial-scroll-offset">${scrolled28Html}</div>${stickyHtml}</div>` +
+        `<div id="scroll-12" class="dial-scroll-box"><div class="dial-scroll-offset">${scrolled12Html}</div>${stickyHtml}</div>` +
+        `<div id="fallback-text" style="background:#102d28">${fallbackHtml}</div>` +
+        `</div></div>`
+    }))
+    await page.evaluate(sample => {
+      const canvas = document.querySelector('#pair-canvas canvas')
+      if (!canvas) return
+      canvas.width = canvas.height = sample.size
+      const ctx = canvas.getContext('2d')
+      for (const [key, ...args] of sample.commands) {
+        if (key !== '=') ctx[key](...args)
+        else if (args[1]?.stops) {
+          const gradient = ctx.createLinearGradient(...args[1].args)
+          for (const stop of args[1].stops) gradient.addColorStop(...stop)
+          ctx[args[0]] = gradient
+        } else ctx[args[0]] = args[1]
+      }
+    }, canvasSample)
+    await page.evaluate(async () => {
+      await Promise.all(document.getAnimations().map(animation => animation.finished))
+    })
+
+    // 1. Verify fallback .dial-number resolves to pearl var(--text-primary) (#E3F3EB), never .day-num pure white.
+    const fallbackColor = await page.locator('#fallback-text .dial-number').evaluate(el => getComputedStyle(el).color)
+    assert.equal(fallbackColor, 'rgb(227, 243, 235)', `${width}px: empty-silk fallback must resolve to --text-primary #E3F3EB, got ${fallbackColor}`)
+
+    // 2. Verify .dial-silk never steals clicks from .date-dial, and negative control proves detection.
+    const svgDial = page.locator('#pair-svg .date-dial')
+    const svgBox = await svgDial.boundingBox()
+    await svgDial.evaluate(node => node.addEventListener('click', event => { node.dataset.hit = event.target.className || event.target.tagName }))
+    await page.mouse.click(svgBox.x + svgBox.width / 2, svgBox.y + svgBox.height / 2)
+    assert.equal(await svgDial.getAttribute('data-hit'), 'date-dial', `${width}px: .dial-silk must not intercept clicks`)
+    const hijack = await page.addStyleTag({ content: '#pair-svg .dial-silk { pointer-events: auto }' })
+    await page.mouse.click(svgBox.x + svgBox.width / 2, svgBox.y + svgBox.height / 2)
+    assert.equal(await svgDial.getAttribute('data-hit'), 'dial-silk', `${width}px: negative control must detect .dial-silk intercepting hits`)
+    await hijack.evaluate(node => node.remove())
+
+    // 3. Verify .home-sticky sits above .dial-silk at the overlapped header coordinates.
+    const scrollBox = await page.locator('#scroll-28').boundingBox()
+    const topHit = await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y)
+      return Boolean(target && target.closest('.home-sticky'))
+    }, { x: scrollBox.x + scrollBox.width / 2, y: scrollBox.y + 34 })
+    assert.equal(topHit, true, `${width}px: .home-sticky must stay on top of scrolled .dial-silk`)
+
+    // 4. Measure pixel parity (canvas vs SVG silk), exposed scrolled chromatic pixels (not pure white), and day 28 -> 12 diff.
+    const shot = await Jimp.read(await page.locator('.dial-proof-stage').screenshot({ path: path.join(outDir, `${width}-scrolled.png`) }))
+    const boxes = await page.evaluate(() => {
+      const origin = document.querySelector('.dial-proof-stage').getBoundingClientRect()
+      const rel = selector => {
+        const r = document.querySelector(selector).getBoundingClientRect()
+        return { x: r.x - origin.x, y: r.y - origin.y, width: r.width, height: r.height }
+      }
+      return {
+        canvasDial: rel('#pair-canvas .date-dial'),
+        svgDial: rel('#pair-svg .date-dial'),
+        fallbackDial: rel('#fallback-text .date-dial'),
+        scroll28: rel('#scroll-28'),
+        scroll28Sticky: rel('#scroll-28 .home-sticky'),
+        scroll12: rel('#scroll-12')
+      }
+    })
+    const dialRmse = (a, b) => {
+      const w = Math.floor(a.width)
+      const h = Math.floor(a.height)
+      let sumSq = 0
+      let channels = 0
+      for (let dy = Math.floor(h * 0.2); dy < Math.ceil(h * 0.65); dy++) {
+        for (let dx = Math.floor(w * 0.18); dx < Math.ceil(w * 0.82); dx++) {
+          const i1 = (Math.round(a.y + dy) * shot.bitmap.width + Math.round(a.x + dx)) * 4
+          const i2 = (Math.round(b.y + dy) * shot.bitmap.width + Math.round(b.x + dx)) * 4
+          for (let c = 0; c < 3; c++) {
+            const diff = shot.bitmap.data[i1 + c] - shot.bitmap.data[i2 + c]
+            sumSq += diff * diff
+          }
+          channels += 3
+        }
+      }
+      return Math.sqrt(sumSq / channels)
+    }
+    const rmse = dialRmse(boxes.canvasDial, boxes.svgDial)
+    const fallbackRmse = dialRmse(boxes.canvasDial, boxes.fallbackDial)
+    assert.ok(rmse < 16 && fallbackRmse > 30 && rmse < fallbackRmse / 2,
+      `${width}px: canvas vs SVG silk dial RMSE ${rmse.toFixed(2)} must stay tight vs monochrome fallback ${fallbackRmse.toFixed(2)}`)
+
+    // Exposed lower half of digits directly below .home-sticky in #scroll-28 must keep chromatic silk and zero bright monochrome white.
+    const exposedY0 = Math.ceil(boxes.scroll28Sticky.y + boxes.scroll28Sticky.height) + 1
+    const exposedY1 = Math.min(Math.floor(boxes.scroll28.y + boxes.scroll28.height) - 24, exposedY0 + Math.ceil(scrolled28.dialSizePx * 0.22))
+    const exposedX0 = Math.floor(boxes.scroll28.x + boxes.scroll28.width * 0.28)
+    const exposedX1 = Math.ceil(boxes.scroll28.x + boxes.scroll28.width * 0.72)
+    let exposedChromatic = 0
+    let exposedWhite = 0
+    let dayDiffPixels = 0
+    for (let y = exposedY0; y < exposedY1; y++) {
+      const y12 = Math.round(boxes.scroll12.y + (y - boxes.scroll28.y))
+      for (let x = exposedX0; x < exposedX1; x++) {
+        const i28 = (y * shot.bitmap.width + x) * 4
+        const i12 = (y12 * shot.bitmap.width + x) * 4
+        const r = shot.bitmap.data[i28]
+        const g = shot.bitmap.data[i28 + 1]
+        const b = shot.bitmap.data[i28 + 2]
+        if ((r > 100 && r - g >= 14) || (g > 100 && g - r >= 14)) exposedChromatic++
+        if (r >= 225 && g >= 225 && b >= 225 && Math.max(r, g, b) - Math.min(r, g, b) <= 8) exposedWhite++
+        if (Math.abs(r - shot.bitmap.data[i12]) + Math.abs(g - shot.bitmap.data[i12 + 1]) + Math.abs(b - shot.bitmap.data[i12 + 2]) > 35) {
+          dayDiffPixels++
+        }
+      }
+    }
+    assert.ok(exposedChromatic > 20, `${width}px: scrolled dial below .home-sticky lost chromatic silk (chromatic=${exposedChromatic})`)
+    assert.equal(exposedWhite, 0, `${width}px: scrolled dial below .home-sticky turned bright monochrome white (${exposedWhite} px)`)
+    assert.ok(dayDiffPixels > 40, `${width}px: tapping day 12 while scrolled did not update exposed silk pixels (diff=${dayDiffPixels})`)
+    return { rmse: Number(rmse.toFixed(2)), fallbackRmse: Number(fallbackRmse.toFixed(2)), exposedChromatic, exposedWhite, dayDiffPixels, fallbackColor }
+  } finally {
+    surface.app.teardown()
+  }
 }
 
 async function main() {

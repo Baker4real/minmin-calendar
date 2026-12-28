@@ -20,7 +20,7 @@ const {
 } = require('../../utils/sheetLifecycle')
 const { syncPill } = require('../../utils/syncPill')
 const { homepageSheetData, homepageSheets } = require('./homepageSheets')
-const { createDateDial } = require('./dateDial')
+const { createDateDial, renderDialSilkImage } = require('./dateDial')
 const { vinylCursor } = require('./monthlyVinyl')
 
 // issue #155：信息弹层按显示的内容命名。遮罩读「关闭」加这个名称，面板以它作对话框名。
@@ -145,6 +145,7 @@ const homePage = withPageVisibility({
     dialMarks: Array.from({ length: 31 }, (_, index) => index + 1),
     dialPainted: false,
     dialUnderHeader: false,
+    dialSilkImage: renderDialSilkImage(INITIAL_HOME_STATE.dateDial.digits),
     jumpMonth: 0,
     ...buildJumpYearState(INITIAL_VIEW_DATE.getFullYear(), INITIAL_VIEW_DATE),
     ...monthNavState(INITIAL_VIEW_DATE.getFullYear(), INITIAL_VIEW_DATE.getMonth()),
@@ -344,19 +345,31 @@ const homePage = withPageVisibility({
     this.refreshReducedMotion()
   },
 
+  dialSilkPatch(digits = this.data.dateDial && this.data.dateDial.digits) {
+    if (!digits) return {}
+    const dialSilkImage = renderDialSilkImage(digits)
+    return dialSilkImage !== this.data.dialSilkImage ? { dialSilkImage } : {}
+  },
+
   commitCalendar(patch, afterRender) {
-    if (patch.hasLoadedHomeData === false || patch.calendarReducedMotion) Object.assign(patch, this.releaseDateDial())
+    if (patch.hasLoadedHomeData === false || patch.calendarReducedMotion) Object.assign(patch, this.releaseDateDial({ syncSilk: false }))
+    const nextDigits = (patch.dateDial && patch.dateDial.digits) || (this.data.dateDial && this.data.dateDial.digits)
+    const nextDialPainted = Object.prototype.hasOwnProperty.call(patch, 'dialPainted') ? patch.dialPainted : this.data.dialPainted
+    if (!nextDialPainted) Object.assign(patch, this.dialSilkPatch(nextDigits))
     this.setData(patch, () => {
       if (afterRender) afterRender()
       this.syncDateDial()
     })
   },
 
-  releaseDateDial() {
+  releaseDateDial({ syncSilk = true } = {}) {
     this._dialQuery = null
     if (this._dial) this._dial.stop()
     this._dial = null
-    return this.data.dialPainted ? { dialPainted: false } : {}
+    return {
+      ...(this.data.dialPainted ? { dialPainted: false } : {}),
+      ...(syncSilk ? this.dialSilkPatch() : {})
+    }
   },
 
   onPageScroll({ scrollTop }) {
@@ -365,10 +378,12 @@ const homePage = withPageVisibility({
     const dialUnderHeader = scrollTop > 16
     if (this.data.dialUnderHeader === dialUnderHeader) return
     if (dialUnderHeader) {
-      // 保留空画布跟随滚动。回顶后才挂载的原生节点可能沿用上一次滚动偏移。
+      // 保留空画布跟随滚动。先切到同源 SVG 丝线层再在渲染回调清空画布，避免下滑闪白或露空。
       this._dialQuery = null
-      if (this._dial) this._dial.clear()
-      this.setData({ dialUnderHeader, dialPainted: false })
+      if (this._dial) this._dial.stop()
+      this.setData({ dialUnderHeader, dialPainted: false, ...this.dialSilkPatch() }, () => {
+        if (this._dial && this.data.dialUnderHeader) this._dial.clear()
+      })
     } else this.setData({ dialUnderHeader }, () => this.syncDateDial())
   },
 
@@ -378,7 +393,7 @@ const homePage = withPageVisibility({
     const fallback = () => {
       this._dialFailed = true
       const reset = this.releaseDateDial()
-      if (this.data.dialPainted) this.setData(reset)
+      if (Object.keys(reset).length) this.setData(reset)
     }
     try {
       if (this._dial) {
@@ -1063,7 +1078,7 @@ const homePage = withPageVisibility({
     this.invalidateCopyRecap()
     homepageSheets(this).dismiss()
     const reset = this.releaseDateDial()
-    if (this.data.dialPainted) this.setData(reset)
+    if (Object.keys(reset).length) this.setData(reset)
     this.clearPeriodSheen()
     this.clearRecordFeedback()
     this.dismissSeenPartnerWelcome()
@@ -1081,7 +1096,7 @@ const homePage = withPageVisibility({
     homepageSheets(this).dismiss({ all: true })
     this.cancelPeriodSheen()
     this._dialReady = false
-    this.releaseDateDial()
+    this.releaseDateDial({ syncSilk: false })
     if (this._unsubscribeRecords) this._unsubscribeRecords()
     syncPill(this).clear()
   },
@@ -1100,7 +1115,7 @@ const homePage = withPageVisibility({
     this.setData({
       ...fields,
       ...this._clearedCalendarMarks(),
-      ...this.releaseDateDial(),
+      ...this.releaseDateDial({ syncSilk: false }),
       noRoom: true,
       roomStatusTitle: title,
       roomStatusDesc: desc,

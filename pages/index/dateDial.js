@@ -17,7 +17,23 @@ const THREADS = 31
 const STEPS = 80
 const EM = 400
 const MORPH_MS = 280
+const SILK_SVG_STRIDE = 2
 const glyphs = []
+const silkImages = new Map()
+
+function silkStops(index) {
+  return [
+    [0, index ? '#E3F3EB' : '#9DE2CF'],
+    [0.25, index ? '#FFAB9F' : '#9DE2CF'],
+    [0.46, index ? '#FFAB9F' : '#E3F3EB'],
+    [0.68, index ? '#E3F3EB' : '#FFAB9F'],
+    [1, '#9DE2CF']
+  ]
+}
+
+function strandAlpha(strand) {
+  return 0.27 + 0.25 * Math.cos(strand * Math.PI / 15) ** 4
+}
 
 function sample(spine) {
   let [x, y] = spine[0]
@@ -80,24 +96,88 @@ function draw(ctx, pair) {
   pair.forEach((lines, index) => {
     const left = 93 + index * 114
     const silk = ctx.createLinearGradient(left + 20, 100, left + 72, 235)
-    silk.addColorStop(0, index ? '#E3F3EB' : '#9DE2CF')
-    silk.addColorStop(0.25, index ? '#FFAB9F' : '#9DE2CF')
-    silk.addColorStop(0.46, index ? '#FFAB9F' : '#E3F3EB')
-    silk.addColorStop(0.68, index ? '#E3F3EB' : '#FFAB9F')
-    silk.addColorStop(1, '#9DE2CF')
+    for (const [offset, color] of silkStops(index)) silk.addColorStop(offset, color)
     let p = 0
     ctx.strokeStyle = silk
     for (let strand = 0; strand < THREADS; strand++) {
       // Three pearl strands run between the two translucent halves of the ribbon.
       if (strand === 14) ctx.strokeStyle = '#E3F3EB'
       if (strand === 17) ctx.strokeStyle = silk
-      ctx.globalAlpha = 0.27 + 0.25 * Math.cos(strand * Math.PI / 15) ** 4
+      ctx.globalAlpha = strandAlpha(strand)
       ctx.beginPath()
       ctx.moveTo(left + lines[p++], 94 + lines[p++])
       for (let i = 0; i < STEPS; i++) ctx.lineTo(left + lines[p++], 94 + lines[p++])
       ctx.stroke()
     }
   })
+}
+
+function strandPath(lines, strand, left) {
+  const base = strand * (STEPS + 1) * 2
+  let px = 0
+  let py = 0
+  let d = ''
+  let hasL = false
+  for (let i = 0; i <= STEPS; i += SILK_SVG_STRIDE) {
+    const x = Math.round(left + lines[base + i * 2])
+    const y = Math.round(94 + lines[base + i * 2 + 1])
+    if (i === 0) {
+      d = `M${x} ${y}`
+    } else {
+      const dx = x - px
+      const dy = y - py
+      if (dx !== 0 || dy !== 0) {
+        const sx = String(dx)
+        const sy = String(dy)
+        if (!hasL) {
+          d += `l${sx}${dy < 0 ? sy : ' ' + sy}`
+          hasL = true
+        } else {
+          d += `${dx < 0 ? sx : ' ' + sx}${dy < 0 ? sy : ' ' + sy}`
+        }
+      }
+    }
+    px = x
+    py = y
+  }
+  return d
+}
+
+// 用与画布完全同源的丝线骨架与色板输出纯矢量数据 URI，供下滑遮挡、弹层覆盖及降级态无缝承接，
+// 避免原生画布退场后圆盘数字突变为纯白字体。
+function renderDialSilkImage(digits) {
+  const key = String(digits || '')
+  if (!/^\d{2}$/.test(key)) return ''
+  const cached = silkImages.get(key)
+  if (cached) return cached
+  const defs = []
+  const body = []
+  for (let index = 0; index < 2; index++) {
+    const lines = glyph(Number(key[index]))
+    const left = 93 + index * 114
+    const stops = silkStops(index)
+      .map(([offset, color]) => `<stop offset='${String(offset).replace(/^0\./, '.')}' stop-color='${color}'/>`)
+      .join('')
+    defs.push(`<linearGradient id='g${index}' gradientUnits='userSpaceOnUse' x1='${left + 20}' y1='100' x2='${left + 72}' y2='235'>${stops}</linearGradient>`)
+    const ranges = [
+      [`url(#g${index})`, 0, 14],
+      ['#E3F3EB', 14, 17],
+      [`url(#g${index})`, 17, THREADS]
+    ]
+    for (const [stroke, start, end] of ranges) {
+      let paths = ''
+      for (let strand = start; strand < end; strand++) {
+        const alpha = strandAlpha(strand).toFixed(2).replace(/^0/, '')
+        paths += `<path stroke-opacity='${alpha}' d='${strandPath(lines, strand, left)}'/>`
+      }
+      body.push(`<g stroke='${stroke}'>${paths}</g>`)
+    }
+  }
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${EM} ${EM}'><defs>${defs.join('')}</defs><g fill='none' stroke-width='2.4' stroke-linejoin='bevel' stroke-linecap='butt'>${body.join('')}</g></svg>`
+  const encoded = svg.replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E').replace(/'/g, '%27')
+  const image = `url('data:image/svg+xml,${encoded}')`
+  silkImages.set(key, image)
+  return image
 }
 
 // Same timing as --duration-sheet and --ease-out: cubic-bezier(0.16,1,0.3,1).
@@ -125,8 +205,11 @@ function createDateDial(canvas, pixelRatio, onFailure) {
   let generation = 0
   function stop() {
     generation++
-    if (frame != null) canvas.cancelAnimationFrame(frame)
-    frame = null
+    if (frame != null) {
+      canvas.cancelAnimationFrame(frame)
+      frame = null
+      current = null
+    }
   }
   return {
     stop,
@@ -192,4 +275,4 @@ function createDateDial(canvas, pixelRatio, onFailure) {
   }
 }
 
-module.exports = { createDateDial }
+module.exports = { createDateDial, renderDialSilkImage }

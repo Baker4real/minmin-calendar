@@ -221,17 +221,25 @@
   background-clip: padding-box;
   opacity: 1;
 }
-.dial-canvas {
+.dial-canvas,
+.dial-silk {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+.dial-canvas {
   opacity: 0;
 }
 .dial-canvas.painted {
   opacity: 1;
+}
+.dial-silk {
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 .dial-weekday,
 .date-dial .dial-number {
@@ -250,6 +258,7 @@
   top: 43%;
   transform: translate(-50%, -50%) scale(var(--dial-number-scale, 2));
   font-size: var(--font-size-month-title);
+  color: var(--text-primary);
 }
 
 .day-summary {
