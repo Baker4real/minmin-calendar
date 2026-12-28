@@ -3802,3 +3802,156 @@ test('memory: moving a record date onto an occupied date saves without overlap c
   await app.settle()
   assert.equal(app.rendered(home).selectedDaySummary, '欢乐时光 2\xA0条')
 })
+
+test('edit pages clamp 500-char notes without splitting UTF-16 surrogate pairs on both period and memory', async (t) => {
+  for (const spec of records) {
+    await t.test(spec.kind, async (t) => {
+      const app = setup(t)
+      const { page } = await openEditor(app, spec)
+
+      const straddlingEmojiPrefix = '字'.repeat(499)
+      await app.dispatch(page, 'onNoteInput', value(`${straddlingEmojiPrefix}😊尾巴`))
+      assert.equal(page.data.note, straddlingEmojiPrefix)
+      assert.equal(page.data.note.length, 499)
+      assert.equal(page.data.note.isWellFormed(), true)
+      assert.equal(page.data.noteCountText, '499 / 500')
+
+      await app.dispatch(page, 'onNoteInput', value(`${straddlingEmojiPrefix}𠮷`))
+      assert.equal(page.data.note, straddlingEmojiPrefix)
+      assert.equal(page.data.note.isWellFormed(), true)
+      assert.equal(page.data.noteCountText, '499 / 500')
+
+      const exactEmojiNote = `${'字'.repeat(498)}😊`
+      await app.dispatch(page, 'onNoteInput', value(`${exactEmojiNote}溢出`))
+      assert.equal(page.data.note, exactEmojiNote)
+      assert.equal(page.data.note.length, 500)
+      assert.equal(page.data.note.isWellFormed(), true)
+      assert.equal(page.data.noteCountText, '500 / 500')
+
+      const saved = { _id: 'clamped-note', ...spec.payload, note: exactEmojiNote }
+      cloudRoute(app, spec, 'add').reply({ code: 0, record: saved })
+      await app.dispatch(page, 'save')
+      assert.equal(writes(app).length, 1)
+      assert.equal(writes(app)[0].data.note, exactEmojiNote)
+      assert.equal(writes(app)[0].data.note.isWellFormed(), true)
+    })
+  }
+})
+
+test('edit pages guard save and delete against re-entry while confirmation, date picker, or save is active', async (t) => {
+  for (const spec of records) {
+    await t.test(spec.kind, async (t) => {
+      const app = setup(t)
+      const existing = { _id: 'guarded', ...spec.fields }
+      cloudRoute(app, spec, 'list').reply({ code: 0, data: [existing] })
+      const { page } = await openEditor(app, spec, { id: existing._id, ...spec.fields })
+      await app.dispatch(page, 'onNoteInput', value('防重入测试'))
+
+      // 1. Confirmation sheet mounted (open and leaving): save must be synchronously blocked.
+      const cancelDelete = app.dispatch(page, 'delete', { timeStamp: 100 })
+      await app.settle()
+      assert.equal(page.data.confirmationMounted, true)
+      assert.equal(page.data.confirmationPhase, 'open')
+      assert.equal(app.dispatch(page, 'save', { timeStamp: 120 }), undefined, 'save is blocked while confirmation is open')
+      assert.equal(page.data.saving, false)
+      assert.deepEqual(writes(app), [])
+
+      await app.dispatch(page, 'onConfirmationAction', { timeStamp: 130, ...dataset({ action: 'cancel' }) })
+      assert.equal(page.data.confirmationPhase, 'leaving')
+      assert.equal(page.data.confirmationMounted, true)
+      assert.equal(app.dispatch(page, 'save', { timeStamp: 140 }), undefined, 'save stays blocked while confirmation is leaving')
+      assert.deepEqual(writes(app), [])
+      await app.advance(200)
+      await cancelDelete
+      assert.equal(page.data.confirmationMounted, false)
+
+      // 2. Date picker mounted: both save and delete must be synchronously blocked.
+      const openDateHandler = spec.kind === 'period' ? 'openStartDatePicker' : 'openMemoryDatePicker'
+      await app.dispatch(page, openDateHandler, { timeStamp: 200 })
+      await app.settle()
+      assert.equal(page.data.datePickerMounted, true)
+      assert.equal(app.dispatch(page, 'save', { timeStamp: 210 }), undefined, 'save is blocked while date picker is mounted')
+      assert.equal(app.dispatch(page, 'delete', { timeStamp: 220 }), undefined, 'delete is blocked while date picker is mounted')
+      assert.equal(page.data.confirmationMounted, false)
+      assert.deepEqual(writes(app), [])
+      await app.dispatch(page, 'onDatePickerClose', { timeStamp: 230 })
+      await app.advance(200)
+      assert.equal(page.data.datePickerMounted, false)
+
+      // 3. Save in flight: repeated save and concurrent delete must be synchronously blocked.
+      const pending = cloudRoute(app, spec, 'update').defer()
+      const saving = app.dispatch(page, 'save', { timeStamp: 300 })
+      await app.settle()
+      assert.equal(page.data.saving, true)
+      assert.equal(app.dispatch(page, 'save', { timeStamp: 310 }), undefined, 'repeated save is blocked while saving')
+      assert.equal(app.dispatch(page, 'delete', { timeStamp: 320 }), undefined, 'delete is blocked while saving')
+      assert.equal(page.data.confirmationMounted, false)
+      assert.equal(writes(app).length, 1)
+
+      // Positive control: the single in-flight save completes cleanly.
+      pending.resolve({ code: 0, record: { _id: existing._id, ...spec.payload, note: '防重入测试' } })
+      await saving
+      assert.equal(page.data.saving, false)
+      assert.equal(page.data.submitted, true)
+      assert.equal(writes(app).length, 1)
+    })
+  }
+})
+
+test('edit pages scroll to the first invalid field on failed save and only re-check already-shown errors while editing', async (t) => {
+  await t.test('period: scrolls to first invalid field in order and defers new errors until save', async (t) => {
+    const app = setup(t)
+    const { page } = await openEditor(app, period, { startDate: '2026-09-10' })
+    await app.dispatch(page, 'save')
+    await app.settle()
+    assert.deepEqual(page.data.fieldErrors, { endDate: '请选择结束日期；还没结束可以选「进行中」' })
+    assert.deepEqual(app.platformCalls.pageScrollTo.at(-1), {
+      selector: '#field-endDate',
+      offsetTop: -page.data.navBarHeight,
+      duration: 0
+    })
+
+    // Editing another field to an invalid value before save must not introduce a new error yet.
+    page.onStartChange(value('2026-09-25'))
+    assert.deepEqual(page.data.fieldErrors, { endDate: '请选择结束日期；还没结束可以选「进行中」' })
+
+    // Saving now surfaces both errors and scrolls to the first invalid field (startDate).
+    await app.dispatch(page, 'save')
+    await app.settle()
+    assert.deepEqual(page.data.fieldErrors, {
+      startDate: '开始日期不能晚于今天',
+      endDate: '请选择结束日期；还没结束可以选「进行中」'
+    })
+    assert.deepEqual(app.platformCalls.pageScrollTo.at(-1), {
+      selector: '#field-startDate',
+      offsetTop: -page.data.navBarHeight,
+      duration: 0
+    })
+
+    // Fixing startDate clears only startDate's shown error while retaining endDate's error.
+    page.onStartChange(value('2026-09-15'))
+    assert.deepEqual(page.data.fieldErrors, { endDate: '请选择结束日期；还没结束可以选「进行中」' })
+    assert.deepEqual(writes(app), [])
+  })
+
+  await t.test('memory: defers error until save, scrolls to #field-date, and clears on valid edit', async (t) => {
+    const app = setup(t)
+    const memory = records[1]
+    const { page } = await openEditor(app, memory, { date: '2026-09-20' })
+    page.onDateChange(value('2026-09-25'))
+    assert.deepEqual(page.data.fieldErrors, {})
+
+    await app.dispatch(page, 'save')
+    await app.settle()
+    assert.deepEqual(page.data.fieldErrors, { date: '日期不能晚于今天' })
+    assert.deepEqual(app.platformCalls.pageScrollTo.at(-1), {
+      selector: '#field-date',
+      offsetTop: -page.data.navBarHeight,
+      duration: 0
+    })
+
+    page.onDateChange(value('2026-09-19'))
+    assert.deepEqual(page.data.fieldErrors, {})
+    assert.deepEqual(writes(app), [])
+  })
+})

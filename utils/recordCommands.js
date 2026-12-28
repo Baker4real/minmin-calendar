@@ -8,13 +8,45 @@ const cycle = require('./cycle')
 const periodCoverage = require('./periodCoverage')
 const recordDraft = require('./recordDraft')
 const recordEditRoute = require('./recordEditRoute')
-const recordFieldErrors = require('./recordFieldErrors')
 const recordPageSync = require('./recordPageSync')
 const roomAccessOutcome = require('./roomAccessOutcome')
 const room = require('./room')
 const { createRoomResolver } = require('./roomResolver')
 const roomRecordsSync = require('./roomRecordsSync')
 const wxPrompts = require('./wxPrompts')
+const safeArea = require('./safeArea')
+const { confirmationSheet, confirmationSheetData } = require('./confirmationSheet')
+const { datePickerSheet, datePickerSheetData } = require('./datePickerSheet')
+const { probeReducedMotion } = require('./sheetLifecycle')
+const { withPageVisibility } = require('./pageVisibility')
+
+const NOTE_LIMIT = 500
+
+function clampNote(value) {
+  const text = String(value == null ? '' : value)
+  if (text.length <= NOTE_LIMIT) return text
+  // 与云端 500 字 UTF-16 截断一致：第 500 位置落在高代理（0xD800-0xDBFF）时退回 499，避免切碎表情符号。
+  const lastCode = text.charCodeAt(NOTE_LIMIT - 1)
+  const end = lastCode >= 0xd800 && lastCode <= 0xdbff ? NOTE_LIMIT - 1 : NOTE_LIMIT
+  return text.slice(0, end)
+}
+
+// 编辑页字段错误：提交校验失败时滚动到顶栏下方的首个报错字段；编辑期间只重查已显错误，不提前报新错。
+function scrollToFirstFieldError(fieldErrors, fieldOrder, navBarHeight = safeArea.getNavBarHeight()) {
+  const first = fieldOrder.find(field => fieldErrors && fieldErrors[field])
+  if (first) {
+    wx.pageScrollTo({ selector: `#field-${first}`, offsetTop: -navBarHeight, duration: 0 })
+  }
+}
+
+function retainShownFieldErrors(fieldErrors, currentErrors) {
+  const current = currentErrors || {}
+  const next = {}
+  Object.keys(fieldErrors || {}).forEach(field => {
+    if (current[field]) next[field] = current[field]
+  })
+  return next
+}
 
 const EDIT_KINDS = {
   period: {
@@ -240,7 +272,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     render({
       ...state,
       ...config.describeForm(state, today(), heldPeriods()),
-      noteCountText: noteLength >= 350 ? `${noteLength} / 500` : ''
+      noteCountText: noteLength >= 350 ? `${noteLength} / ${NOTE_LIMIT}` : ''
     })
   }
 
@@ -381,13 +413,14 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   return {
     changeField(field, value) {
       if (state.saving || !config.draftFields.includes(field)) return
-      const update = config.changeField ? config.changeField(state, field, value, today()) : { [field]: value }
+      const nextValue = field === 'note' ? clampNote(value) : value
+      const update = config.changeField ? config.changeField(state, field, nextValue, today()) : { [field]: nextValue }
       if (!update) return
       const next = { ...state, ...update }
       if (!formRoom) formRoom = room.getRoomCode()
       publish({
         ...update,
-        fieldErrors: recordFieldErrors.retainShownFieldErrors(state.fieldErrors, config.validate(next, today()))
+        fieldErrors: retainShownFieldErrors(state.fieldErrors, config.validate(next, today()))
       })
     },
 
@@ -435,7 +468,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         const fieldErrors = config.validate(state, today())
         if (fieldErrors) {
           publish({ fieldErrors })
-          recordFieldErrors.scrollToFirstFieldError(fieldErrors, config.fieldOrder)
+          scrollToFirstFieldError(fieldErrors, config.fieldOrder)
           return { kind: 'validation', fieldErrors }
         }
         const { id, isEdit } = state
@@ -851,8 +884,199 @@ function getErrorMessage(error) {
   return error && error.message ? error.message : String(error || '未知错误')
 }
 
+// 统一经期与欢乐时光两个编辑页的共享适配接线：顶栏与安全区、会话创建、减弱动效探测、
+// 日期选择器、应用内确认与防误触时间戳、键盘焦点与 500 字代理对安全截断、保存/删除防重入与返回。
+function withRecordEditPage({
+  kind,
+  data = {},
+  initialLoadData,
+  blockSaveWhileNoteFocused = false,
+  datePickers = {},
+  methods = {}
+}) {
+  const pickerHandlers = {}
+  Object.entries(datePickers).forEach(([handlerName, resolvePicker]) => {
+    pickerHandlers[handlerName] = function openEditDatePicker(event) {
+      if (this.data.saving) return
+      const pickerConfig = resolvePicker(this)
+      if (!pickerConfig) return
+      datePickerSheet(this).open({
+        openedAt: event && Number.isFinite(event.timeStamp) ? event.timeStamp : null,
+        maxDate: this.data.maxDate,
+        ...pickerConfig
+      })
+    }
+  })
+
+  const boundMethods = {}
+  Object.entries(methods).forEach(([handlerName, fn]) => {
+    boundMethods[handlerName] = function recordEditPageMethod(event) {
+      return fn.call(this, event, this._editSession)
+    }
+  })
+
+  return withPageVisibility({
+    data: {
+      safeTop: safeArea.getSafeTop(),
+      safeBottom: safeArea.getSafeBottom(),
+      navBarHeight: safeArea.getNavBarHeight(),
+      capsuleRight: safeArea.getCapsuleRightInset(),
+      ...safeArea.getNavTitlePadding('back'),
+      noteFocused: false,
+      keyboardHeight: 0,
+      ...data,
+      ...confirmationSheetData(),
+      ...datePickerSheetData()
+    },
+
+    onLoad(options) {
+      const extraData = typeof initialLoadData === 'function' ? initialLoadData.call(this, options) : null
+      let extraApplied = !extraData
+      this._editSession = openRecordEditSession({
+        kind,
+        route: options,
+        render: state => {
+          if (!extraApplied) {
+            extraApplied = true
+            this.setData({ ...extraData, ...state })
+            return
+          }
+          this.setData(state)
+        },
+        confirm: confirmation => confirmationSheet(this).open(confirmation)
+      })
+    },
+
+    onHide() {
+      if (this.data.noteFocused) this.onNoteBlur()
+      this._editSession.onHide()
+    },
+
+    onUnload() {
+      this._editSession.onUnload()
+      confirmationSheet(this).unload()
+      datePickerSheet(this).unload()
+    },
+
+    onReady() {
+      probeReducedMotion(this)
+    },
+
+    ...pickerHandlers,
+
+    onDatePickerChange(e) {
+      datePickerSheet(this).change(e.detail.value, e)
+    },
+
+    onDatePickerPickStart(e) {
+      datePickerSheet(this).pickStart(e)
+    },
+
+    onDatePickerPickEnd(e) {
+      datePickerSheet(this).pickEnd(e)
+    },
+
+    onDatePickerConfirm(event) {
+      datePickerSheet(this).confirm(event)
+    },
+
+    onNoteInput(e) {
+      this._editSession.changeField('note', e.detail.value)
+    },
+
+    onNoteFocus(e) {
+      if (this.data.pageHidden) return
+      this.setData({ noteFocused: true, keyboardHeight: e.detail.height || 0 })
+    },
+
+    onNoteKeyboardHeightChange(e) {
+      if (this.data.noteFocused) this.setData({ keyboardHeight: e.detail.height })
+    },
+
+    onNoteBlur() {
+      this.setData({ noteFocused: false, keyboardHeight: 0 })
+    },
+
+    discardDraft() {
+      this._editSession.discardDraft()
+    },
+
+    goBack() {
+      wx.navigateBack()
+    },
+
+    save(event) {
+      if (
+        this.data.pageHidden ||
+        this.data.confirmationMounted ||
+        this.data.saving ||
+        this.data.deleting ||
+        this.data.datePickerMounted
+      ) return
+      if (blockSaveWhileNoteFocused && this.data.noteFocused) return
+      this._confirmationStartedAt = event?.timeStamp
+      return this._editSession.save()
+    },
+
+    delete(event) {
+      if (
+        this.data.pageHidden ||
+        this.data.confirmationMounted ||
+        this.data.saving ||
+        this.data.deleting ||
+        this.data.datePickerMounted
+      ) return
+      this._confirmationStartedAt = event?.timeStamp
+      return this._editSession.delete()
+    },
+
+    onDatePickerMask() {
+      datePickerSheet(this).cancel()
+    },
+
+    onDatePickerClose() {
+      datePickerSheet(this).cancel()
+    },
+
+    onConfirmationAction(e) {
+      const { action } = e.currentTarget.dataset
+      if (this.data.pageHidden && action !== 'cancel') return
+      const startedAt = this._confirmationStartedAt
+      if (Number.isFinite(startedAt) && Number.isFinite(e.timeStamp) && e.timeStamp < startedAt) return
+      confirmationSheet(this).action(action)
+    },
+
+    onConfirmationMask() {
+      confirmationSheet(this).cancel()
+    },
+
+    onConfirmationClose() {
+      confirmationSheet(this).cancel()
+    },
+
+    onSheetDragRelease(detail) {
+      confirmationSheet(this).dragRelease(detail)
+      datePickerSheet(this).dragRelease(detail)
+    },
+
+    onSheetDragCancel(detail) {
+      confirmationSheet(this).dragCancel(detail)
+      datePickerSheet(this).dragCancel(detail)
+    },
+
+    onSheetSystemBack() {
+      if (this.data.datePickerMounted) datePickerSheet(this).systemBack()
+      else confirmationSheet(this).systemBack()
+    },
+
+    noop() {},
+
+    ...boundMethods
+  })
+}
+
 module.exports = {
-  openRecordEditSession,
+  withRecordEditPage,
   quickAddMemory,
   quickDeleteMemory
 }
