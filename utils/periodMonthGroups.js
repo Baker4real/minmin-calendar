@@ -1,7 +1,6 @@
 const util = require('./util')
 const cycle = require('./cycle')
 const periodCoverage = require('./periodCoverage')
-const recordPresentation = require('./recordPresentation')
 
 // 周期概览只按已同步的经期计算：未同步时平均值留空，模板显示占位（--）。
 // 按最近最多 6 次已完成时长中位数取值时标题为「通常持续」，回退已完成记录算术均值或无可靠统计时为「平均持续」。
@@ -41,7 +40,7 @@ function periodFoldPatch(root, title, expanded) {
 // 经期月份分组（Period month group）：按年份、月份、开始日稳定倒序展示；
 // 跨月、跨年记录只按开始年月归入一次，不改变记录身份、时长或日历覆盖。
 // 年份与月份默认全部展开；仅页面内存显式记为 false 时收起。
-function buildPeriodGroups(records, { monthChoices = {}, yearChoices = {}, today, paired = false } = {}) {
+function buildPeriodGroups(records, { monthChoices = {}, yearChoices = {}, today } = {}) {
   const periods = Array.isArray(records)
     ? [...records].sort((a, b) => b.startDate.localeCompare(a.startDate))
     : []
@@ -73,16 +72,15 @@ function buildPeriodGroups(records, { monthChoices = {}, yearChoices = {}, today
     }
     month.count += 1
     month.countText = util.formatQuantity(month.count, '条')
-    month.records.push(periodRow(record, month, today, paired))
+    month.records.push(periodRow(record, month, today))
   }
   return years
 }
 
-function periodRow(record, month, today, paired) {
+function periodRow(record, month, today) {
   const projectedRange = periodCoverage.projectPeriodRange(record, today)
   const { status, dateLabel, durationText, rangeSummary, flowLabel, symptomLabels } =
     cycle.decoratePeriod(record, { today, projectedRange })
-  const authorLabel = recordPresentation.recordAuthorLabel(record, { paired })
   return {
     _id: record._id,
     status,
@@ -90,10 +88,8 @@ function periodRow(record, month, today, paired) {
     durationText,
     flowLabel,
     symptomLabels,
-    rangeSummary: [rangeSummary, status === 'known-end' && durationText, authorLabel, recordPresentation.recordNoteSummary(record.note)]
+    rangeSummary: [rangeSummary, status === 'known-end' && durationText]
       .filter(Boolean).join('，'),
-    note: record.note || '',
-    ...(authorLabel ? { authorLabel } : {}),
     ruler: projectedRange && {
       first: Number(projectedRange.startDate.slice(8)),
       last: projectedRange.endDate.slice(0, 7) === month.key ? Number(projectedRange.endDate.slice(8)) : month.days

@@ -101,9 +101,8 @@
         <template is="periodBandSample" data="{{...periodBandSample, calendarDensity: calendarDensity}}" />
       </view>
       <view class="detail-copy">
-        <text class="text-pair-title detail-title">经期<text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
+        <text class="text-pair-title detail-title">经期</text>
         <text class="text-pair-desc detail-main">{{item.range}}</text>
-        <text wx:if="{{item.note}}" class="text-pair-desc detail-meta detail-note">{{item.note}}</text>
         <text wx:if="{{item.metaText}}" class="text-pair-desc detail-meta">{{item.metaText}}</text>
       </view>
       <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>

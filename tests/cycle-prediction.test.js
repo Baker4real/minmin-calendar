@@ -150,11 +150,11 @@ test('buildPeriodPayload and decoratePeriod normalize optional flow and symptom 
     startDate: '2026-06-10',
     endDate: '2026-06-12',
     status: 'known-end',
-    note: 'need rest',
     duration: 3,
     flow: 'heavy',
     symptoms: ['cramps', 'headache']
   })
+  assert.equal(Object.hasOwn(payload, 'note'), false)
 
   assert.deepEqual(cycle.decoratePeriod(payload), {
     ...payload,
@@ -183,11 +183,11 @@ test('buildPeriodPayload saves an ongoing record with only a start date and no i
     startDate: '2026-09-20',
     endDate: '',
     status: 'ongoing',
-    note: '',
     duration: 0,
     flow: 'light',
     symptoms: []
   })
+  assert.equal(Object.hasOwn(payload, 'note'), false)
 
   // 状态权威：进行中时即使带上残留结束日期也不写入
   const staleEnd = cycle.buildPeriodPayload({

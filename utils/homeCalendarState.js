@@ -543,15 +543,12 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
         const meta = []
         if (detail.flowLabel) meta.push(`经量 ${detail.flowLabel}`)
         if (detail.symptomText) meta.push(detail.symptomText)
-        const authorLabel = recordPresentation.recordAuthorLabel(period, { paired: roomPaired === true })
-        const note = String(period.note || '').trim()
-        return withAuthorLabel({
+        return {
           key: periodKeys[index],
           recordId: recordIdentity(period),
-          ...describePeriodDetail(range, authorLabel, today, recordPresentation.recordNoteSummary(note)),
-          note,
+          ...describePeriodDetail(range, today),
           metaText: meta.join(' · ')
-        }, authorLabel)
+        }
       })
 
     const memoryDetails = memories
@@ -621,12 +618,11 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
 }
 
 // 按日期的经期入口只转译归属 module 的完整落点，路由默认值由 recordEditRoute 持有。
-function buildPeriodEntry(periods, date, today, { completeOngoing = false, roomPaired = false } = {}) {
+function buildPeriodEntry(periods, date, today, { completeOngoing = false } = {}) {
   const decision = periodCoverage.decidePeriodRecordForDate(periods, date, { today })
   const record = decision.action === 'open' ? decision.record : { startDate: decision.startDate }
-  const routedRecord = withAuthorLabel(record, recordPresentation.recordAuthorLabel(record, { paired: roomPaired }))
   return {
-    url: recordEditRoute.buildPeriodEditUrl(routedRecord,
+    url: recordEditRoute.buildPeriodEditUrl(record,
       completeOngoing && decision.reason === 'ongoing' ? { intent: 'complete', today } : undefined)
   }
 }
@@ -684,15 +680,15 @@ function isPeriodActiveOnDate(range, date) {
 
 // 经期详情行：日期和状态各只算一次。进行中写「开始日至今天」，结束日期不详只写开始日、不用空白日期表达；
 // 状态文字只取 cycle.PERIOD_STATUS_OPTIONS。可见行把进行中、结束日期不详写进括号（已结束不加），
-// 读屏名（issue #157）说全三种状态并接上作者（作者只在房间已配对时有值），同一天的多条各自可辨
-function describePeriodDetail(range, authorLabel, today, noteSummary = '') {
+// 读屏名说全三种状态，不含作者或备注。
+function describePeriodDetail(range, today) {
   const dates = range.status === 'unknown-end'
     ? util.formatDisplayDate(range.startDate, { today })
     : util.formatDisplayDateRange(range.startDate, range.endDate, { today })
   const status = periodStatusText(range.status)
   return {
     range: range.status === 'known-end' ? dates : `${dates}（${status}）`,
-    ariaLabel: joinAriaParts([PERIOD_EDIT_ACTION, dates, status, authorLabel, noteSummary])
+    ariaLabel: joinAriaParts([PERIOD_EDIT_ACTION, dates, status])
   }
 }
 
@@ -725,7 +721,6 @@ function buildPeriodDetailFingerprint(period, today, range) {
     projectedRange.startDate || '',
     projectedRange.endDate || '',
     detail.status || '',
-    normalizeKeyText(period.note),
     detail.flow,
     detail.symptoms
   ]

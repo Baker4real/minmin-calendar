@@ -335,10 +335,10 @@ test('Stories S1-S8: cloud chronological ordering, calendar multi-counts/ARIA/le
     ['m-d10-10', 'm-d10-09', 'm-d10-08', 'm-d10-07', 'm-d10-06', 'm-d10-05', 'm-d10-04', 'm-d10-03', 'm-d10-02', 'm-d10-01']
   )
   for (const rec of memoriesRes.data) {
-    assert.deepEqual(Object.keys(rec).sort(), ['_id', 'createdByMe', 'date', 'note'])
+    assert.deepEqual(Object.keys(rec).sort(), ['_id', 'createdByMe', 'date'])
   }
   const cloudSerialized = JSON.stringify(memoriesRes.data)
-  for (const secret of ['"createdAt"', '"createdBy"', '"roomCode"', MEMBER, PARTNER, ROOM_CODE]) {
+  for (const secret of ['"note"', '"createdAt"', '"createdBy"', '"roomCode"', MEMBER, PARTNER, ROOM_CODE]) {
     assert.equal(cloudSerialized.includes(secret), false, `client projection must omit ${secret}`)
   }
 
@@ -472,11 +472,11 @@ test('Stories S1-S8: cloud chronological ordering, calendar multi-counts/ARIA/le
   }
   assert.equal(new Set([badgeSignature(2), badgeSignature(9), badgeSignature(10)]).size, 3)
 
-  // Scrub to day 12 -> 第 1 次, step -> 第 2 次 (未写正文); scrub to day 19 -> 第 1 次, step -> 第 2 次 -> back
+  // Scrub to day 12 -> 第 1 次, step -> 第 2 次; scrub to day 19 -> 第 1 次, step -> 第 2 次 -> back
   const rev = recap().revision
   await home.seekRecap({ revision: rev, day: 12 })
   await app.settle()
-  assert.match(recap().cursor.label, new RegExp(`第 1${NBSP}次，清晨旧书店`))
+  assert.match(recap().cursor.label, new RegExp(`第 1${NBSP}次，未写正文`))
   await app.dispatch(home, 'stepRecap', { currentTarget: { dataset: { step: 1, revision: rev } } })
   await app.settle()
   assert.equal(recap().cursor.day, 12)
@@ -484,14 +484,14 @@ test('Stories S1-S8: cloud chronological ordering, calendar multi-counts/ARIA/le
 
   await home.seekRecap({ revision: rev, day: 19 })
   await app.settle()
-  assert.match(recap().cursor.label, new RegExp(`第 1${NBSP}次，端午首次记事`))
+  assert.match(recap().cursor.label, new RegExp(`第 1${NBSP}次，未写正文`))
   await app.dispatch(home, 'stepRecap', { currentTarget: { dataset: { step: 1, revision: rev } } })
   await app.settle()
   assert.equal(recap().cursor.day, 19)
   assert.match(recap().cursor.label, new RegExp(`第 2${NBSP}次，未写正文`))
   await app.dispatch(home, 'stepRecap', { currentTarget: { dataset: { step: -1, revision: rev } } })
   await app.settle()
-  assert.match(recap().cursor.label, new RegExp(`第 1${NBSP}次，端午首次记事`))
+  assert.match(recap().cursor.label, new RegExp(`第 1${NBSP}次，未写正文`))
 
   await app.dispatch(home, 'closeInfoSheet')
   await app.advance(200)
@@ -532,10 +532,10 @@ test('Stories S1-S8: cloud chronological ordering, calendar multi-counts/ARIA/le
   assert.deepEqual(
     june12Rows().map(r => [r._id, r.sequenceLabel, r.authorLabel, r.note]),
     [
-      ['m-d2-z-early', `第 1${NBSP}次`, '我记的', '清晨旧书店'],
+      ['m-d2-z-early', `第 1${NBSP}次`, '我记的', ''],
       ['m-d2-a-late', `第 2${NBSP}次`, 'TA 记的', '']
     ],
-    'Record tab renders chronological intra-day order with paired authors and unified blank note'
+    'Record tab renders chronological intra-day order with paired authors and note-free cloud projection'
   )
 
   // Local add on 2026-06-12 places new entry as 第 3 次 immediately, matching subsequent cloud dataOp refresh (S7)
@@ -1058,7 +1058,11 @@ test('Stories S14, S15, S17, S20, S21: existing Memory editor first-screen layou
     app.wx.navigateTo({ url: target.url })
     await app.settle()
     const editor = app.currentPage
-    await app.dispatch(editor, 'onNoteInput', { detail: { value: '删除前未存草稿' } })
+    if (target.kind === 'period') {
+      await app.dispatch(editor, 'selectFlow', { currentTarget: { dataset: { value: 'heavy' } } })
+    } else {
+      await app.dispatch(editor, 'onNoteInput', { detail: { value: '删除前未存草稿' } })
+    }
     app.hide()
     app.show()
     const dKey = buildDraftKey({ collection: target.collection, id: target.id })
@@ -1168,7 +1172,7 @@ test('Stories S16-S19, S21, S22, S24: Home inline Memory delete (Period protecte
   await app.settle()
   const june3Detail = app.rendered(home).selectedDayDetail
   assert.equal(june3Detail.periods[0].deleteAriaLabel, undefined)
-  assert.equal(june3Detail.memories[0].deleteAriaLabel, `删除欢乐时光，6月3${WJ}日，雨天热可可，我记的`)
+  assert.equal(june3Detail.memories[0].deleteAriaLabel, `删除欢乐时光，6月3${WJ}日，未写正文，我记的`)
   await app.dispatch(home, 'onDayMemoryDeleteTap', {
     currentTarget: { dataset: { id: 'p-jun', revision: june3Detail.revision } }
   })
@@ -1196,7 +1200,7 @@ test('Stories S16-S19, S21, S22, S24: Home inline Memory delete (Period protecte
   await app.settle()
   const june12 = app.rendered(home).selectedDayDetail
   assert.deepEqual(june12.memories.map(m => m.deleteAriaLabel), [
-    `删除欢乐时光，6月12${WJ}日，第 1${NBSP}次，清晨旧书店，我记的`,
+    `删除欢乐时光，6月12${WJ}日，第 1${NBSP}次，未写正文，我记的`,
     `删除欢乐时光，6月12${WJ}日，第 2${NBSP}次，未写正文，TA 记的`
   ])
 
@@ -1332,7 +1336,7 @@ test('Stories S16-S19, S21, S22, S24: Home inline Memory delete (Period protecte
     })
     await sApp.settle()
     assert.equal(sApp.rendered(sHome).confirmationMounted, true, `${interruption}: confirmation mounted`)
-    assert.match(sApp.rendered(sHome).confirmationContent, /清晨旧书店/)
+    assert.match(sApp.rendered(sHome).confirmationContent, /未写正文/)
     assert.equal(sApp.tabBar.visible, false)
 
     if (interruption === 'onHide') {

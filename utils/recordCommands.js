@@ -58,7 +58,7 @@ const EDIT_KINDS = {
       return state.startDate < state.maxDate ? '补记经期' : '记经期'
     },
     dateField: 'startDate',
-    draftFields: ['startDate', 'endDate', 'status', 'note', 'flow', 'symptoms'],
+    draftFields: ['startDate', 'endDate', 'status', 'flow', 'symptoms'],
     fieldOrder: ['startDate', 'endDate'],
     parseRoute: recordEditRoute.parsePeriodEditOptions,
     normalizeForm(form) {
@@ -118,7 +118,7 @@ const EDIT_KINDS = {
     successTitle: '保存成功',
     successIcon: 'none',
     mergedTitle: '已打开进行中的经期',
-    mergedContent: '房间里已有一条进行中的经期，已为你打开它',
+    mergedContent: '当前同步空间已有一条进行中的经期，已为你打开它',
     confirmName: '删除经期确认',
     confirmTitle: '删除这条经期？',
     confirmDate(state, today) {
@@ -132,8 +132,7 @@ const EDIT_KINDS = {
       return [
         detail.durationText,
         detail.flowLabel ? `经量 ${detail.flowLabel}` : '',
-        detail.symptomText,
-        recordPresentation.recordNoteSummary(record.note)
+        detail.symptomText
       ].filter(Boolean).join(' · ')
     }
   },
@@ -172,7 +171,11 @@ const EDIT_KINDS = {
 }
 
 const DELETE_CONSEQUENCE = '删除后，你和 TA 都将看不到这条记录'
-function deleteContent(summary, authorLabel) {
+const PERIOD_DELETE_CONSEQUENCE = '删除后各同步设备都将移除这条记录'
+function deleteContent(summary, authorLabel, { kind } = {}) {
+  if (kind === 'period') {
+    return [summary, PERIOD_DELETE_CONSEQUENCE].filter(Boolean).join('；')
+  }
   const authorSentence = authorLabel === 'TA 记的'
     ? '这条是 TA 记的'
     : authorLabel === '我记的' ? '这条是你记的' : ''
@@ -201,7 +204,7 @@ function buildDeleteConfirmation({ kind, id, record, authorLabel, today }) {
     name: config.confirmName,
     title: config.confirmTitle,
     dateText: config.confirmDate(record, today, targetId),
-    content: deleteContent(config.confirmSummary(record, today), authorLabel),
+    content: deleteContent(config.confirmSummary(record, today), authorLabel, { kind }),
     actions: DELETE_ACTIONS
   }
 }
@@ -229,15 +232,23 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     ? { ...baseline, status: 'ongoing', endDate: '' }
     : baseline
   const storedDraft = recordDraft.readDraft(storage, draftKey)
-  const restoredDraft = storedDraft && (routeState.isEdit || (draftRoom && storedDraft.roomCode === draftRoom
+  const matchedDraft = storedDraft && (routeState.isEdit || (draftRoom && storedDraft.roomCode === draftRoom
     && storedDraft[config.dateField] === routeState[config.dateField]))
     ? storedDraft
     : null
-  const draftValues = restoredDraft ? recordDraft.pickDraftFields(restoredDraft, config.draftFields) : {}
+  const candidateValues = matchedDraft ? recordDraft.pickDraftFields(matchedDraft, config.draftFields) : {}
   if (kind === 'period' && route.intent === 'complete') {
-    draftValues.status = routeState.status
-    draftValues.endDate = routeState.endDate
+    candidateValues.status = routeState.status
+    candidateValues.endDate = routeState.endDate
   }
+  const hasRetiredDraftField = matchedDraft && Object.keys(matchedDraft).some(
+    key => key !== 'roomCode' && !config.draftFields.includes(key)
+  )
+  // 忽略只含已退役字段（如旧版经期草稿中的 note）且结构化字段与初值一致的本地残留草稿。
+  const restoredDraft = matchedDraft && (!hasRetiredDraftField || !sameDraftFields(normalizedDraftFields({ ...routeState, ...candidateValues }), baseline))
+    ? matchedDraft
+    : null
+  const draftValues = restoredDraft ? candidateValues : {}
   // 新建表单共用一个存储键，只有本次恢复或写入的草稿才属于当前会话。
   let ownedDraft = restoredDraft
   // 新建空表单允许在换房后才开始输入；原稿、已有记录和首次输入都归属其来源房间。
@@ -374,8 +385,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
 
   function openPeriodOwner(owner) {
     persistDraft()
-    const authorLabel = recordPresentation.recordAuthorLabel(owner.record, { paired: roomRecordsSync.readCurrentRoom().roomPaired })
-    wx.navigateTo({ url: recordEditRoute.buildPeriodEditUrl(authorLabel ? { ...owner.record, authorLabel } : owner.record) })
+    wx.navigateTo({ url: recordEditRoute.buildPeriodEditUrl(owner.record) })
     return { kind: 'edit-existing' }
   }
 
@@ -383,17 +393,14 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     // 清掉被丢弃的新建草稿。只有仍在本页时，才切换到云端重开的记录。
     clearDraftAndStopPersistence()
     if (unloaded) return
-    const authorLabel = recordPresentation.recordAuthorLabel(record, { paired: roomRecordsSync.readCurrentRoom().roomPaired })
     const form = config.normalizeForm({
       id: record._id,
       startDate: record.startDate || '',
       endDate: record.endDate || '',
       status: record.status,
-      note: record.note || '',
       flow: record.flow || '',
       symptoms: Array.isArray(record.symptoms) ? record.symptoms : [],
-      isEdit: true,
-      ...(authorLabel ? { authorLabel } : {})
+      isEdit: true
     })
     formRoom = room.getRoomCode()
     draftKey = recordDraft.buildDraftKey({ collection: config.collection, id: form.id })

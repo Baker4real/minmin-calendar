@@ -187,10 +187,10 @@ test('completing a cross-month period closes and lights only the visible band wh
     kind: 'period', id: detail.periods[0].recordId, revision: detail.revision
   } } })
   await app.settle()
-  const changed = { ...partner, note: 'synthetic-correction' }
+  const changed = { ...partner, flow: 'heavy' }
   update.reply({ code: 0, record: changed })
   p.reply(listed([changed], 'paired'))
-  await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: changed.note } })
+  await app.dispatch(app.currentPage, 'selectFlow', { currentTarget: { dataset: { value: 'heavy' } } })
   await app.dispatch(app.currentPage, 'save')
   await app.advance(1000)
   assert.equal(app.currentPage, home)

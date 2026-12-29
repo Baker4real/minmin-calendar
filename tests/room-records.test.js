@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 
-const { createRoomRecords, FLOW_VALUES, SYMPTOM_VALUES, PERIOD_STATUS_VALUES } = require('../cloudfunctions/dataOp/roomRecords')
+const { createRoomRecords, normalizeRecord, FLOW_VALUES, SYMPTOM_VALUES, PERIOD_STATUS_VALUES } = require('../cloudfunctions/dataOp/roomRecords')
 const { FLOW_OPTIONS, SYMPTOM_OPTIONS, PERIOD_STATUS_OPTIONS } = require('../utils/cycle')
 const { createCloudDatabase } = require('./helpers/cloudDatabase')
 
@@ -53,7 +53,6 @@ test('RoomRecords add stores a normalized Period record for the active Room', as
       startDate: '2026-06-10',
       endDate: '2026-06-12',
       status: 'known-end',
-      note: 'need rest',
       duration: 3,
       flow: 'heavy',
       symptoms: ['cramps', 'headache']
@@ -68,7 +67,7 @@ test('RoomRecords add stores a normalized Period record for the active Room', as
       startDate: '2026-06-10',
       endDate: '2026-06-12',
       status: 'known-end',
-      note: 'need rest',
+      note: '',
       duration: 3,
       flow: 'heavy',
       symptoms: ['cramps', 'headache']
@@ -102,92 +101,146 @@ test('RoomRecords add returns the canonical Period record that was persisted', a
     startDate: '2026-06-10',
     endDate: '2026-06-12',
     status: 'known-end',
-    note: 'x'.repeat(500),
     duration: 3,
     flow: 'heavy',
     symptoms: ['cramps']
   })
+  assert.equal(Object.hasOwn(result.record, 'note'), false)
+  assert.equal(db.data.periods[0].note, '')
   assert.deepEqual(pickClientRecord(db.data.periods[0]), result.record)
 })
 
-test('RoomRecords clamps 500-character notes without splitting UTF-16 surrogate pairs on add and update', async () => {
-  const cases = [
+test('RoomRecords silently ignores legacy note input: add stores empty note, update preserves existing DB note, and projections omit note', async () => {
+  assert.deepEqual(
+    normalizeRecord('periods', {
+      startDate: '2026-06-10',
+      endDate: '2026-06-12',
+      status: 'known-end',
+      flow: 'normal',
+      symptoms: ['tired'],
+      note: '旧客户端传入的经期备注'
+    }, { today: TODAY }),
     {
-      label: '4-byte emoji straddling index 499/500 drops the split pair',
-      input: 'a'.repeat(499) + '😀',
-      expected: 'a'.repeat(499)
-    },
-    {
-      label: 'non-BMP CJK character straddling index 499/500 drops the split pair',
-      input: 'a'.repeat(499) + '𠮷',
-      expected: 'a'.repeat(499)
-    },
-    {
-      label: 'exact 500-unit note ending in a lone high surrogate (native maxlength pre-truncation) drops the trailing half-pair',
-      input: 'a'.repeat(499) + '😀'[0],
-      expected: 'a'.repeat(499)
-    },
-    {
-      label: 'ZWJ composite emoji whose second surrogate pair straddles 499/500 leaves valid UTF-16',
-      input: 'a'.repeat(496) + '👨‍👩‍👧‍👦',
-      expected: 'a'.repeat(496) + '👨' + String.fromCodePoint(0x200d)
-    },
-    {
-      label: '4-byte emoji ending exactly at index 499 stays intact',
-      input: 'a'.repeat(498) + '😀',
-      expected: 'a'.repeat(498) + '😀'
-    },
-    {
-      label: '4-byte emoji ending at index 499 followed by overflow drops only the overflow',
-      input: 'a'.repeat(498) + '😀' + '溢',
-      expected: 'a'.repeat(498) + '😀'
-    },
-    {
-      label: 'BMP heart plus variation selector across 499/500 keeps the valid BMP heart',
-      input: 'a'.repeat(499) + '❤️',
-      expected: 'a'.repeat(499) + String.fromCodePoint(0x2764)
-    }
-  ]
-
-  for (const item of cases) {
-    const db = createFakeDb({
-      memories: [{ _id: 'm1', roomCode: 'ROOM01', date: '2026-06-20', note: 'old' }]
-    })
-    const records = createRoomRecords({ db, serverDate: () => SERVER_DATE, today: TODAY })
-
-    const addedPeriod = await records.add({
-      collection: 'periods',
-      roomCode: 'ROOM01',
-      openid: 'user-a',
+      code: 0,
       data: {
         startDate: '2026-06-10',
         endDate: '2026-06-12',
         status: 'known-end',
-        note: item.input
+        duration: 3,
+        flow: 'normal',
+        symptoms: ['tired']
       }
-    })
-    const updatedMemory = await records.update({
-      collection: 'memories',
-      roomCode: 'ROOM01',
-      id: 'm1',
-      data: {
-        date: '2026-06-20',
-        note: item.input
-      }
-    })
-
-    for (const [phase, persisted] of [
-      ['period add', addedPeriod.record.note],
-      ['period db', db.data.periods[0].note],
-      ['memory update', updatedMemory.record.note],
-      ['memory db', db.data.memories[0].note]
-    ]) {
-      assert.equal(persisted, item.expected, `${item.label} (${phase})`)
-      assert.equal(persisted.isWellFormed(), true, `${item.label} (${phase}) must remain valid UTF-16`)
-      const lastCode = persisted.charCodeAt(persisted.length - 1)
-      assert.equal(lastCode >= 0xd800 && lastCode <= 0xdbff, false, `${item.label} (${phase}) must not end with a lone high surrogate`)
     }
+  )
+  assert.deepEqual(
+    normalizeRecord('memories', {
+      date: '2026-06-20',
+      note: '旧客户端传入的欢乐时光正文'
+    }, { today: TODAY }),
+    {
+      code: 0,
+      data: {
+        date: '2026-06-20'
+      }
+    }
+  )
+
+  const db = createFakeDb({
+    periods: [
+      {
+        _id: 'p-legacy',
+        roomCode: 'ROOM01',
+        createdBy: 'user-a',
+        startDate: '2026-06-01',
+        endDate: '2026-06-05',
+        status: 'known-end',
+        duration: 5,
+        flow: 'light',
+        symptoms: [],
+        note: '云库原有经期历史备注'
+      }
+    ],
+    memories: [
+      {
+        _id: 'm-legacy',
+        roomCode: 'ROOM01',
+        createdBy: 'user-b',
+        date: '2026-06-20',
+        note: '云库原有欢乐时光历史正文'
+      }
+    ]
+  })
+  const records = createRoomRecords({
+    db,
+    serverDate: () => SERVER_DATE,
+    today: TODAY,
+    getOpenid: () => 'user-a'
+  })
+
+  const addedPeriod = await records.add({
+    collection: 'periods',
+    roomCode: 'ROOM01',
+    openid: 'user-a',
+    data: {
+      startDate: '2026-06-10',
+      endDate: '2026-06-12',
+      status: 'known-end',
+      note: '不应落库的经期文字'
+    }
+  })
+  assert.equal(addedPeriod.code, 0)
+  assert.equal(Object.hasOwn(addedPeriod.record, 'note'), false)
+  assert.equal(db.data.periods.find(item => item._id === addedPeriod.id).note, '')
+
+  const addedMemory = await records.add({
+    collection: 'memories',
+    roomCode: 'ROOM01',
+    openid: 'user-a',
+    data: {
+      date: '2026-06-22',
+      note: '不应落库的欢乐时光文字'
+    }
+  })
+  assert.equal(addedMemory.code, 0)
+  assert.equal(Object.hasOwn(addedMemory.record, 'note'), false)
+  assert.equal(db.data.memories.find(item => item._id === addedMemory.id).note, '')
+
+  const updatedPeriod = await records.update({
+    collection: 'periods',
+    roomCode: 'ROOM01',
+    id: 'p-legacy',
+    data: {
+      startDate: '2026-06-01',
+      endDate: '2026-06-06',
+      status: 'known-end',
+      flow: 'heavy',
+      symptoms: ['cramps'],
+      note: '试图覆盖历史经期备注'
+    }
+  })
+  assert.equal(updatedPeriod.code, 0)
+  assert.equal(Object.hasOwn(updatedPeriod.record, 'note'), false)
+  assert.equal(db.data.periods.find(item => item._id === 'p-legacy').note, '云库原有经期历史备注')
+
+  const updatedMemory = await records.update({
+    collection: 'memories',
+    roomCode: 'ROOM01',
+    id: 'm-legacy',
+    data: {
+      date: '2026-06-21',
+      note: '试图覆盖历史欢乐时光正文'
+    }
+  })
+  assert.equal(updatedMemory.code, 0)
+  assert.equal(Object.hasOwn(updatedMemory.record, 'note'), false)
+  assert.equal(db.data.memories.find(item => item._id === 'm-legacy').note, '云库原有欢乐时光历史正文')
+
+  const listedPeriods = await records.list({ collection: 'periods', roomCode: 'ROOM01' })
+  const listedMemories = await records.list({ collection: 'memories', roomCode: 'ROOM01' })
+  for (const item of [...listedPeriods.data, ...listedMemories.data]) {
+    assert.equal(Object.hasOwn(item, 'note'), false)
   }
+  assert.doesNotMatch(JSON.stringify([listedPeriods, listedMemories, addedPeriod, addedMemory, updatedPeriod, updatedMemory]), /历史备注|历史正文|不应落库|试图覆盖/)
 })
 
 test('RoomRecords rejects unknown Period record fields before writing', async () => {
@@ -251,11 +304,10 @@ test('RoomRecords update returns the canonical Memory record that was persisted'
     id: 'm1',
     record: {
       _id: 'm1',
-      date: '2026-06-24',
-      note: 'n'.repeat(500)
+      date: '2026-06-24'
     }
   })
-  assert.equal(db.data.memories[0].note.length, 500)
+  assert.equal(db.data.memories[0].note, 'old')
   assert.equal(db.data.memories[0].createdAt, '2026-06-20T08:00:00.000Z')
 })
 
@@ -278,12 +330,11 @@ test('RoomRecords update returns canonical success when the SDK update result sh
     id: 'm1',
     record: {
       _id: 'm1',
-      date: '2026-06-24',
-      note: 'new'
+      date: '2026-06-24'
     }
   })
   assert.deepEqual(db.data.memories, [
-    { _id: 'm1', roomCode: 'ROOM01', date: '2026-06-24', note: 'new' }
+    { _id: 'm1', roomCode: 'ROOM01', date: '2026-06-24', note: 'old' }
   ])
 })
 
@@ -305,8 +356,7 @@ test('RoomRecords update treats unchanged canonical data as a successful no-op',
     id: 'm1',
     record: {
       _id: 'm1',
-      date: '2026-06-24',
-      note: 'same'
+      date: '2026-06-24'
     }
   })
   assert.deepEqual(db.data.memories, [
@@ -380,8 +430,7 @@ test('RoomRecords add stores a normalized Memory record for the active Room', as
     id: 'memories-1',
     record: {
       _id: 'memories-1',
-      date: '2026-06-24',
-      note: 'anniversary'
+      date: '2026-06-24'
     }
   })
   assert.deepEqual(db.data.memories, [
@@ -391,7 +440,7 @@ test('RoomRecords add stores a normalized Memory record for the active Room', as
       createdBy: 'user-a',
       createdAt: SERVER_DATE,
       date: '2026-06-24',
-      note: 'anniversary'
+      note: ''
     }
   ])
 })
@@ -507,12 +556,12 @@ test('RoomRecords add stores an ongoing Period with an empty end date and no inv
       startDate: '2026-09-20',
       endDate: '',
       status: 'ongoing',
-      note: '刚开始',
       duration: 0,
       flow: 'normal',
       symptoms: []
     }
   })
+  assert.equal(db.data.periods[0].note, '')
   assert.equal(db.data.periods.length, 1)
 })
 
@@ -635,7 +684,6 @@ test('RoomRecords list, add, and update share a client projection marked for the
         startDate: '2026-08-01',
         endDate: '2026-08-03',
         status: 'known-end',
-        note: 'mine',
         duration: 3,
         flow: 'light',
         symptoms: ['tired'],
@@ -646,7 +694,6 @@ test('RoomRecords list, add, and update share a client projection marked for the
         startDate: '2026-07-01',
         endDate: '2026-07-02',
         status: 'known-end',
-        note: 'theirs',
         duration: 2,
         flow: '',
         symptoms: [],
@@ -662,7 +709,6 @@ test('RoomRecords list, add, and update share a client projection marked for the
       {
         _id: 'm-theirs',
         date: '2026-09-01',
-        note: 'their day',
         createdByMe: false
       }
     ]
@@ -683,11 +729,11 @@ test('RoomRecords list, add, and update share a client projection marked for the
   assert.deepEqual(added.record, {
     _id: 'memories-2',
     date: '2026-09-20',
-    note: 'my day',
     createdByMe: true
   })
   assert.equal(db.data.memories[1].roomCode, 'ROOM01')
   assert.equal(db.data.memories[1].createdBy, 'user-a')
+  assert.equal(db.data.memories[1].note, '')
 
   const updated = await records.update({
     collection: 'periods',
@@ -708,7 +754,6 @@ test('RoomRecords list, add, and update share a client projection marked for the
     startDate: '2026-07-01',
     endDate: '2026-07-03',
     status: 'known-end',
-    note: 'edited',
     duration: 3,
     flow: '',
     symptoms: [],
@@ -716,12 +761,14 @@ test('RoomRecords list, add, and update share a client projection marked for the
   })
   assert.equal(db.data.periods.find(item => item._id === 'p-theirs').createdBy, 'user-b')
   assert.equal(db.data.periods.find(item => item._id === 'p-theirs').roomCode, 'ROOM01')
+  assert.equal(db.data.periods.find(item => item._id === 'p-theirs').note, 'theirs')
 
   for (const payload of [listedPeriods, listedMemories, added, updated]) {
     assert.doesNotMatch(JSON.stringify(payload), /user-a|user-b|attacker|ROOM01|T00:00:00/)
     assert.equal(JSON.stringify(payload).includes('"createdBy"'), false)
     assert.equal(JSON.stringify(payload).includes('"roomCode"'), false)
     assert.equal(JSON.stringify(payload).includes('"createdAt"'), false)
+    assert.equal(JSON.stringify(payload).includes('"note"'), false)
   }
 })
 
@@ -747,15 +794,17 @@ test('RoomRecords ongoing add and reopen use the same caller projection', async 
     startDate: '2026-09-20',
     endDate: '',
     status: 'ongoing',
-    note: 'mine',
     duration: 0,
     flow: '',
     symptoms: [],
     createdByMe: true
   })
+  assert.equal(db.data.periods[0].note, '')
   assert.equal(db.data.periods[0].createdBy, 'user-a')
   assert.equal(db.data.periods[0].roomCode, 'ROOM01')
 
+  // 模拟云库既有历史备注：重开仍保留库内历史备注，但客户端投影不透出 note
+  db.data.periods[0].note = 'legacy-mine'
   caller = 'user-b'
   const reopened = await records.add({
     collection: 'periods',
@@ -770,15 +819,14 @@ test('RoomRecords ongoing add and reopen use the same caller projection', async 
     startDate: '2026-09-20',
     endDate: '',
     status: 'ongoing',
-    note: 'mine',
     duration: 0,
     flow: '',
     symptoms: [],
     createdByMe: false
   })
-  assert.equal(db.data.periods[0].note, 'mine')
+  assert.equal(db.data.periods[0].note, 'legacy-mine')
   assert.equal(db.data.periods[0].createdBy, 'user-a')
-  assert.doesNotMatch(JSON.stringify(reopened.record), /user-a|user-b|ROOM01/)
+  assert.doesNotMatch(JSON.stringify(reopened.record), /user-a|user-b|ROOM01|legacy-mine/)
 })
 
 test('RoomRecords lists legacy records without a status unchanged and without backfill', async () => {
@@ -867,7 +915,7 @@ test('RoomRecords rejects a future Memory date and accepts today', async () => {
   assert.equal(movedForward.code, -1)
   assert.equal(movedForward.msg, '日期不能晚于今天')
   assert.equal(db.data.memories[0].date, TODAY)
-  assert.equal(db.data.memories[0].note, '今天')
+  assert.equal(db.data.memories[0].note, '')
 })
 
 test('RoomRecords rejects future start and end dates before writing', async () => {
@@ -942,11 +990,11 @@ test('RoomRecords add reopens the existing ongoing record without overwriting it
     startDate: '2026-09-18',
     endDate: '',
     status: 'ongoing',
-    note: '第一天',
     duration: 0,
     flow: 'normal',
     symptoms: ['cramps']
   })
+  assert.equal(db.data.periods[0].note, '第一天')
   assert.deepEqual(pickClientRecord(db.data.periods[0]), result.record)
   assert.equal(db.data.periods.length, 1)
   assert.equal(db.data.periods.filter(record => record.status === 'ongoing').length, 1)
@@ -1160,7 +1208,8 @@ test('RoomRecords add heals a Room left with two ongoing records by an earlier r
   assert.equal(result.id, 'p-first')
   assert.equal(result.reopened, true)
   assert.equal(result.record.startDate, '2026-09-01')
-  assert.equal(result.record.note, '最早那条')
+  assert.equal(Object.hasOwn(result.record, 'note'), false)
+  assert.equal(db.data.periods[0].note, '最早那条')
   assert.equal(db.data.periods.length, 2)
   const ongoing = db.data.periods.filter(record => record.status === 'ongoing')
   assert.deepEqual(ongoing.map(record => record._id), ['p-first'])
@@ -1279,11 +1328,11 @@ test('RoomRecords update keeps one ongoing record and still allows completing th
     startDate: '2026-09-20',
     endDate: '2026-09-24',
     status: 'known-end',
-    note: '',
     duration: 5,
     flow: 'heavy',
     symptoms: []
   })
+  assert.equal(Object.hasOwn(db.data.periods[0], 'note'), false)
   assert.equal(db.data.periods.length, 2)
 
   // 原进行中已完成后，新的进行中写入不再冲突
@@ -1328,11 +1377,11 @@ test('RoomRecords completes an unknown-end record with an exact duration on the 
     startDate: '2026-08-01',
     endDate: '2026-08-04',
     status: 'known-end',
-    note: '',
     duration: 4,
     flow: 'normal',
     symptoms: []
   })
+  assert.equal(Object.hasOwn(db.data.periods[0], 'note'), false)
   assert.equal(db.data.periods.length, 1)
 })
 
@@ -1383,6 +1432,6 @@ function sortedAllowedValues(values) {
 }
 
 function pickClientRecord(record) {
-  const { _id, startDate, endDate, status, note, duration, flow, symptoms } = record
-  return { _id, startDate, endDate, status, note, duration, flow, symptoms }
+  const { _id, startDate, endDate, status, duration, flow, symptoms } = record
+  return { _id, startDate, endDate, status, duration, flow, symptoms }
 }

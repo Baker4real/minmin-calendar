@@ -159,7 +159,9 @@ test('Jade review selects May 28 and returns to June 1 atomically without privat
   assert.deepEqual(navigation(app), [])
   assert.equal(app.cloud.calls.length, 2)
   await tap(app, home, 'onDayTap', { date: '2026-06-01' })
-  assert.equal(app.rendered(home).selectedDayDetail.periods[0].note, '私密经期')
+  assert.equal(app.rendered(home).selectedDayDetail.periods[0].metaText, '经量 量多 · 头痛')
+  assert.equal(Object.hasOwn(app.rendered(home).selectedDayDetail.periods[0], 'note'), false)
+  assert.doesNotMatch(JSON.stringify(app.rendered(home).selectedDayDetail.periods[0]), /私密经期/)
 })
 
 test('Jade cross-month review tap updates only selection and target day while preserving short-month clamping and privacy', async t => {
@@ -593,8 +595,8 @@ test('Jade keeps private text out of home and hidden panels until explicitly ope
   assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
   const data = app.rendered(home)
   const { periods, memories } = data.selectedDayDetail
-  assert.equal(periods[0].note, '核验甲经期')
-  assert.equal(periods[0].authorLabel, '我记的')
+  assert.equal(Object.hasOwn(periods[0], 'note'), false)
+  assert.equal(Object.hasOwn(periods[0], 'authorLabel'), false)
   assert.match(periods[0].metaText, /经量.*头痛/)
   assert.match(attr('memory-detail', 'aria-label', { item: memories[0] }), /核验乙散步.*TA 记的/)
   assert.doesNotMatch(JSON.stringify(data), /核验丙/)
@@ -919,12 +921,13 @@ for (const roomStatus of ['paired', 'waiting', null, 'archived']) {
     const detail = app.rendered(home).selectedDayDetail
     const names = [...detail.periods.map(item => attr('period-detail', 'aria-label', { item })), ...detail.memories.map(item => attr('memory-detail', 'aria-label', { item }))]
     assert.deepEqual(names, [
-      '编辑这次经期，6月1⁠日–6月3⁠日，已结束' + (paired ? '，我记的' : ''),
-      '编辑这次经期，6月2⁠日–6月2⁠日，已结束' + (paired ? '，TA 记的' : ''),
+      '编辑这次经期，6月1⁠日–6月3⁠日，已结束',
+      '编辑这次经期，6月2⁠日–6月2⁠日，已结束',
       '编辑欢乐时光，6月2⁠日，第 1\u00a0次，散步' + (paired ? '，TA 记的' : ''),
       '编辑欢乐时光，6月2⁠日，第 2\u00a0次' + (paired ? '，我记的' : '')
     ])
-    assert.deepEqual(detail.periods.map(item => item.authorLabel || ''), paired ? ['我记的', 'TA 记的'] : ['', ''])
+    assert.deepEqual(detail.periods.map(item => item.authorLabel || ''), ['', ''])
+    assert.deepEqual(detail.memories.map(item => item.authorLabel || ''), paired ? ['TA 记的', '我记的'] : ['', ''])
     await closeSheet(app, home, 'dayActions')
     await day(app, home, '2026-06-04')
     assert.equal(app.rendered(home).selectedDayDetail.periods[0].authorLabel, undefined)
@@ -932,53 +935,53 @@ for (const roomStatus of ['paired', 'waiting', null, 'archived']) {
   })
 }
 
-function selectedPeriodAuthors(app, home) {
-  return app.rendered(home).selectedDayDetail.periods.map(item => item.authorLabel)
+function selectedMemoryAuthors(app, home) {
+  return app.rendered(home).selectedDayDetail.memories.map(item => item.authorLabel)
 }
 
 test('without a new status the Room keeps its last pairing, while a Room that never had one stays unpaired', async t => {
-  const periods = [{ ...period('p1', '2026-06-01', '2026-06-03'), createdByMe: true }]
-  const app = homeApp(t, { roomStatus: 'paired', periods })
+  const memories = [{ ...memory('m1', '2026-06-02', '散步'), createdByMe: true }]
+  const app = homeApp(t, { roomStatus: 'paired', memories })
   const home = await launch(app)
   await day(app, home, '2026-06-02')
-  assert.deepEqual(selectedPeriodAuthors(app, home), ['我记的'])
+  assert.deepEqual(selectedMemoryAuthors(app, home), ['我记的'])
   await closeSheet(app, home, 'dayActions')
   // Lists from a dataOp that returns no status, then a refresh where both lists fail: no new value either time.
-  listRoute(app, 'periods').reply(listed(periods, null))
-  listRoute(app, 'memories').reply(listed([], null))
+  listRoute(app, 'periods').reply(listed([], null))
+  listRoute(app, 'memories').reply(listed(memories, null))
   app.hide(); app.show(); await app.settle()
   listRoute(app, 'periods').reject(new Error('network down'))
   listRoute(app, 'memories').reject(new Error('network down'))
   app.hide(); app.show(); await app.settle()
   await day(app, home, '2026-06-02')
-  assert.deepEqual(selectedPeriodAuthors(app, home), ['我记的'])
+  assert.deepEqual(selectedMemoryAuthors(app, home), ['我记的'])
   await closeSheet(app, home, 'dayActions')
   // This device now holds another Room whose lists bring back no status.
   app.wx.setStorageSync('roomCode', 'ROOM02')
-  listRoute(app, 'periods').reply(listed(periods, null))
-  listRoute(app, 'memories').reply(listed([], null))
+  listRoute(app, 'periods').reply(listed([], null))
+  listRoute(app, 'memories').reply(listed(memories, null))
   app.hide(); app.show(); await app.settle()
   assert.deepEqual(app.cloud.calls.slice(-2).map(call => call.data.roomCode), ['ROOM02', 'ROOM02'])
   await day(app, home, '2026-06-02')
-  assert.deepEqual(selectedPeriodAuthors(app, home), [undefined])
+  assert.deepEqual(selectedMemoryAuthors(app, home), [undefined])
   assert.equal(roomLookups(app), 0)
 })
 
 test('a refresh that only changes pairing re-projects an open day detail with record authors', async t => {
-  const periods = [{ ...period('p1', '2026-06-01', '2026-06-03'), createdByMe: false }]
-  const app = homeApp(t, { roomStatus: 'waiting', periods })
+  const memories = [{ ...memory('m1', '2026-06-02', '散步'), createdByMe: false }]
+  const app = homeApp(t, { roomStatus: 'waiting', memories })
   const home = await launch(app)
   for (const [status, before, after] of [['paired', undefined, 'TA 记的'], ['waiting', 'TA 记的', undefined]]) {
     const pending = listRoute(app, 'periods').defer()
-    listRoute(app, 'memories').reply(listed([], status))
+    listRoute(app, 'memories').reply(listed(memories, status))
     const task = home.onPullDownRefresh()
     await day(app, home, '2026-06-02')
-    assert.deepEqual(selectedPeriodAuthors(app, home), [before])
-    pending.resolve(listed(periods, status))
+    assert.deepEqual(selectedMemoryAuthors(app, home), [before])
+    pending.resolve(listed([], status))
     await task
     await app.settle()
     assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
-    assert.deepEqual(selectedPeriodAuthors(app, home), [after])
+    assert.deepEqual(selectedMemoryAuthors(app, home), [after])
     await closeSheet(app, home, 'dayActions')
   }
 })
@@ -1257,7 +1260,7 @@ test('same-day rows edit only their own identity and reject deleted, moved or mi
   const home = await launch(app)
   await tap(app, home, 'onDayTap', { date })
   for (const [kind, id, author] of [
-    ['period', 'first', '我记的'], ['period', 'second', 'TA 记的'],
+    ['period', 'first', undefined], ['period', 'second', undefined],
     ['memory', 'first', undefined], ['memory', 'second', 'TA 记的']
   ]) {
     await tap(app, home, 'openSelectedDay')

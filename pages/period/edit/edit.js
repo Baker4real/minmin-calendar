@@ -3,7 +3,6 @@ const cycle = require('../../../utils/cycle')
 
 Page(recordCommands.withRecordEditPage({
   kind: 'period',
-  blockSaveWhileNoteFocused: true,
   data: {
     statusOptions: cycle.PERIOD_STATUS_OPTIONS.map(item => ({ ...item, hint: cycle.periodStatusHint(item.value) })),
     flowOptions: cycle.FLOW_OPTIONS.map((item, index) => ({

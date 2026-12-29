@@ -63,7 +63,13 @@ const EDITOR_PAGES = { periods: 'period', memories: 'memory' }
 function editorQuery({ collection, mode, record }) {
   const fields = collection === 'memories'
     ? { date: record.date, note: record.note }
-    : { startDate: record.startDate, endDate: record.endDate, status: record.status === 'known-end' ? '' : record.status }
+    : {
+        startDate: record.startDate,
+        endDate: record.endDate,
+        status: record.status === 'known-end' ? '' : record.status,
+        flow: record.flow || '',
+        symptoms: Array.isArray(record.symptoms) ? record.symptoms.join(',') : ''
+      }
   return new URLSearchParams(Object.entries({ id: mode === 'add' ? '' : record._id, ...fields }).filter(([, value]) => value)).toString()
 }
 
@@ -107,7 +113,16 @@ async function applyEditorChanges(app, collection, before, record) {
   if (record.startDate !== before.startDate) await changeEditorDate(app, page, 'onStartChange', record.startDate)
   if (record.status !== before.status) await app.dispatch(page, 'selectStatus', { currentTarget: { dataset: { value: record.status } } })
   if (record.endDate !== before.endDate) await changeEditorDate(app, page, 'onEndChange', record.endDate)
-  if (record.note !== before.note) await app.dispatch(page, 'onNoteInput', { detail: { value: record.note || '' } })
+  if ((record.flow || '') !== (before.flow || '')) {
+    await app.dispatch(page, 'selectFlow', { currentTarget: { dataset: { value: record.flow || before.flow } } })
+  }
+  const beforeSymptoms = new Set(Array.isArray(before.symptoms) ? before.symptoms : [])
+  const nextSymptoms = new Set(Array.isArray(record.symptoms) ? record.symptoms : [])
+  for (const value of new Set([...beforeSymptoms, ...nextSymptoms])) {
+    if (beforeSymptoms.has(value) !== nextSymptoms.has(value)) {
+      await app.dispatch(page, 'toggleSymptom', { currentTarget: { dataset: { value } } })
+    }
+  }
 }
 
 const DATE_OPEN_HANDLERS = {

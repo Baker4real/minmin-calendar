@@ -77,20 +77,24 @@ test('buildPeriodGroups attributes cross-month and cross-year periods to start m
     groups.flatMap(year => year.months.flatMap(month => month.records)).map(row => [row._id, row])
   )
   assert.deepEqual(rowsById['live'].ruler, { first: 18, last: 20 })
-  assert.equal(rowsById['live'].authorLabel, '我记的')
   assert.deepEqual(rowsById['same-day-first'].ruler, { first: 10, last: 10 })
   assert.deepEqual(rowsById['feb-cross'].ruler, { first: 27, last: 28 })
   assert.deepEqual(rowsById['cross-year'].ruler, { first: 29, last: 31 })
-  assert.equal(rowsById['cross-year'].authorLabel, 'TA 记的')
-  assert.equal(rowsById['cross-year'].rangeSummary, `2025年12月29⁠日–1月2⁠日，5${NBSP}天，TA 记的，跨年休息`)
+  assert.equal(rowsById['cross-year'].rangeSummary, `2025年12月29⁠日–1月2⁠日，5${NBSP}天`)
   assert.equal(rowsById['feb-early'].flowLabel, '正常')
   assert.deepEqual(rowsById['feb-early'].symptomLabels, ['痛经'])
+  for (const row of Object.values(rowsById)) {
+    assert.equal(Object.hasOwn(row, 'authorLabel'), false)
+    assert.equal(Object.hasOwn(row, 'note'), false)
+  }
+  assert.doesNotMatch(JSON.stringify(groups), /跨年休息|二月跨三月|第一条|第二条|我记的|TA 记的/)
 
-  // 未配对时不生成 authorLabel
+  // 未配对与已配对输出一致，均不暴露历史备注或作者标签
   const unpaired = buildPeriodGroups([records[0]], { today, paired: false })
   const [unpairedRow] = unpaired[0].months[0].records
   assert.equal(Object.hasOwn(unpairedRow, 'authorLabel'), false)
-  assert.equal(unpairedRow.rangeSummary, `2025年12月29⁠日–1月2⁠日，5${NBSP}天，跨年休息`)
+  assert.equal(Object.hasOwn(unpairedRow, 'note'), false)
+  assert.equal(unpairedRow.rangeSummary, `2025年12月29⁠日–1月2⁠日，5${NBSP}天`)
 })
 
 test('periodStats covers unsynced placeholders, typical recent-6 median, arithmetic-mean fallback, and default-duration guard', () => {

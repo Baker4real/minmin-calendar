@@ -1,11 +1,11 @@
 const ALLOWED_COLLECTIONS = ['periods', 'memories']
 const RESERVED_FIELDS = ['_id', 'roomCode', 'createdBy', 'createdAt']
-const PERIOD_FIELDS = ['startDate', 'endDate', 'status', 'note', 'duration', 'flow', 'symptoms']
-const MEMORY_FIELDS = ['date', 'note']
+const LEGACY_IGNORED_FIELDS = ['note']
+const PERIOD_FIELDS = ['startDate', 'endDate', 'status', 'duration', 'flow', 'symptoms']
+const MEMORY_FIELDS = ['date']
 const FLOW_VALUES = new Set(['light', 'normal', 'heavy'])
 const SYMPTOM_VALUES = new Set(['cramps', 'headache', 'tired', 'mood', 'sleep', 'acne', 'cravings'])
 const PERIOD_STATUS_VALUES = new Set(['ongoing', 'unknown-end', 'known-end'])
-const MAX_NOTE_LENGTH = 500
 const RECORD_ERROR_CODES = {
   RECORD_NOT_FOUND: 'RECORD_NOT_FOUND'
 }
@@ -48,6 +48,7 @@ function createRoomRecords({ db, serverDate, today, getOpenid }) {
 
       const payload = {
         ...normalized.data,
+        note: '',
         roomCode,
         createdBy: openid,
         createdAt: serverDate()
@@ -110,7 +111,7 @@ function createRoomRecords({ db, serverDate, today, getOpenid }) {
 
   // 一个 Room 至多一条进行中经期记录：新增进行中时先找已有记录重开（同一条 _id），
   // 未命中才插入；写入后再对账一次，并发写入也收敛回一条。
-  // 重开不把新表单写进原记录：开始日期、备注、经量、症状保持已记录的数据，
+  // 重开不把新表单写进原记录：开始日期、经量、症状保持已记录的数据，
   // 返回的也是持久化的原样数据，过期表单不会静默覆盖另一成员已保存的内容。
   async function addOngoingPeriod({ roomCode, openid, normalized }) {
     const ongoingRecords = await findOngoingPeriods(roomCode)
@@ -128,6 +129,7 @@ function createRoomRecords({ db, serverDate, today, getOpenid }) {
 
     const payload = {
       ...normalized.data,
+      note: '',
       roomCode,
       createdBy: openid,
       createdAt: serverDate()
@@ -271,8 +273,8 @@ function getUpdatedCount(result) {
   return result.updated ?? result.modified ?? result.stats?.updated ?? null
 }
 
-// 客户端记录投影：现有记录字段，加上是否由当前调用者创建。
-// 不包含创建者 openid、房间码、创建时间。调用者身份未知时省略布尔字段，旧客户端会忽略新字段。
+// 客户端记录投影：仅保留结构化记录字段，加上是否由当前调用者创建。
+// 不包含备注、创建者 openid、房间码、创建时间。调用者身份未知时省略布尔字段，旧客户端会忽略新字段。
 function projectClientRecord(collection, record, { callerOpenid = '', createdBy } = {}) {
   const fields = collection === 'periods' ? PERIOD_FIELDS : MEMORY_FIELDS
   const client = { _id: record._id }
@@ -325,7 +327,6 @@ function normalizePeriodRecord(data, { today = '' } = {}) {
       startDate,
       endDate,
       status,
-      note: normalizeNote(data.note),
       duration: status === 'known-end' ? daysBetween(startDate, endDate) + 1 : 0,
       flow: FLOW_VALUES.has(data.flow) ? data.flow : '',
       symptoms: normalizeSymptoms(data.symptoms)
@@ -349,8 +350,7 @@ function normalizeMemoryRecord(data, { today = '' } = {}) {
   return {
     code: 0,
     data: {
-      date: data.date,
-      note: normalizeNote(data.note)
+      date: data.date
     }
   }
 }
@@ -360,21 +360,14 @@ function stripReservedFields(rawData) {
   RESERVED_FIELDS.forEach(key => {
     delete data[key]
   })
+  LEGACY_IGNORED_FIELDS.forEach(key => {
+    delete data[key]
+  })
   return data
 }
 
 function buildMissingRecordFailure(msg) {
   return { code: -1, msg, errorCode: RECORD_ERROR_CODES.RECORD_NOT_FOUND }
-}
-
-function normalizeNote(note) {
-  if (note === undefined || note === null) return ''
-  const text = String(note)
-  if (text.length < MAX_NOTE_LENGTH) return text
-  const capped = text.length > MAX_NOTE_LENGTH ? text.slice(0, MAX_NOTE_LENGTH) : text
-  // 与前端 500 字 UTF-16 截断一致：第 500 位置（含原生 maxlength=500 预截断结果）落在高代理（0xD800-0xDBFF）时退回 499，避免写入孤立代理半字
-  const lastCode = capped.charCodeAt(MAX_NOTE_LENGTH - 1)
-  return lastCode >= 0xd800 && lastCode <= 0xdbff ? capped.slice(0, MAX_NOTE_LENGTH - 1) : capped
 }
 
 function normalizeSymptoms(symptoms) {

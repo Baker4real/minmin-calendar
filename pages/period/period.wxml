@@ -108,7 +108,7 @@
                     <view class="list-item" wx:for="{{group.records}}" wx:key="_id" bindtap="editPeriod" data-id="{{item._id}}" aria-role="button" aria-label="编辑经期记录 {{item.rangeSummary}}" hover-start-time="20" hover-stay-time="70" hover-class="list-item-hover">
                       <view class="item-left">
                         <view class="item-date">
-                          <text>{{item.dateLabel}}</text><text wx:if="{{item.authorLabel}}" class="item-author"> · {{item.authorLabel}}</text>
+                          <text>{{item.dateLabel}}</text>
                         </view>
                         <view class="item-right">
                           <text wx:if="{{item.status === 'known-end'}}" class="item-duration">{{item.durationText}}</text>
@@ -118,7 +118,6 @@
                         </view>
                       </view>
                       <view wx:if="{{item.ruler}}" class="period-ruler" aria-hidden="true" style="--month-days: {{group.days}}; --first-day: {{item.ruler.first}}; --last-day: {{item.ruler.last}}"></view>
-                      <view wx:if="{{item.note}}" class="item-note">{{item.note}}</view>
                       <view wx:if="{{item.flowLabel || item.symptomLabels.length}}" class="item-tags">
                         <text wx:if="{{item.flowLabel}}" class="item-tag flow">{{item.flowLabel}}</text>
                         <text wx:for="{{item.symptomLabels}}" wx:for-item="tag" wx:key="*this" class="item-tag">{{tag}}</text>

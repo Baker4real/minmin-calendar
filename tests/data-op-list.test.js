@@ -67,10 +67,10 @@ test('dataOp list orders same-day memories by createdAt ascending, falls back to
     'm-older-day'
   ])
   for (const record of result.data) {
-    assert.deepEqual(Object.keys(record).sort(), ['_id', 'createdByMe', 'date', 'note'])
+    assert.deepEqual(Object.keys(record).sort(), ['_id', 'createdByMe', 'date'])
   }
   const serialized = JSON.stringify(result.data)
-  for (const forbidden of ['"createdAt"', '"createdBy"', '"roomCode"', MEMBER, PARTNER, 'ROOM01', '2026-06-12T08:00:00']) {
+  for (const forbidden of ['"note"', '"createdAt"', '"createdBy"', '"roomCode"', MEMBER, PARTNER, 'ROOM01', '2026-06-12T08:00:00']) {
     assert.equal(serialized.includes(forbidden), false, `client projection must omit ${forbidden}`)
   }
 })
@@ -167,7 +167,6 @@ test('dataOp list answers the request shape published clients send with the unch
         startDate: '2026-08-01',
         endDate: '2026-08-03',
         status: 'known-end',
-        note: '',
         duration: 3,
         flow: '',
         symptoms: ['tired'],
@@ -178,7 +177,6 @@ test('dataOp list answers the request shape published clients send with the unch
         startDate: '2026-08-01',
         endDate: '2026-08-05',
         status: 'known-end',
-        note: '',
         duration: 5,
         flow: 'heavy',
         symptoms: [],
@@ -189,7 +187,6 @@ test('dataOp list answers the request shape published clients send with the unch
         startDate: '2026-07-01',
         endDate: '2026-07-04',
         status: 'known-end',
-        note: '',
         duration: 4,
         flow: '',
         symptoms: [],
@@ -242,17 +239,19 @@ for (const status of [undefined, 'legacy-state']) {
   })
 }
 
-test('dataOp add, update and remove answer exactly as before in a paired Room', async () => {
-  const { handler } = createListHarness({ memories: [memoryRecord(0)] })
+test('dataOp add, update and remove omit note in client projections while preserving legacy DB note on update', async () => {
+  const { handler, db } = createListHarness({ memories: [{ ...memoryRecord(0), note: 'legacy-db-note' }] })
 
   assert.deepEqual(
     await handler({ action: 'add', collection: 'memories', roomCode: 'ROOM01', data: { date: '2026-09-01', note: 'added' } }),
-    { code: 0, id: 'memories-2', record: { _id: 'memories-2', date: '2026-09-01', note: 'added', createdByMe: true } }
+    { code: 0, id: 'memories-2', record: { _id: 'memories-2', date: '2026-09-01', createdByMe: true } }
   )
+  assert.equal(db.data.memories.find(item => item._id === 'memories-2').note, '')
   assert.deepEqual(
     await handler({ action: 'update', collection: 'memories', roomCode: 'ROOM01', id: 'm-0000', data: { date: '2026-09-02', note: '' } }),
-    { code: 0, id: 'm-0000', record: { _id: 'm-0000', date: '2026-09-02', note: '', createdByMe: true } }
+    { code: 0, id: 'm-0000', record: { _id: 'm-0000', date: '2026-09-02', createdByMe: true } }
   )
+  assert.equal(db.data.memories.find(item => item._id === 'm-0000').note, 'legacy-db-note')
   assert.deepEqual(
     await handler({ action: 'remove', collection: 'memories', roomCode: 'ROOM01', id: 'm-0000' }),
     { code: 0 }

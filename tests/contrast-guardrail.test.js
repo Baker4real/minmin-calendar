@@ -781,7 +781,6 @@ test('cycle overview labels clear 4.5:1 across the entire jade canvas and actual
 // （墨玉画布各色标各算一次，issue #163），空栈就是背景本身。只登记关键文字，
 // 其余文字同样归并到五档中性文字透明度（DESIGN.md）。
 const KEY_ASSIST_TEXT = [
-  { file: 'pages/period/period.wxss', selector: '.item-note', stacks: [[['app.wxss', '.premium-card']]], note: '经期列表行的作者与备注' },
   { file: 'pages/period/period.wxss', selector: '.memory-note', stacks: [[['app.wxss', '.premium-card']]], note: '欢乐时光行的作者与备注' },
   { file: 'pages/period/period.wxss', selector: '.month-excerpt', stacks: [[['app.wxss', '.premium-card']]], note: '收起月份卡的备注摘要' },
   { file: 'pages/period/period.wxss', selector: '.record-empty', stacks: [[['pages/period/period.wxss', '.record-empty']]], note: '记录 tab 空态引导与加载失败标题' },

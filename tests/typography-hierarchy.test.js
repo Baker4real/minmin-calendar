@@ -239,7 +239,7 @@ const PAGE_CAPTION_MATRIX = {
   'pages/shared/nav-bar.wxss': ['.sync-text'],
   'pages/bind/bind.wxss': ['.hero-desc', '.info-text', '.error-msg'],
   [SETTINGS_WXSS]: ['.settings-group-title', '.room-code-label', '.copy-btn', '.density-option'],
-  'pages/period/period.wxss': ['.card-label', '.cycle-label', '.item-note', '.item-tag', '.item-duration', '.memory-date', '.segment-option'],
+  'pages/period/period.wxss': ['.card-label', '.cycle-label', '.item-tag', '.item-duration', '.memory-date', '.segment-option'],
   [PERIOD_EDIT_WXSS]: ['.form-label', '.form-hint', '.symptom-group-label', '.flow-chip', '.symptom-chip'],
   'pages/memory/edit/edit.wxss': ['.memory-date-action']
 }

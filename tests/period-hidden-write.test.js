@@ -5,8 +5,8 @@ const { cancelHiddenConfirmation, recordWrites: writes } = require('./helpers/re
 
 const ongoing = { _id: 'current', startDate: '2026-02-22', endDate: '', status: 'ongoing' }
 const today = '2026-03-01'
-const note = '今天早点休息一下。\n'.repeat(50)
 const choice = action => ({ currentTarget: { dataset: { action } } })
+const option = value => ({ currentTarget: { dataset: { value } } })
 const periods = (app, action) => app.cloud.when({ name: 'dataOp', data: { collection: 'periods', action } })
 
 async function openEditor(t, records) {
@@ -22,25 +22,29 @@ async function openEditor(t, records) {
   return { app, home, page: app.currentPage }
 }
 
-test('period: a queued save after hiding the focused completion editor cannot end the period', async t => {
+test('period: a queued save after hiding the completion editor cannot end the period', async t => {
   const { app, page, home } = await openEditor(t, [ongoing])
-  const saved = { ...ongoing, status: 'known-end', endDate: today, duration: 8, note }
+  const saved = { ...ongoing, status: 'known-end', endDate: today, duration: 8, flow: 'heavy', symptoms: ['cramps'] }
   periods(app, 'update').reply({ code: 0, record: saved })
-  await app.dispatch(page, 'onNoteFocus', { detail: { height: 280 } })
-  await app.dispatch(page, 'onNoteInput', { detail: { value: note } })
+  await app.dispatch(page, 'selectFlow', option('heavy'))
+  await app.dispatch(page, 'toggleSymptom', option('cramps'))
   app.hide()
   await app.dispatch(page, 'save')
   await app.settle()
   assert.deepEqual(writes(app).map(call => call.action), [])
-  assert.equal(JSON.parse(app.storage['recordDraft:periods:current']).note, note)
+  assert.equal(JSON.parse(app.storage['recordDraft:periods:current']).flow, 'heavy')
+  assert.deepEqual(JSON.parse(app.storage['recordDraft:periods:current']).symptoms, ['cramps'])
+  assert.equal(Object.hasOwn(JSON.parse(app.storage['recordDraft:periods:current']), 'note'), false)
   assert.equal(app.rendered(page).submitted, false)
 
   app.show()
   await app.settle()
-  assert.equal(app.rendered(page).note, note)
+  assert.equal(app.rendered(page).flow, 'heavy')
+  assert.deepEqual(app.rendered(page).symptoms, ['cramps'])
   await app.dispatch(page, 'save')
-  assert.deepEqual(writes(app).map(({ action, id, data }) => [action, id, data.status, data.endDate, data.duration, data.note]),
-    [['update', ongoing._id, 'known-end', today, 8, note]])
+  assert.deepEqual(writes(app).map(({ action, id, data }) => [action, id, data.status, data.endDate, data.duration, data.flow, data.symptoms]),
+    [['update', ongoing._id, 'known-end', today, 8, 'heavy', ['cramps']]])
+  assert.equal(Object.hasOwn(writes(app)[0].data, 'note'), false)
   periods(app, 'list').reply({ code: 0, data: [saved] })
   await app.flush()
   assert.equal(app.currentPage, home)
@@ -49,30 +53,24 @@ test('period: a queued save after hiding the focused completion editor cannot en
   assert.equal(day.periodOpenEnd, false)
 })
 
-test('period: hidden save and focus events leave a new note ready for an explicit foreground save', async t => {
+test('period: hidden save leaves structured input ready for an explicit foreground save without note-focus blocking', async t => {
   const { app, page } = await openEditor(t, [])
-  const saved = { _id: 'new-period', startDate: today, status: 'ongoing', endDate: '', note }
+  const saved = { _id: 'new-period', startDate: today, status: 'ongoing', endDate: '', flow: 'normal', symptoms: ['tired'] }
   periods(app, 'add').reply({ code: 0, record: saved })
-  const focus = () => app.dispatch(page, 'onNoteFocus', { detail: { height: 260 } })
-  await focus()
-  await app.dispatch(page, 'onNoteInput', { detail: { value: note } })
+  await app.dispatch(page, 'selectFlow', option('normal'))
+  await app.dispatch(page, 'toggleSymptom', option('tired'))
   app.hide()
   await app.dispatch(page, 'save')
-  await focus()
-  await app.dispatch(page, 'onNoteKeyboardHeightChange', { detail: { height: 310 } })
   await app.settle()
   assert.deepEqual(writes(app), [])
 
   app.show()
   await app.settle()
-  assert.equal(app.rendered(page).noteFocused, false)
-  assert.equal(app.rendered(page).keyboardHeight, 0)
-  await focus()
+  // Even if noteFocused were toggled directly on the shared page mixin, Period no longer blocks save while noteFocused.
+  page.onNoteFocus({ detail: { height: 260 } })
   await app.dispatch(page, 'save')
-  assert.deepEqual(writes(app), [])
-  await app.dispatch(page, 'onNoteBlur')
-  await app.dispatch(page, 'save')
-  assert.deepEqual(writes(app).map(call => [call.action, call.data.status, call.data.note]), [['add', 'ongoing', note]])
+  assert.deepEqual(writes(app).map(call => [call.action, call.data.status, call.data.flow, call.data.symptoms]), [['add', 'ongoing', 'normal', ['tired']]])
+  assert.equal(Object.hasOwn(writes(app)[0].data, 'note'), false)
 })
 
 test('period: a late delete tap cannot open a confirmation behind the hidden page', async t => {
@@ -101,9 +99,9 @@ test('period: a hidden cancel keeps a late confirmation from deleting the period
 test('period: a hidden cancel rejects late create and edit choices for an overlap on return', async t => {
   const existing = { _id: 'existing', startDate: today, endDate: today, status: 'known-end' }
   const { app, page } = await openEditor(t, [existing])
-  await app.dispatch(page, 'onNoteInput', { detail: { value: note } })
+  await app.dispatch(page, 'selectFlow', option('light'))
   await cancelHiddenConfirmation(app, page, 'save', ['create', 'edit'])
-  assert.equal(app.rendered(page).note, note)
+  assert.equal(app.rendered(page).flow, 'light')
   assert.equal(app.rendered(page).isEdit, false)
   assert.equal(app.rendered(page).saving, false)
 })
@@ -133,9 +131,9 @@ test('period: only a foreground confirmation can delete the period after hiding 
 test('period: a hidden overlap choice cannot create or reopen a record before the user returns', async t => {
   const existing = { _id: 'existing', startDate: today, endDate: today, status: 'known-end' }
   const { app, page } = await openEditor(t, [existing])
-  const saved = { _id: 'separate', startDate: today, status: 'ongoing', endDate: '', note }
+  const saved = { _id: 'separate', startDate: today, status: 'ongoing', endDate: '', flow: 'heavy', symptoms: [] }
   periods(app, 'add').reply({ code: 0, record: saved })
-  await app.dispatch(page, 'onNoteInput', { detail: { value: note } })
+  await app.dispatch(page, 'selectFlow', option('heavy'))
   const pending = app.dispatch(page, 'save')
   await app.settle()
   assert.equal(app.rendered(page).confirmationTitle, '这一天已有经期')
@@ -152,5 +150,6 @@ test('period: a hidden overlap choice cannot create or reopen a record before th
   await app.dispatch(page, 'onConfirmationAction', choice('create'))
   await app.advance(200)
   await pending
-  assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data.note]), [['add', '', note]])
+  assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data.flow]), [['add', '', 'heavy']])
+  assert.equal(Object.hasOwn(writes(app)[0].data, 'note'), false)
 })

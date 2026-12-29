@@ -12,11 +12,11 @@ test('period and memory list templates keep the REC-03 visible row contract', ()
   const periodWxml = readPageFile('pages/period/period.wxml')
   const memoryWxml = readPageFile('pages/memory/memory.wxml')
 
-  // 日期行走统一显示格式，作者作为次要后缀同行；结束日期不详不在日期行再写一遍，时长位仍占住这几个字
-  assert.match(periodWxml, /class="item-date">\s*<text>\{\{item\.dateLabel\}\}<\/text>\s*<text wx:if="\{\{item\.authorLabel\}\}" class="item-author"> · \{\{item\.authorLabel\}\}<\/text>/)
-  assert.doesNotMatch(periodWxml, /class="item-note">\{\{item\.authorLabel\}\}/)
+  // 日期行走统一显示格式，经期行不含作者与备注；结束日期不详不在日期行再写一遍，时长位仍占住这几个字
+  const periodSegment = periodWxml.slice(0, periodWxml.indexOf('class="cycle-card memory-overview'))
+  assert.match(periodSegment, /class="item-date">\s*<text>\{\{item\.dateLabel\}\}<\/text>\s*<\/view>/)
+  assert.doesNotMatch(periodSegment, /item-author|item-note|item\.authorLabel|item\.note/)
   assert.doesNotMatch(periodWxml, /\{\{item\.startDate\}\}/)
-  assert.match(periodWxml, /wx:if="\{\{item\.note\}\}"/)
   assert.doesNotMatch(periodWxml, /无备注/)
   // 已完成记录仍以「N天」呈现时长；进行中/结束日期不详由状态文案占住时长位
   assert.match(periodWxml, /wx:if="\{\{item\.status === 'known-end'\}\}" class="item-duration">\{\{item\.durationText\}\}/)
@@ -107,12 +107,10 @@ test('record tab preserves author and accessible row bindings, pull refresh, and
   const memoryList = wxml.slice(wxml.indexOf('class="memory-month-list"'))
   assert.equal((memoryList.match(/item\.ariaLabel/g) || []).length,
     (memoryList.match(/aria-label="\{\{item\.ariaLabel\}\}"/g) || []).length)
-  const periodRow = wxml.slice(wxml.indexOf('class="list-item"'), wxml.indexOf('class="item-arrow"'))
-  assert.match(periodRow, /class="item-date">\s*<text>\{\{item\.dateLabel\}\}<\/text>\s*<text wx:if="\{\{item\.authorLabel\}\}" class="item-author"> · \{\{item\.authorLabel\}\}<\/text>/)
-  const authorRule = /\.item-author\s*\{[^}]*\}/.exec(readPageFile('pages/period/period.wxss'))
-  assert.ok(authorRule, 'the inline author suffix has its own secondary text role')
-  assert.match(authorRule[0], /color:\s*var\(--text-secondary\)/)
-  assert.doesNotMatch(periodRow, /endDateDisplay/)
+  const periodRow = wxml.slice(wxml.indexOf('class="list-item"'), wxml.indexOf('item-arrow"'))
+  assert.match(periodRow, /class="item-date">\s*<text>\{\{item\.dateLabel\}\}<\/text>\s*<\/view>/)
+  assert.doesNotMatch(periodRow, /item-author|item\.authorLabel|endDateDisplay/)
+  assert.doesNotMatch(readPageFile('pages/period/period.wxss'), /\.item-author\b|\.item-note\b/)
   assert.doesNotMatch(legacy, /wx:for="\{\{memories\}\}"|class="empty-state"|bindtap="(?:addMemory|editMemory|loadData)"/)
 })
 
@@ -502,11 +500,11 @@ test('record edit pages isolate delete loading, constrain period dates, and cap 
   assert.match(periodRawWxml, /class="form-item disclosure-grid end-date-disclosure[^"]*" id="field-endDate" aria-hidden="\{\{status !== 'known-end'\}\}"/)
   assert.match(periodEditWxml, /bindtap="\{\{tapHandler\}\}"/)
   assert.match(readRawPageFile('pages/period/edit/edit.wxml'), /tapHandler: 'selectStatus'[\s\S]*ariaLabel: '经期状态 ' \+ item\.label/)
-  assert.match(periodEditWxml, /maxlength="500"/)
+  assert.doesNotMatch(periodEditWxml, /<textarea\b|maxlength="500"/)
   assert.match(memoryEditWxml, /maxlength="500"/)
 })
 
-test('record edit templates use action titles, paired authors, and the required form structure', () => {
+test('record edit templates use action titles and the required form structure without period author or note', () => {
   const periodWxml = readPageFile('pages/period/edit/edit.wxml')
   const periodRawWxml = readRawPageFile('pages/period/edit/edit.wxml')
   const memoryWxml = readPageFile('pages/memory/edit/edit.wxml')
@@ -516,8 +514,9 @@ test('record edit templates use action titles, paired authors, and the required 
   for (const wxml of [periodWxml, memoryWxml]) {
     assert.match(wxml, /<text class="nav-title-text">\{\{title\}\}<\/text>/)
     assert.doesNotMatch(wxml, /新增经期|新增欢乐时光/)
-    assert.match(wxml, /<view wx:if="\{\{authorLabel\}\}" class="record-author">\{\{authorLabel\}\}<\/view>/)
   }
+  assert.doesNotMatch(periodWxml, /record-author|authorLabel/)
+  assert.match(memoryWxml, /<view wx:if="\{\{authorLabel\}\}" class="record-author">\{\{authorLabel\}\}<\/view>/)
 
   const cards = [...periodWxml.matchAll(/<view class="premium-card glass-surface(?: optional-card)?">/g)]
   assert.equal(cards.length, 2, 'period required and optional fields live in two cards')
@@ -527,7 +526,8 @@ test('record edit templates use action titles, paired authors, and the required 
   assert.match(required, />经期状态</)
   assert.doesNotMatch(required, />经量<|>症状<|>备注</)
   assert.match(optional, /class="form-section-title">选填<\/view>/)
-  for (const label of ['经量', '症状', '备注']) assert.match(optional, new RegExp(`>${label}<`))
+  for (const label of ['经量', '症状']) assert.match(optional, new RegExp(`>${label}<`))
+  assert.doesNotMatch(optional, />备注<|<textarea\b/)
   assert.match(periodRawWxml, /checked: selectedSymptoms\[item\.value\]/)
   assert.doesNotMatch(optional, /item\.selected/)
 
@@ -548,11 +548,11 @@ test('record edit templates keep fields and delete locked while saving', () => {
   const periodEditWxml = readPageFile('pages/period/edit/edit.wxml')
   const memoryEditWxml = readPageFile('pages/memory/edit/edit.wxml')
 
-  // 保存进行中：日期字段带 disabled 类与 aria-disabled，备注输入保留原生 disabled，均与 saving 同条件。
-  for (const [wxml, dateFields] of [[periodEditWxml, 2], [memoryEditWxml, 1]]) {
+  // 保存进行中：日期字段带 disabled 类与 aria-disabled；经期页无 textarea，欢乐时光备注输入保留原生 disabled。
+  for (const [wxml, dateFields, textareas] of [[periodEditWxml, 2, 0], [memoryEditWxml, 1, 1]]) {
     const lockedDates = wxml.match(/class="form-picker[^"]*"[^>]*aria-disabled="\{\{saving\}\}"/g) || []
     assert.equal(lockedDates.length, dateFields, 'every date field is disabled while saving')
-    assert.equal((wxml.match(/<textarea[^>]*disabled="\{\{saving\}\}"/g) || []).length, 1, 'the note input is disabled while saving')
+    assert.equal((wxml.match(/<textarea[^>]*disabled="\{\{saving\}\}"/g) || []).length, textareas)
   }
   for (const wxml of [periodEditWxml, memoryEditWxml]) {
     assert.match(wxml, /wx:if="\{\{isEdit && !deleting && !saving && !submitted\}\}"[^>]*bindtap="delete"/)
@@ -566,34 +566,30 @@ test('record edit templates keep fields and delete locked while saving', () => {
   assert.equal(chipInvocations.length, 3, 'all three chip groups pass the saving state')
 })
 
-test('record edit notes are multi-line textareas with the unchanged 500-char cap', () => {
+test('period edit has no free-text input while memory keeps its 500-char textarea until #366', () => {
   const periodEditWxml = readPageFile('pages/period/edit/edit.wxml')
   const memoryEditWxml = readPageFile('pages/memory/edit/edit.wxml')
 
-  for (const wxml of [periodEditWxml, memoryEditWxml]) {
-    assert.match(wxml, /<textarea[^>]*maxlength="500"[^>]*auto-height/)
-    assert.doesNotMatch(wxml, /<input[^>]*aria-label="备注"/)
-  }
+  assert.doesNotMatch(periodEditWxml, /<textarea\b|<input\b/)
+  assert.match(memoryEditWxml, /<textarea[^>]*maxlength="500"[^>]*auto-height/)
+  assert.doesNotMatch(memoryEditWxml, /<input[^>]*aria-label="备注"/)
 })
 
-test('edit textareas expose keyboard completion, saving opacity, and a roomy memory diary', () => {
-  for (const relativePath of ['pages/period/edit/edit.wxml', 'pages/memory/edit/edit.wxml']) {
-    const wxml = readPageFile(relativePath)
-    const textarea = /<textarea[^>]*>/.exec(wxml)?.[0]
-    assert.ok(textarea, `${relativePath} has a note textarea`)
-    assert.match(textarea, /show-confirm-bar="\{\{true\}\}"/)
-    assert.match(textarea, /disabled="\{\{saving\}\}"/)
-    assert.match(textarea, /aria-disabled="\{\{saving\}\}"/)
-    assert.match(textarea, /saving \? ' disabled' : ''/)
-
-    const wxss = readPageFile(relativePath.replace(/\.wxml$/, '.wxss'))
-    const disabled = /\.form-input\.disabled\s*\{([^}]*)\}/.exec(wxss)
-    assert.ok(disabled, 'the shared textarea disabled state is visible')
-    assert.match(disabled[1], /opacity:\s*0\.5/)
-    assert.match(disabled[1], /pointer-events:\s*none/)
-  }
+test('memory textarea exposes keyboard completion, saving opacity, and a roomy diary until #366', () => {
+  const wxml = readPageFile('pages/memory/edit/edit.wxml')
+  const textarea = /<textarea[^>]*>/.exec(wxml)?.[0]
+  assert.ok(textarea, 'pages/memory/edit/edit.wxml has a note textarea')
+  assert.match(textarea, /show-confirm-bar="\{\{true\}\}"/)
+  assert.match(textarea, /disabled="\{\{saving\}\}"/)
+  assert.match(textarea, /aria-disabled="\{\{saving\}\}"/)
+  assert.match(textarea, /saving \? ' disabled' : ''/)
 
   const memoryWxss = readPageFile('pages/memory/edit/edit.wxss')
+  const disabled = /\.form-input\.disabled\s*\{([^}]*)\}/.exec(memoryWxss)
+  assert.ok(disabled, 'the shared textarea disabled state is visible')
+  assert.match(disabled[1], /opacity:\s*0\.5/)
+  assert.match(disabled[1], /pointer-events:\s*none/)
+
   const diary = /\.memory-note-input\s*\{([^}]*)\}/.exec(memoryWxss)
   assert.ok(diary, 'memory gives the diary textarea its own minimum height')
   assert.match(diary[1], /min-height:\s*280rpx/)
@@ -636,11 +632,11 @@ test('edit forms read each displayed date and keep its own error inside that pic
   }
 })
 
-test('period edit fields run start, status, end date, flow, symptoms, then note', () => {
+test('period edit fields run start, status, end date, flow, then symptoms without note', () => {
   const wxml = readRawPageFile('pages/period/edit/edit.wxml')
   const labels = [...wxml.matchAll(/<text class="form-label">([^<]+)<\/text>|label: '([^']+)'/g)]
     .map(match => match[1] || match[2])
-  assert.deepEqual(labels, ['开始日期', '经期状态', '结束日期', '经量', '症状', '备注'])
+  assert.deepEqual(labels, ['开始日期', '经期状态', '结束日期', '经量', '症状'])
 })
 
 test('period edit binds status and length hints beside their fields', () => {
@@ -649,8 +645,8 @@ test('period edit binds status and length hints beside their fields', () => {
   const endLabel = wxml.indexOf('id="field-endDate"')
   const dayText = wxml.indexOf('{{periodDayCountText}}')
   const lengthHint = wxml.indexOf('{{periodLengthHint}}')
-  const noteLabel = wxml.indexOf('备注')
-  assert.ok(endLabel !== -1 && endLabel < dayText && dayText < lengthHint && lengthHint < noteLabel)
+  const flowLabel = wxml.indexOf('>经量<')
+  assert.ok(endLabel !== -1 && endLabel < dayText && dayText < lengthHint && lengthHint < flowLabel)
 })
 
 test('both edit pages keep the delete area in the scroll flow apart from the fixed save bar', () => {
@@ -686,21 +682,16 @@ test('edit templates keep save and delete disabled after submission until return
   }
 })
 
-test('record lists keep compact period previews and wrap full memory notes beside a stable date and weekday', () => {
+test('record lists omit period note rows while keeping full memory notes until #367', () => {
   const periodWxml = readPageFile('pages/period/period.wxml')
   const memoryWxml = readPageFile('pages/memory/memory.wxml')
   const periodWxss = readPageFile('pages/period/period.wxss')
 
-  assert.match(periodWxml, /wx:if="\{\{item\.note\}\}" class="item-note">\{\{item\.note\}\}/)
+  assert.doesNotMatch(periodWxml, /class="item-note"/)
   assert.match(periodWxml, /wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
   assert.match(periodWxml, /wx:if="\{\{item\.authorLabel\}\}" class="memory-author">\{\{item\.authorLabel\}\}<\/text>/)
   assert.doesNotMatch(memoryWxml, /wx:for/)
-
-  const periodNote = /\.item-note\s*\{[^}]*\}/.exec(periodWxss)
-  assert.ok(periodNote, 'the period note keeps its compact preview')
-  assert.match(periodNote[0], /white-space:\s*nowrap/)
-  assert.match(periodNote[0], /overflow:\s*hidden/)
-  assert.match(periodNote[0], /text-overflow:\s*ellipsis/)
+  assert.doesNotMatch(periodWxss, /\.item-note\b/)
 
   const memoryNote = /\.memory-note\s*\{[^}]*\}/.exec(periodWxss)
   assert.ok(memoryNote, 'the memory note is the primary journal text')

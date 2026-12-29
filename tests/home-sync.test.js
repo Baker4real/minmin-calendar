@@ -548,7 +548,7 @@ test('a stale first period snapshot never replaces the locally saved period, and
   // A new period waits for the shared records to try the unread periods once, so it is saved before
   // the first snapshot starts; editing it (no wait) is the local change while that snapshot is on its way.
   const saved = period('saved', '2026-06-20')
-  const edited = { ...saved, note: '补一句' }
+  const edited = { ...saved, flow: 'heavy' }
   await savePeriod(app, home, saved)
   await app.advance(1000)
   assert.equal(app.currentPage, home)
@@ -563,7 +563,7 @@ test('a stale first period snapshot never replaces the locally saved period, and
   await app.settle()
   await app.dispatch(home, 'onDayRecordTap', { currentTarget: { dataset: { kind: 'period', id: saved._id } } })
   await app.settle()
-  await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: edited.note } })
+  await app.dispatch(app.currentPage, 'selectFlow', { currentTarget: { dataset: { value: 'heavy' } } })
   await app.dispatch(app.currentPage, 'save')
   await app.advance(1000)
   assert.equal(app.currentPage, home)
@@ -670,7 +670,7 @@ test('a partial failure preserves a saved period until retry confirms it; a tota
 
 test('a merged save updates the existing ongoing period without duplicating the calendar recap', async t => {
   const app = homeApp(t)
-  const ongoing = { _id: 'ongoing', startDate: '2026-06-18', endDate: '', status: 'ongoing', note: '已经记录过的经期' }
+  const ongoing = { _id: 'ongoing', startDate: '2026-06-18', endDate: '', status: 'ongoing', flow: 'normal', note: '已经记录过的经期' }
   listRoute(app, 'periods').reply(success([ongoing, period('old', '2026-05-01')]))
   app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'periods' } })
     .reply({ code: 0, id: ongoing._id, reopened: true, record: ongoing })
@@ -682,7 +682,9 @@ test('a merged save updates the existing ongoing period without duplicating the 
   app.respondNext('showModal', { confirm: true })
   await app.dispatch(app.currentPage, 'save')
   await app.settle()
-  assert.equal(app.rendered(app.currentPage).note, '已经记录过的经期')
+  assert.equal(app.rendered(app.currentPage).id, 'ongoing')
+  assert.equal(app.rendered(app.currentPage).flow, 'normal')
+  assert.equal(app.rendered(app.currentPage).note, undefined)
   const confirming = listRoute(app, 'periods').defer()
   await app.dispatch(app.currentPage, 'goBack')
   await app.settle()

@@ -91,7 +91,11 @@ async function prepare(t, { operation, record }, failure, { missingModal = false
     page = app.launch(`/pages/${record.kind}/edit/edit?${new URLSearchParams(record.fields)}`)
     await app.settle()
     if (operation === 'save') {
-      await app.dispatch(page, 'onNoteInput', { detail: { value: '失败矩阵中的真实修改' } })
+      if (record.kind === 'period') {
+        await app.dispatch(page, 'selectFlow', { currentTarget: { dataset: { value: 'heavy' } } })
+      } else {
+        await app.dispatch(page, 'onNoteInput', { detail: { value: '失败矩阵中的真实修改' } })
+      }
     }
   } else if (operation === 'export') {
     page = app.launch('/pages/settings/settings')

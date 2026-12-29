@@ -104,7 +104,7 @@ function predictNextPeriod(periods, options = {}) {
   return emptyPrediction()
 }
 
-function buildPeriodPayload({ startDate, endDate = '', status, note = '', flow = '', symptoms = [] }) {
+function buildPeriodPayload({ startDate, endDate = '', status, flow = '', symptoms = [] }) {
   const normalizedStatus = getPeriodStatus({ status, endDate })
   const range = normalizedStatus === 'known-end'
     ? util.normalizeDateRange({ startDate, endDate })
@@ -113,7 +113,6 @@ function buildPeriodPayload({ startDate, endDate = '', status, note = '', flow =
     startDate,
     endDate: range ? range.endDate : '',
     status: normalizedStatus,
-    note,
     duration: range
       ? util.daysBetween(util.parseDate(range.startDate), util.parseDate(range.endDate)) + 1
       : 0,

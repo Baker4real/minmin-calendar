@@ -580,21 +580,15 @@ function checkMonthSwipeConsistency(indexWxmlSource, decideMonthSwipe) {
   return { ok: errors.length === 0, swipePx, errors }
 }
 
-// 护栏 6b：前后端备注字数上限一致性（云端 roomRecords、前端计数与截断、双编辑页 textarea maxlength）
+// 护栏 6b：欢乐时光备注字数上限一致性（前端计数与截断、欢乐时光编辑页 textarea maxlength；
+// 云端 roomRecords 与经期编辑页已由 #365 退役备注，待 #366 退役欢乐时光备注后替换）
 function checkNoteLimitConsistency({
-  cloudRoomRecordsSource,
   recordCommandsSource,
   memoryEditJsSource,
-  memoryEditWxmlSource,
-  periodEditWxmlSource
+  memoryEditWxmlSource
 }) {
   const errors = []
   const limits = []
-
-  const cloudNoComments = stripJsComments(cloudRoomRecordsSource)
-  const cloudMatch = /\bconst\s+MAX_NOTE_LENGTH\s*=\s*(\d+)\b/.exec(cloudNoComments)
-  if (!cloudMatch) errors.push('cloudfunctions/dataOp/roomRecords.js 未找到 MAX_NOTE_LENGTH 常量')
-  else limits.push({ source: 'cloudfunctions/dataOp/roomRecords.js (MAX_NOTE_LENGTH)', value: Number(cloudMatch[1]) })
 
   const commandsNoComments = stripJsComments(recordCommandsSource)
   const commandsConstMatch = /\bconst\s+(?:NOTE_LIMIT|MAX_NOTE_LENGTH)\s*=\s*(\d+)\b/.exec(commandsNoComments)
@@ -622,14 +616,9 @@ function checkNoteLimitConsistency({
     errors.push(`utils/recordCommands.js 的 noteCountText 引用了 ${counterMatch[2]} 但未在同文件定义常量`)
   }
 
-  for (const [label, wxml] of [
-    ['pages/memory/edit/edit.wxml', memoryEditWxmlSource],
-    ['pages/period/edit/edit.wxml', periodEditWxmlSource]
-  ]) {
-    const textareaMatch = /<textarea\b[^>]*\bmaxlength=["'](\d+)["']/.exec(wxml)
-    if (!textareaMatch) errors.push(`${label} 的 textarea 缺少数字 maxlength`)
-    else limits.push({ source: `${label} (textarea maxlength)`, value: Number(textareaMatch[1]) })
-  }
+  const textareaMatch = /<textarea\b[^>]*\bmaxlength=["'](\d+)["']/.exec(memoryEditWxmlSource)
+  if (!textareaMatch) errors.push('pages/memory/edit/edit.wxml 的 textarea 缺少数字 maxlength')
+  else limits.push({ source: 'pages/memory/edit/edit.wxml (textarea maxlength)', value: Number(textareaMatch[1]) })
 
   const distinct = [...new Set(limits.map(item => item.value))]
   if (distinct.length > 1) {
@@ -799,11 +788,9 @@ test('guardrail 6: cross-layer month swipe threshold and 500-char note limit sta
   assert.equal(swipe.swipePx, 48)
 
   const note = checkNoteLimitConsistency({
-    cloudRoomRecordsSource: readRepoFile('cloudfunctions/dataOp/roomRecords.js'),
     recordCommandsSource: readRepoFile('utils/recordCommands.js'),
     memoryEditJsSource: readRepoFile('pages/memory/edit/edit.js'),
-    memoryEditWxmlSource: readRepoFile('pages/memory/edit/edit.wxml'),
-    periodEditWxmlSource: readRepoFile('pages/period/edit/edit.wxml')
+    memoryEditWxmlSource: readRepoFile('pages/memory/edit/edit.wxml')
   })
   assert.equal(note.ok, true, note.errors.join('\n'))
   assert.equal(note.limit, 500)
@@ -1059,11 +1046,9 @@ test('synthetic violations: cross-layer swipe threshold and note limit checks fa
   assert.equal(checkMonthSwipeConsistency(wxml48, driftedDecider).ok, false)
 
   const alignedNoteInputs = {
-    cloudRoomRecordsSource: 'const MAX_NOTE_LENGTH = 500',
     recordCommandsSource: 'const out = { noteCountText: n >= 350 ? `${n} / 500` : "" }',
     memoryEditJsSource: 'const NOTE_LIMIT = 500',
-    memoryEditWxmlSource: '<textarea maxlength="500" />',
-    periodEditWxmlSource: '<textarea maxlength="500" />'
+    memoryEditWxmlSource: '<textarea maxlength="500" />'
   }
   assert.equal(checkNoteLimitConsistency(alignedNoteInputs).ok, true)
 
@@ -1074,11 +1059,10 @@ test('synthetic violations: cross-layer swipe threshold and note limit checks fa
     memoryEditJsSource: 'Page({})'
   }).ok, true)
 
-  // 任一层改歪（云端、前端截断、计数器、任一 WXML maxlength）都必须红灯。
-  assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, cloudRoomRecordsSource: 'const MAX_NOTE_LENGTH = 400' }).ok, false)
+  // 任一层改歪（前端截断、计数器、欢乐时光 WXML maxlength）都必须红灯。
   assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, memoryEditJsSource: 'const NOTE_LIMIT = 600' }).ok, false)
   assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, recordCommandsSource: 'const out = { noteCountText: `${n} / 450` }' }).ok, false)
-  assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, periodEditWxmlSource: '<textarea maxlength="300" />' }).ok, false)
+  assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, memoryEditWxmlSource: '<textarea maxlength="300" />' }).ok, false)
 })
 
 test('synthetic violations: default on-disk discovery catches untracked production and shared files before git add', t => {

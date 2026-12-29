@@ -145,7 +145,7 @@ test('a live record tab shows none of the previous Room once the device holds an
   app.wx.switchTab({ url: '/pages/period/period' })
   await app.settle()
   const tab = app.currentPage
-  assert.deepEqual(tabPeriodRows(app.rendered(tab)).map(row => [row._id, row.authorLabel]), [['a-p', '我记的']])
+  assert.deepEqual(tabPeriodRows(app.rendered(tab)).map(row => [row._id, row.authorLabel]), [['a-p', undefined]])
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: A, status: 'paired' } })
   app.wx.switchTab({ url: '/pages/settings/settings' })
   await app.settle()

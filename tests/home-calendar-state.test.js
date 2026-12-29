@@ -999,7 +999,6 @@ test('buildHomeCalendarState aligns missing endDate period markers with detail r
       key: 'period:p-missing-end',
       recordId: 'p-missing-end',
       range: '8月12⁠日（结束日期不详）',
-      note: '',
       metaText: '经量 量少',
       ariaLabel: '编辑这次经期，8月12⁠日，结束日期不详'
     }
@@ -1039,7 +1038,6 @@ test('buildHomeCalendarState projects an ongoing period from its start through t
       key: 'period:p-ongoing',
       recordId: 'p-ongoing',
       range: '8月10⁠日–8月13⁠日（进行中）',
-      note: '',
       metaText: '',
       ariaLabel: '编辑这次经期，8月10⁠日–8月13⁠日，进行中'
     }
@@ -1279,7 +1277,6 @@ test('buildHomeCalendarState marks only the known start day of an unknown-end pe
       key: 'period:p-unknown-end',
       recordId: 'p-unknown-end',
       range: '8月12⁠日（结束日期不详）',
-      note: '',
       metaText: '',
       ariaLabel: '编辑这次经期，8月12⁠日，结束日期不详'
     }
@@ -1395,13 +1392,12 @@ test('buildHomeCalendarState prefers record ids for period and memory detail key
   assert.deepEqual(detail.memories.map(item => item.key), ['memory:memory-a', 'memory:memory-b'])
 })
 
-// issue #157：同一天被多条经期盖住时，每个编辑入口的读屏名说出日期区间、经期状态，
-// 房间已配对时再说出作者；可见行字段不变
-test('day detail period entries read out their range, status and paired author', () => {
+// 同一天被多条经期盖住时，每个编辑入口的读屏名只说出日期区间与经期状态，不含作者或历史备注
+test('day detail period entries read out their range and status without paired author or legacy note', () => {
   const periods = [
-    { _id: 'p-mine', startDate: '2026-08-10', endDate: '2026-08-12', status: 'known-end', createdByMe: true },
-    { _id: 'p-theirs', startDate: '2026-08-11', endDate: '', status: 'ongoing', createdByMe: false },
-    { _id: 'p-legacy', startDate: '2026-08-12', endDate: '', status: 'unknown-end' }
+    { _id: 'p-mine', startDate: '2026-08-10', endDate: '2026-08-12', status: 'known-end', note: '历史经期备注一', createdByMe: true },
+    { _id: 'p-theirs', startDate: '2026-08-11', endDate: '', status: 'ongoing', note: '历史经期备注二', createdByMe: false },
+    { _id: 'p-legacy', startDate: '2026-08-12', endDate: '', status: 'unknown-end', note: '历史经期备注三' }
   ]
   const detailFor = roomPaired => buildHomeCalendarState({
     year: 2026,
@@ -1412,29 +1408,29 @@ test('day detail period entries read out their range, status and paired author',
     roomPaired
   }).dayDetailsByDate['2026-08-12']
 
-  const paired = detailFor(true)
-  assert.deepEqual(paired.periods.map(item => item.ariaLabel), [
-    '编辑这次经期，8月10⁠日–8月12⁠日，已结束，我记的',
-    '编辑这次经期，8月11⁠日–8月13⁠日，进行中，TA 记的',
-    '编辑这次经期，8月12⁠日，结束日期不详'
-  ])
-  assert.deepEqual(paired.periods.map(item => item.range), [
-    '8月10⁠日–8月12⁠日',
-    '8月11⁠日–8月13⁠日（进行中）',
-    '8月12⁠日（结束日期不详）'
-  ])
-
-  // 未配对：不新增作者
-  assert.deepEqual(detailFor(false).periods.map(item => item.ariaLabel), [
-    '编辑这次经期，8月10⁠日–8月12⁠日，已结束',
-    '编辑这次经期，8月11⁠日–8月13⁠日，进行中',
-    '编辑这次经期，8月12⁠日，结束日期不详'
-  ])
+  for (const roomPaired of [true, false]) {
+    const detail = detailFor(roomPaired)
+    assert.deepEqual(detail.periods.map(item => item.ariaLabel), [
+      '编辑这次经期，8月10⁠日–8月12⁠日，已结束',
+      '编辑这次经期，8月11⁠日–8月13⁠日，进行中',
+      '编辑这次经期，8月12⁠日，结束日期不详'
+    ])
+    assert.deepEqual(detail.periods.map(item => item.range), [
+      '8月10⁠日–8月12⁠日',
+      '8月11⁠日–8月13⁠日（进行中）',
+      '8月12⁠日（结束日期不详）'
+    ])
+    for (const item of detail.periods) {
+      assert.equal(Object.hasOwn(item, 'note'), false)
+      assert.equal(Object.hasOwn(item, 'authorLabel'), false)
+    }
+    assert.doesNotMatch(JSON.stringify(detail.periods), /历史经期备注|我记的|TA 记的/)
+  }
 })
 
-test('day detail period entries show full multiline notes and read a short summary after the author', () => {
+test('day detail period entries omit legacy multiline notes and paired author from rows and ariaLabel', () => {
   const periods = [
-    { _id: 'p-note', startDate: '2026-08-12', endDate: '2026-08-12', status: 'known-end', note: '  第一天\n  有点累  ', createdByMe: true },
+    { _id: 'p-note', startDate: '2026-08-12', endDate: '2026-08-12', status: 'known-end', note: '  第一天\n  有点累  ', flow: 'light', symptoms: ['tired'], createdByMe: true },
     { _id: 'p-long', startDate: '2026-08-12', endDate: '2026-08-12', status: 'known-end', note: '傍晚沿着河边慢慢走\n聊了很多以后想去的地方还买了两杯热可可', createdByMe: false },
     { _id: 'p-blank', startDate: '2026-08-12', endDate: '2026-08-12', status: 'known-end', note: ' \n\t ', createdByMe: true }
   ]
@@ -1447,16 +1443,17 @@ test('day detail period entries show full multiline notes and read a short summa
     roomPaired: true
   }).dayDetailsByDate['2026-08-12']
 
-  assert.deepEqual(detail.periods.map(item => item.note), [
-    '第一天\n  有点累',
-    '傍晚沿着河边慢慢走\n聊了很多以后想去的地方还买了两杯热可可',
-    ''
-  ])
+  for (const item of detail.periods) {
+    assert.equal(Object.hasOwn(item, 'note'), false)
+    assert.equal(Object.hasOwn(item, 'authorLabel'), false)
+  }
+  assert.equal(detail.periods[0].metaText, '经量 量少 · 疲惫')
   assert.deepEqual(detail.periods.map(item => item.ariaLabel), [
-    '编辑这次经期，8月12⁠日–8月12⁠日，已结束，我记的，第一天 有点累',
-    '编辑这次经期，8月12⁠日–8月12⁠日，已结束，TA 记的，傍晚沿着河边慢慢走 聊了很多以后想去的地…',
-    '编辑这次经期，8月12⁠日–8月12⁠日，已结束，我记的'
+    '编辑这次经期，8月12⁠日–8月12⁠日，已结束',
+    '编辑这次经期，8月12⁠日–8月12⁠日，已结束',
+    '编辑这次经期，8月12⁠日–8月12⁠日，已结束'
   ])
+  assert.doesNotMatch(JSON.stringify(detail.periods), /有点累|热可可|我记的|TA 记的/)
 })
 
 // issue #157：同一天的多条欢乐时光，读屏名说出日期、非空备注的短摘要，房间已配对时再说出作者；

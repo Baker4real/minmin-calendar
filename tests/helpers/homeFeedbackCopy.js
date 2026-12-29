@@ -45,7 +45,11 @@ async function homeFeedbackCopy() {
       await saveInEditor(saved, new URLSearchParams(fields))
       routes[failed].reply({ code: 0, data: [saved] })
       await returnHome()
-      await saveInEditor({ ...saved, note: '补一句' }, new URLSearchParams({ id: saved._id, ...fields }), saved)
+      await saveInEditor(
+        failed === 'periods' ? { ...saved, flow: 'heavy' } : { ...saved, note: '补一句' },
+        new URLSearchParams({ id: saved._id, ...fields }),
+        saved
+      )
       routes[failed].reject(new Error('network unavailable'))
       await returnHome()
       routes[failed === 'periods' ? 'memories' : 'periods'].reject(new Error('network unavailable'))

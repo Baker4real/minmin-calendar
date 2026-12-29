@@ -7,7 +7,7 @@
   <!-- sheetDrag is declared by the shared bottom-sheet template -->
   <template is="sharedNavbar" data="{{variant: 'back', title: pageTitle, pageObscured: pageObscured}}" />
 
-  <view class="content" aria-hidden="{{pageObscured}}" style="--keyboard-inset: {{noteFocused ? keyboardHeight : 0}}px;">
+  <view class="content" aria-hidden="{{pageObscured}}">
     <view class="premium-card glass-surface">
       <view wx:if="{{draftRestored}}" class="draft-notice micro-notice" aria-role="alert">
         <text class="micro-notice-text">{{draftNoticeText}}</text>
@@ -23,7 +23,6 @@
       <view class="form-item period-status">
         <view class="form-label-row">
           <text class="form-label">经期状态</text>
-          <view wx:if="{{authorLabel}}" class="record-author">{{authorLabel}}</view>
         </view>
         <view class="segment-control segment-columns-3 status-options" aria-role="radiogroup" aria-label="经期状态">
           <view class="segment-thumb segment-thumb-columns-3 segment-thumb-index-{{status === 'unknown-end' ? 1 : status === 'known-end' ? 2 : 0}}" aria-hidden="true"></view>
@@ -71,19 +70,10 @@
           </view>
         </view>
       </view>
-      <view class="form-item">
-        <view class="form-label-row">
-          <text class="form-label">备注</text>
-          <text wx:if="{{noteCountText}}" class="note-count">{{noteCountText}}</text>
-        </view>
-        <textarea class="form-input form-control{{noteFocused ? ' form-control-focused' : ''}}{{saving ? ' disabled' : ''}} period-note-input" placeholder-class="input-placeholder" placeholder="补充一点实际情况" value="{{note}}" bindinput="onNoteInput" bindfocus="onNoteFocus" bindblur="onNoteBlur" bindkeyboardheightchange="onNoteKeyboardHeightChange" maxlength="500" auto-height show-confirm-bar="{{true}}" adjust-position="{{true}}" cursor-spacing="24" disabled="{{saving}}" aria-disabled="{{saving}}" aria-label="备注"/>
-      </view>
     </view>
 
     <template is="sharedRecordDelete" data="{{saving: saving, deleting: deleting, submitted: submitted, isEdit: isEdit}}" />
-    <view aria-hidden="{{noteFocused}}">
-      <template is="sharedRecordActions" data="{{saving: saving, deleting: deleting, submitted: submitted, actionsClass: 'record-actions-fixed', actionsHidden: noteFocused}}" />
-    </view>
+    <template is="sharedRecordActions" data="{{saving: saving, deleting: deleting, submitted: submitted, actionsClass: 'record-actions-fixed'}}" />
   </view>
   <template is="sharedBottomSheet" data="{{sheetId: 'confirmation', sheetMounted: confirmationMounted, sheetPhase: confirmationPhase, sheetHostClass: '', sheetPanelClass: 'confirmation-panel', sheetName: confirmationName, sheetTitle: confirmationTitle, sheetSubtitle: '', maskHandler: 'onConfirmationMask', closeHandler: 'onConfirmationClose', bodyTemplate: 'confirmationSheetBody', sheetDragClear: confirmationDragClear, confirmationDateText: confirmationDateText, confirmationContent: confirmationContent, confirmationActions: confirmationActions, confirmationHasDanger: confirmationHasDanger}}" />
   <template is="sharedBottomSheet" data="{{sheetId: 'datePicker', sheetMounted: datePickerMounted, sheetPhase: datePickerPhase, sheetHostClass: '', sheetPanelClass: 'date-picker-panel', sheetName: datePickerName, sheetTitle: datePickerTitle, sheetSubtitle: datePickerSubtitle, maskHandler: 'onDatePickerMask', closeHandler: 'onDatePickerClose', bodyTemplate: 'datePickerSheetBody', sheetDragClear: datePickerDragClear, datePickerName: datePickerName, datePickerYears: datePickerYears, datePickerMonths: datePickerMonths, datePickerDays: datePickerDays, datePickerValue: datePickerValue, datePickerPicking: datePickerPicking, datePickerRowHeight: datePickerRowHeight, datePickerHeight: datePickerHeight, datePickerMaskHeight: datePickerMaskHeight, datePickerIndicatorTop: datePickerIndicatorTop, datePickerYearAria: datePickerYearAria, datePickerMonthAria: datePickerMonthAria, datePickerDayAria: datePickerDayAria, datePickerConfirmAria: datePickerConfirmAria}}" />

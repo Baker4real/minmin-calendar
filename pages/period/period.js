@@ -182,7 +182,6 @@ Page(withPageVisibility({
     })
     const periodGroups = periodMonthGroups.buildPeriodGroups(state.collections.periods.records, {
       today,
-      paired: state.roomPaired,
       monthChoices: this.periodMonthChoices,
       yearChoices: this.periodYearChoices
     })
@@ -273,7 +272,7 @@ Page(withPageVisibility({
     if (!record) return
     if (this.periodYearChoices[record.startDate.slice(0, 4)] === false ||
         this.periodMonthChoices[record.startDate.slice(0, 7)] === false) return
-    wx.navigateTo({ url: recordEditRoute.buildPeriodEditUrl(withAuthorLabel(record, roomRecordsSync.getState().roomPaired)) })
+    wx.navigateTo({ url: recordEditRoute.buildPeriodEditUrl(record) })
   },
 
   addMemory() {

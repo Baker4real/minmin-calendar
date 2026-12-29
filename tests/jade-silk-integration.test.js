@@ -568,7 +568,7 @@ test('AC2 unified build: danger confirmation cancel across all 5 dismissals (0 w
   await app.settle()
   const pEdit = app.currentPage
   assert.equal(pEdit.route, 'pages/period/edit/edit')
-  await app.dispatch(pEdit, 'onNoteInput', { detail: { value: '未保存的新草稿内容' } })
+  await app.dispatch(pEdit, 'selectFlow', { currentTarget: { dataset: { value: 'light' } } })
   await app.settle()
 
   const dismissals = [
@@ -594,14 +594,15 @@ test('AC2 unified build: danger confirmation cancel across all 5 dismissals (0 w
     await app.settle()
     assert.equal(pEdit.data.confirmationPhase, 'open', `period delete opens for ${dismiss.name}`)
     assert.equal(pEdit.data.confirmationHasDanger, true)
-    assert.match(pEdit.data.confirmationContent, /删除后，你和 TA 都将看不到这条记录/)
-    assert.match(pEdit.data.confirmationContent, /5\u00a0天|经量 多|痛经/, 'delete confirmation summarizes saved record baseline')
+    assert.match(pEdit.data.confirmationContent, /删除后各同步设备都将移除这条记录/)
+    assert.doesNotMatch(pEdit.data.confirmationContent, /我记的|TA 记的|删除后，你和 TA/)
+    assert.match(pEdit.data.confirmationContent, /5\u00a0天|经量 量多|痛经/, 'delete confirmation summarizes saved record baseline')
     await dismiss.run()
     await app.advance(200)
     await pending
     assert.equal(pEdit.data.confirmationMounted, false)
     assert.equal(pEdit.data.pageObscured, false)
-    assert.equal(pEdit.data.note, '未保存的新草稿内容', `${dismiss.name} preserves unsaved draft`)
+    assert.equal(pEdit.data.flow, 'light', `${dismiss.name} preserves unsaved draft`)
   }
   assert.equal(writeCalls(app).length, 0, 'all 5 period delete cancellations issue 0 cloud writes')
   assert.equal(app.wx.modals.length, 0, 'in-app danger sheet never uses native showModal')
@@ -747,7 +748,7 @@ test('AC2 unified build: records tab month-ruler/status/median-vs-mean & setting
   assert.equal(flatPeriods.length, 5, 'cross-month record 2026-03-29..04-01 listed exactly once by start month')
   assert.equal(flatPeriods.find(r => r._id === 'p5').status, 'ongoing')
   assert.equal(flatPeriods.find(r => r._id === 'p4').status, 'unknown-end')
-  assert.equal(flatPeriods.find(r => r._id === 'p2').authorLabel, 'TA 记的', 'paired room shows author label')
+  assert.equal(flatPeriods.find(r => r._id === 'p2').authorLabel, undefined, 'period rows omit author label even in paired room')
 
   // Story 19: independent year/month collapse preserves month state when year reopens
   await app.dispatch(recordsPage, 'togglePeriodMonth', { currentTarget: { dataset: { key: '2026-04' } } })

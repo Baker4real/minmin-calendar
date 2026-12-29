@@ -203,4 +203,14 @@ test('period fixed save bar exits and returns through opacity and full downward 
     assert.ok(rules.some(rule => rule.selectors.includes(selector) && rule.decls.transition === 'none'), `${selector} switches immediately under reduced motion`)
   }
   assert.match(declarations(WXSS, '.content').padding, /calc\(144rpx \+ var\(--safe-bottom/, 'the fixed-bar content reserve stays unchanged')
+  assert.doesNotMatch(declarations(WXSS, '.content').padding, /--keyboard-inset/, 'period editor no longer reserves a keyboard inset')
+})
+
+test('period editor template and styles omit textarea note input, author badge and note-focus action hiding', () => {
+  const rawWxml = readRaw(WXML)
+  const rawWxss = readRaw(WXSS)
+  assert.doesNotMatch(rawWxml, /<textarea\b/, 'period edit WXML has zero textareas')
+  assert.doesNotMatch(rawWxml, /record-author|authorLabel/, 'period edit WXML has no author badge')
+  assert.doesNotMatch(rawWxml, /noteFocused|actionsHidden|keyboard-inset|period-note-input|noteCountText/, 'period edit WXML has no note focus or keyboard-inset bindings')
+  assert.doesNotMatch(rawWxss, /period-note-input|--keyboard-inset/, 'period edit WXSS retires note input and keyboard-inset rules')
 })

@@ -274,7 +274,7 @@ test('after Home has read the records, the tab shows them with authors before it
   const tab = app.currentPage
   assert.equal(tab.route, 'pages/period/period')
   assert.equal(app.rendered(tab).loading, false)
-  assert.deepEqual(periodRows(app.rendered(tab)).map(row => [row._id, row.authorLabel]), [['p-mine', '我记的'], ['p-theirs', 'TA 记的']])
+  assert.deepEqual(periodRows(app.rendered(tab)).map(row => [row._id, row.authorLabel]), [['p-mine', undefined], ['p-theirs', undefined]])
   await app.dispatch(tab, 'toggleMonth', dataset({ key: '2026-09' }))
   await app.settle()
   assert.deepEqual(groupAuthors(app.rendered(tab).memoryGroups), ['我记的'])
@@ -287,7 +287,7 @@ test('after Home has read the records, the tab shows them with authors before it
   ] })
   memories.resolve({ code: 0, roomStatus: 'paired', data: [{ _id: 'mine', date: '2026-09-18', note: '散步', createdByMe: true }] })
   await app.settle()
-  assert.deepEqual(periodRows(app.rendered(tab)).map(row => [row._id, row.authorLabel]), [['p-new', 'TA 记的'], ['p-mine', '我记的'], ['p-theirs', 'TA 记的']])
+  assert.deepEqual(periodRows(app.rendered(tab)).map(row => [row._id, row.authorLabel]), [['p-new', undefined], ['p-mine', undefined], ['p-theirs', undefined]])
   assert.deepEqual(listCalls(app).length, 4)
   assert.equal(roomLookups(app), 0)
 })
@@ -862,7 +862,7 @@ for (const status of ['paired', 'waiting', null, 'archived']) {
     ]))
     const page = app.launch(route)
     await app.flush()
-    assert.deepEqual(periodRows(page).map(row => row.authorLabel), status === 'paired' ? ['我记的', 'TA 记的', undefined] : [undefined, undefined, undefined])
+    assert.deepEqual(periodRows(page).map(row => row.authorLabel), [undefined, undefined, undefined])
     assert.equal(periodRows(page)[0].flowLabel, '量多')
     assert.deepEqual(periodRows(page)[0].symptomLabels, ['痛经'])
     await app.dispatch(page, 'selectSegment', dataset({ segment: 'memory' }))
@@ -890,7 +890,8 @@ test('each record tab show reads both lists once, looks no Room up, and an uncha
   assert.deepEqual(app.cloud.calls.map(call => [call.name, call.data.action, call.data.collection]), [['dataOp', 'list', 'periods'], ['dataOp', 'list', 'memories']])
   // Only row renders count: the first show starts with nothing to list.
   const rowWrites = key => writes(page, key).filter(rows => rows.length)
-  assert.deepEqual(rowWrites('periodGroups').map(periodGroupAuthors), [['我记的', 'TA 记的']])
+  assert.deepEqual(rowWrites('periodGroups').map(periodGroupAuthors), [[undefined, undefined]])
+  assert.deepEqual(rowWrites('periodGroups').map(groups => groups.flatMap(year => year.months.flatMap(month => month.records.map(row => row._id)))), [['p-mine', 'p-theirs']])
   assert.deepEqual(rowWrites('memoryGroups').map(groups => groups.map(group => group.count)), [[2]])
   await app.dispatch(page, 'selectSegment', dataset({ segment: 'memory' }))
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
@@ -1091,29 +1092,31 @@ test('one silent ruler per valid period row follows Today when the tab reopens',
   assert.equal(scale(0), '--month-days: 31; --first-day: 18; --last-day: 21')
 })
 
-test('same-range period rows speak their duration, paired author and note and open the chosen identity', async (t) => {
+test('same-range period rows speak their duration without paired author or legacy note and open the chosen identity', async (t) => {
   const app = setup(t)
   const records = [
-    { _id: 'mine', startDate: '2026-06-01', endDate: '2026-06-05', createdByMe: true, note: '清晨' },
-    { _id: 'theirs', startDate: '2026-06-01', endDate: '2026-06-05', createdByMe: false, note: '傍晚' }
+    { _id: 'mine', startDate: '2026-06-01', endDate: '2026-06-05', createdByMe: true, flow: 'light', note: '清晨' },
+    { _id: 'theirs', startDate: '2026-06-01', endDate: '2026-06-05', createdByMe: false, flow: 'heavy', note: '傍晚' }
   ]
   list(app, 'periods').reply(listed(records, 'paired'))
   const page = app.launch(route)
   await app.flush()
   const { attrs } = allElements(tabTemplate).find(node => node.attrs.bindtap === 'editPeriod')
   const labels = () => periodRows(page).map(item => renderWxmlAttribute(attrs['aria-label'], { item }))
-  assert.match(labels()[0], /6月1⁠日.6月5⁠日，5 天，我记的，清晨$/)
-  assert.match(labels()[1], /6月1⁠日.6月5⁠日，5 天，TA 记的，傍晚$/)
+  assert.match(labels()[0], /6月1⁠日.6月5⁠日，5 天$/)
+  assert.match(labels()[1], /6月1⁠日.6月5⁠日，5 天$/)
+  for (const label of labels()) assert.doesNotMatch(label, /我记的|TA 记的|清晨|傍晚/)
   for (const item of periodRows(page)) {
     await app.dispatch(page, 'editPeriod', dataset({ id: renderWxmlAttribute(attrs['data-id'], { item }) }))
-    assert.deepEqual([app.currentPage.data.id, app.currentPage.data.note], [item._id, item.note])
+    const expectedFlow = records.find(record => record._id === item._id).flow
+    assert.deepEqual([app.currentPage.data.id, app.currentPage.data.flow, app.currentPage.data.note], [item._id, expectedFlow, undefined])
     await app.dispatch(app.currentPage, 'goBack')
     await app.flush()
   }
   list(app, 'periods').reply(listed(records, 'waiting'))
   await page.onPullDownRefresh()
   assert.equal(labels().length, 2)
-  for (const label of labels()) assert.doesNotMatch(label, /我记的|TA 记的/)
+  for (const label of labels()) assert.doesNotMatch(label, /我记的|TA 记的|清晨|傍晚/)
 })
 
 test('period year and month groups use the start month once, newest first, while preserving record identity and state', async (t) => {
@@ -1137,11 +1140,12 @@ test('period year and month groups use the start month once, newest first, while
   const rows = page.data.periodGroups.flatMap(year => year.months.flatMap(month => month.records))
   assert.equal(page.data.periodCount, records.length)
   assert.deepEqual(rows.map(row => row.durationText), ['进行中', '5 天', '结束日期不详', '2 天', '1 天', '6 天'])
-  assert.equal(rows[0].authorLabel, '我记的')
-  assert.equal(rows[1].authorLabel, 'TA 记的')
+  assert.equal(rows[0].authorLabel, undefined)
+  assert.equal(rows[1].authorLabel, undefined)
   assert.equal(rows[1].flowLabel, '量多')
   assert.deepEqual(rows[1].symptomLabels, ['痛经'])
-  assert.equal(rows.at(-1).note, '跨年合成记录')
+  assert.equal(Object.hasOwn(rows.at(-1), 'note'), false)
+  assert.doesNotMatch(JSON.stringify(page.data.periodGroups), /跨年合成记录|我记的|TA 记的/)
   assert.equal(new Set(rows.map(row => row._id)).size, records.length)
 })
 
@@ -1890,7 +1894,7 @@ test('record tab period entry matches the home projection with and without an on
   await app.dispatch(app.currentPage, 'goBack')
   await app.flush()
   await app.dispatch(page, 'editPeriod', dataset({ id: 'p1' }))
-  assert.equal(app.currentPage.data.note, '测试备注')
+  assert.equal(app.currentPage.data.note, undefined)
   assert.equal(app.currentPage.data.startDate, '2026-08-01')
   list(app, 'periods').reply({ code: 0, data: [closed] })
   await app.dispatch(app.currentPage, 'goBack')
@@ -2328,10 +2332,11 @@ function memoriesForYears(years, count, longNote) {
 // #224: same deterministic records and cumulative UTF-8 JSON byte rule as the ticket's before/after measurement.
 // #317: only display fields and two day numbers per period; all three totals decrease even with rulers.
 // #341: +31 bytes in the loaded patch for durationLabel ("通常持续").
+// #365: period rows omit note & authorLabel, further shrinking cumulative bytes.
 const byteScenarios = [
-  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 17513, ticketBaselineKiB: 46 },
-  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 54316, ticketBaselineKiB: 141 },
-  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 179628, ticketBaselineKiB: 386 }
+  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 16790, ticketBaselineKiB: 46 },
+  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 52147, ticketBaselineKiB: 141 },
+  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 177459, ticketBaselineKiB: 386 }
 ]
 
 for (const scenario of byteScenarios) {
@@ -2510,13 +2515,13 @@ test('onShow redraws ongoing rows only when Today advances', async (t) => {
 
 test('period quick entry resolves the current ongoing record by id instead of a cached action', async (t) => {
   const app = setup(t)
-  list(app, 'periods').reply({ code: 0, data: [{ _id: 'live', startDate: '2026-10-18', status: 'ongoing', note: '旧值' }] })
+  list(app, 'periods').reply({ code: 0, data: [{ _id: 'live', startDate: '2026-10-18', status: 'ongoing', flow: 'light', note: '旧值' }] })
   const page = app.launch(route)
   await app.flush()
   app.hide()
   require('../utils/roomRecordsSync').applyRecordChange({
     collection: 'periods', mode: 'update',
-    record: { _id: 'live', startDate: '2026-10-19', status: 'ongoing', note: '共享记录里的新值' }
+    record: { _id: 'live', startDate: '2026-10-19', status: 'ongoing', flow: 'heavy', note: '共享记录里的新值' }
   })
   await app.dispatch(page, 'addPeriod')
   assert.equal(app.currentPage, page, 'ignore stale input while hidden')
@@ -2527,7 +2532,8 @@ test('period quick entry resolves the current ongoing record by id instead of a 
   refresh.resolve(listed([], 'paired'))
   assert.equal(app.currentPage.data.id, 'live')
   assert.equal(app.currentPage.data.startDate, '2026-10-19')
-  assert.equal(app.currentPage.data.note, '共享记录里的新值')
+  assert.equal(app.currentPage.data.flow, 'heavy')
+  assert.equal(app.currentPage.data.note, undefined)
   assert.equal(app.currentPage.data.status, 'known-end')
   assert.equal(app.currentPage.data.endDate, '2026-10-20')
 })

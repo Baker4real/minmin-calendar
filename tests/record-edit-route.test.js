@@ -18,14 +18,17 @@ test('buildPeriodEditUrl builds add and edit routes with encoded optional fields
     endDate: '2026-06-05',
     note: '疼痛 & 休息',
     flow: 'heavy',
-    symptoms: ['cramps', 'headache']
-  }), '/pages/period/edit/edit?id=p1&startDate=2026-06-01&endDate=2026-06-05&note=%E7%96%BC%E7%97%9B%20%26%20%E4%BC%91%E6%81%AF&flow=heavy&symptoms=cramps%2Cheadache')
+    symptoms: ['cramps', 'headache'],
+    authorLabel: 'TA 记的'
+  }), '/pages/period/edit/edit?id=p1&startDate=2026-06-01&endDate=2026-06-05&flow=heavy&symptoms=cramps%2Cheadache')
 })
 
-test('edit routes carry the paired author label into the edit form state', () => {
-  const periodUrl = route.buildPeriodEditUrl({ id: 'p-partner', startDate: '2026-06-01', authorLabel: 'TA 记的' })
-  assert.match(periodUrl, /[?&]authorLabel=TA%20%E8%AE%B0%E7%9A%84(?:&|$)/)
-  assert.equal(route.parsePeriodEditOptions(Object.fromEntries(new URL(periodUrl, 'https://example.test').searchParams), { today: '2026-06-26' }).authorLabel, 'TA 记的')
+test('period edit routes omit authorLabel and note while memory edit routes stay unchanged until #366', () => {
+  const periodUrl = route.buildPeriodEditUrl({ id: 'p-partner', startDate: '2026-06-01', note: '旧备注', authorLabel: 'TA 记的' })
+  assert.doesNotMatch(periodUrl, /[?&](?:authorLabel|note)=/)
+  const periodState = route.parsePeriodEditOptions({ id: 'p-partner', startDate: '2026-06-01', note: '%E6%97%A7%E5%A4%87%E6%B3%A8', authorLabel: 'TA%20%E8%AE%B0%E7%9A%84' }, { today: '2026-06-26' })
+  assert.equal(Object.hasOwn(periodState, 'authorLabel'), false)
+  assert.equal(Object.hasOwn(periodState, 'note'), false)
 
   const memoryUrl = route.buildMemoryEditUrl({ id: 'm-mine', date: '2026-06-03', authorLabel: '我记的' })
   assert.match(memoryUrl, /[?&]authorLabel=%E6%88%91%E8%AE%B0%E7%9A%84(?:&|$)/)
@@ -59,7 +62,6 @@ test('parsePeriodEditOptions hydrates period edit page state from route options'
     startDate: '2026-06-01',
     endDate: '2026-06-05',
     status: 'known-end',
-    note: '疼痛 & 休息',
     flow: 'heavy',
     symptoms: ['cramps', 'headache'],
     isEdit: true,
@@ -72,7 +74,6 @@ test('parsePeriodEditOptions hydrates period edit page state from route options'
     startDate: '2026-06-26',
     endDate: '',
     status: 'ongoing',
-    note: '',
     flow: '',
     symptoms: [],
     isEdit: false,
@@ -85,7 +86,6 @@ test('parsePeriodEditOptions hydrates period edit page state from route options'
     startDate: '2026-06-01',
     endDate: '',
     status: 'unknown-end',
-    note: '',
     flow: '',
     symptoms: [],
     isEdit: true,
@@ -100,7 +100,6 @@ test('parsePeriodEditOptions hydrates period edit page state from route options'
       startDate: '2026-09-20',
       endDate: '',
       status: 'ongoing',
-      note: '',
       flow: '',
       symptoms: [],
       isEdit: true,
@@ -116,7 +115,6 @@ test('parsePeriodEditOptions derives the new-record default status from the effe
     startDate: '2026-06-01',
     endDate: '',
     status: 'known-end',
-    note: '',
     flow: '',
     symptoms: [],
     isEdit: false,
@@ -129,7 +127,6 @@ test('parsePeriodEditOptions derives the new-record default status from the effe
     startDate: '2026-06-26',
     endDate: '',
     status: 'ongoing',
-    note: '',
     flow: '',
     symptoms: [],
     isEdit: false,
@@ -142,7 +139,6 @@ test('parsePeriodEditOptions derives the new-record default status from the effe
     startDate: '2026-06-01',
     endDate: '',
     status: 'known-end',
-    note: '',
     flow: '',
     symptoms: [],
     isEdit: false,
@@ -161,7 +157,7 @@ test('buildPeriodEditUrl opens an ongoing record as ended today when the caller 
 
   assert.equal(
     url,
-    '/pages/period/edit/edit?id=p2&startDate=2026-06-20&endDate=2026-06-26&status=known-end&note=%E8%85%B9%E7%97%9B&intent=complete'
+    '/pages/period/edit/edit?id=p2&startDate=2026-06-20&endDate=2026-06-26&status=known-end&intent=complete'
   )
 
   assert.deepEqual(route.parsePeriodEditOptions({
@@ -176,7 +172,6 @@ test('buildPeriodEditUrl opens an ongoing record as ended today when the caller 
     startDate: '2026-06-20',
     endDate: '2026-06-26',
     status: 'known-end',
-    note: '腹痛',
     flow: '',
     symptoms: [],
     isEdit: true,
@@ -199,7 +194,6 @@ test('parsePeriodEditOptions tolerates malformed encoded route options', () => {
     startDate: '2026-06-01',
     endDate: '2026-06-05',
     status: 'known-end',
-    note: '%',
     flow: 'heavy',
     symptoms: [],
     isEdit: true,

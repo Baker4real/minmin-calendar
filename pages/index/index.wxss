@@ -1988,7 +1988,6 @@ button.home-share-invite {
   color: rgba(255,255,255,0.72);
   overflow-wrap: normal;
 }
-.detail-note,
 .memory-detail .detail-main,
 .recap-highlight-memory .recap-highlight {
   overflow-wrap: anywhere;

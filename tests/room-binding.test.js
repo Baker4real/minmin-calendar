@@ -935,7 +935,6 @@ test('Room membership lifecycle preserves records for creator recovery and isola
     _id: 'period-old',
     startDate: '2026-06-01',
     endDate: '2026-06-03',
-    note: 'old period',
     duration: 3,
     flow: 'normal',
     symptoms: ['cramps'],
@@ -944,7 +943,6 @@ test('Room membership lifecycle preserves records for creator recovery and isola
   const memoryProjection = {
     _id: 'memory-old',
     date: '2026-06-02',
-    note: 'old memory',
     createdByMe: true
   }
 

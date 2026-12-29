@@ -150,11 +150,12 @@ test('period: a Room repair during the unsynced preflight cannot submit the rest
   app.launch('/pages/index/index')
   await app.flush()
   const first = await openNew(app, 'period')
-  await app.dispatch(first, 'onNoteInput', value('A-only-period'))
+  await app.dispatch(first, 'selectFlow', dataset({ value: 'heavy' }))
   await app.dispatch(first, 'goBack')
   await app.settle()
   const editor = await openNew(app, 'period')
   assert.equal(editor.data.draftRestored, true)
+  assert.equal(editor.data.flow, 'heavy')
   const preflight = route(app, 'periods', 'list').defer()
   route(app, 'periods', 'add').reply({ code: 0, record: { _id: 'leak' } })
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
@@ -209,7 +210,7 @@ test('period: an overlap edit choice cannot reopen the old identity after the Ro
   app.wx.navigateTo({ url: `/pages/period/edit/edit?startDate=${today}` })
   await app.settle()
   const editor = app.currentPage
-  await app.dispatch(editor, 'onNoteInput', value('原房间正文'))
+  await app.dispatch(editor, 'selectFlow', dataset({ value: 'heavy' }))
   const saving = app.dispatch(editor, 'save')
   await app.settle()
   assert.equal(editor.data.confirmationMounted, true)
@@ -340,15 +341,34 @@ async function leaveAndJoin(app) {
   assert.equal(app.storage.roomCode, 'ROOM02')
 }
 
-async function leaveSaving(app, kind, collection, note) {
+const DRAFT_FIELD = {
+  memory: {
+    name: 'note',
+    first: '第一笔草稿',
+    second: '第二笔草稿',
+    apply: (app, page, next) => app.dispatch(page, 'onNoteInput', value(next))
+  },
+  period: {
+    name: 'flow',
+    first: 'heavy',
+    second: 'light',
+    apply: async (app, page, next) => {
+      if (page.data.flow === next) return
+      await app.dispatch(page, 'selectFlow', dataset({ value: next || page.data.flow }))
+    }
+  }
+}
+
+async function leaveSaving(app, kind, collection, initialValue) {
+  const field = DRAFT_FIELD[kind]
   const first = await openNew(app, kind)
-  await app.dispatch(first, 'onNoteInput', value(note))
+  await field.apply(app, first, initialValue)
   const pending = route(app, collection, 'add').defer()
   const saving = app.dispatch(first, 'save')
   await app.settle()
   const [request] = adds(app)
   assert.equal(request.roomCode, 'ROOM01')
-  assert.equal(request.data.note, note)
+  assert.equal(request.data[field.name], initialValue)
   await app.dispatch(first, 'goBack')
   await app.settle()
   return async () => {
@@ -358,18 +378,69 @@ async function leaveSaving(app, kind, collection, note) {
   }
 }
 
+test('period: legacy local drafts with note-only edits are ignored while structured fields restore without note', async t => {
+  const newKey = 'recordDraft:periods:new:bound'
+  const editKey = 'recordDraft:periods:p-legacy'
+  const noteOnlyNew = JSON.stringify({
+    startDate: today, endDate: '', status: 'ongoing', flow: '', symptoms: [], note: '旧版仅改了备注', roomCode: 'ROOM01'
+  })
+  const noteOnlyEdit = JSON.stringify({
+    startDate: '2026-09-10', endDate: '2026-09-12', status: 'known-end', flow: 'light', symptoms: ['tired'], note: '旧版仅改了编辑备注'
+  })
+  const app = setup(t, { [newKey]: noteOnlyNew, [editKey]: noteOnlyEdit })
+  app.launch('/pages/index/index')
+  await app.flush()
+
+  const newEditor = await openNew(app, 'period')
+  assert.equal(newEditor.data.draftRestored, false)
+  assert.equal(newEditor.data.note, undefined)
+  assert.doesNotMatch(JSON.stringify(newEditor.setDataCalls), /旧版仅改了备注/)
+  await app.dispatch(newEditor, 'goBack')
+  await app.settle()
+
+  app.wx.navigateTo({ url: '/pages/period/edit/edit?id=p-legacy&startDate=2026-09-10&endDate=2026-09-12&status=known-end&flow=light&symptoms=tired' })
+  await app.settle()
+  const editEditor = app.currentPage
+  assert.equal(editEditor.data.draftRestored, false)
+  assert.equal(editEditor.data.note, undefined)
+  assert.doesNotMatch(JSON.stringify(editEditor.setDataCalls), /旧版仅改了编辑备注/)
+  await app.dispatch(editEditor, 'goBack')
+  await app.settle()
+
+  // Legacy draft with both structured change and legacy note restores only structured fields and drops note on persist
+  app.wx.setStorageSync(newKey, JSON.stringify({
+    startDate: today, endDate: '', status: 'ongoing', flow: 'heavy', symptoms: ['cramps'], note: '旧版混合草稿备注', roomCode: 'ROOM01'
+  }))
+  const mixed = await openNew(app, 'period')
+  assert.equal(mixed.data.draftRestored, true)
+  assert.equal(mixed.data.flow, 'heavy')
+  assert.deepEqual(mixed.data.symptoms, ['cramps'])
+  assert.equal(mixed.data.note, undefined)
+  assert.doesNotMatch(JSON.stringify(mixed.setDataCalls), /旧版混合草稿备注/)
+  app.hide()
+  assert.equal(Object.hasOwn(JSON.parse(app.storage[newKey]), 'note'), false)
+  app.show()
+  await app.dispatch(mixed, 'discardDraft')
+  assert.equal(app.storage[newKey], undefined)
+  assert.equal(mixed.data.draftRestored, false)
+  assert.equal(mixed.data.flow, '')
+  assert.deepEqual(mixed.data.symptoms, [])
+})
+
 for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]) {
+  const field = DRAFT_FIELD[kind]
+
   for (const action of ['update', 'remove']) {
     test(`${kind}: a Room change before ${action} cannot send the previous document ID`, async t => {
       const app = setup(t)
       app.launch('/pages/index/index')
       await app.flush()
-      const date = kind === 'memory' ? `date=${today}` : `startDate=${today}&status=ongoing`
-      app.wx.navigateTo({ url: `/pages/${kind}/edit/edit?id=old-id&${date}&note=original` })
+      const date = kind === 'memory' ? `date=${today}&note=original` : `startDate=${today}&status=ongoing`
+      app.wx.navigateTo({ url: `/pages/${kind}/edit/edit?id=old-id&${date}` })
       await app.settle()
       const editor = app.currentPage
       assert.equal(editor.data.id, 'old-id')
-      await app.dispatch(editor, 'onNoteInput', value('原记录的修改'))
+      await field.apply(app, editor, field.first)
       route(app, collection, action).reply({ code: 0 })
       const request = app.dispatch(editor, action === 'update' ? 'save' : 'delete')
       if (action === 'remove') {
@@ -389,10 +460,10 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const app = setup(t)
     const home = app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, '未改动的第一笔')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     const reopened = await openNew(app, kind)
     assert.equal(reopened.data.draftRestored, true)
-    assert.equal(reopened.data.note, '未改动的第一笔')
+    assert.equal(reopened.data[field.name], field.first)
     await finish()
     assert.equal(app.currentPage, reopened)
     assert.deepEqual(app.wx.toasts, [])
@@ -409,14 +480,14 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 2)
   })
 
-  test(`${kind}: changing a recovered note and then reverting it retains the original add`, async t => {
+  test(`${kind}: changing a recovered field and then reverting it retains the original add`, async t => {
     const app = setup(t)
     const home = app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, 'marked')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     const editor = await openNew(app, kind)
-    await app.dispatch(editor, 'onNoteInput', value('marked2'))
-    await app.dispatch(editor, 'onNoteInput', value('marked'))
+    await field.apply(app, editor, field.second)
+    await field.apply(app, editor, field.first)
     await finish()
     route(app, collection, 'add').reply({ code: 0, record: { _id: 'duplicate', ...adds(app)[0].data } })
     const saving = app.dispatch(editor, 'save')
@@ -434,7 +505,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const app = setup(t)
     const home = app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, '正在保存')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     const reopened = await openNew(app, kind)
     route(app, collection, 'add').reply({ code: 0, record: { _id: 'duplicate', ...adds(app)[0].data } })
     const saving = app.dispatch(reopened, 'save')
@@ -453,7 +524,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const app = setup(t)
     app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, '原稿不能重发')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     const reopened = await openNew(app, kind)
     const waiting = app.dispatch(reopened, 'save')
     await app.settle()
@@ -463,7 +534,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     await waiting
     await app.settle()
     assert.equal(reopened.data.submitted, false)
-    assert.equal(reopened.data.note, '')
+    assert.equal(reopened.data[field.name], '')
     assert.equal(app.storage.recordTabSegment, undefined)
     assert.deepEqual(app.wx.toasts, [])
     assert.equal(adds(app).length, 1)
@@ -473,7 +544,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const app = setup(t)
     app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, '缓存丢失时仍保留')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     const reopened = await openNew(app, kind)
     const waiting = app.dispatch(reopened, 'save')
     await app.settle()
@@ -481,10 +552,10 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     await finish()
     await waiting
     assert.equal(app.currentPage.route, `pages/${kind}/edit/edit`)
-    assert.equal(reopened.data.note, '缓存丢失时仍保留')
+    assert.equal(reopened.data[field.name], field.first)
     assert.equal(reopened.data.saving, false)
     assert.equal(reopened.data.submitted, false)
-    assert.equal(JSON.parse(app.storage[`recordDraft:${collection}:new:bound`]).note, reopened.data.note)
+    assert.equal(JSON.parse(app.storage[`recordDraft:${collection}:new:bound`])[field.name], reopened.data[field.name])
     assert.equal(adds(app).length, 1)
     assert.deepEqual(app.wx.toasts, [])
     app.wx.setStorageSync('roomCode', 'ROOM01')
@@ -498,7 +569,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const app = setup(t)
     app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, '超时保留')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     const reopened = await openNew(app, kind)
     const check = route(app, collection, 'list').defer()
     const saving = app.dispatch(reopened, 'save')
@@ -511,8 +582,8 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     await saving
     assert.equal(reopened.data.saving, false)
     assert.equal(reopened.data.submitted, false)
-    assert.equal(reopened.data.note, '超时保留')
-    assert.equal(JSON.parse(app.storage[`recordDraft:${collection}:new:bound`]).note, '超时保留')
+    assert.equal(reopened.data[field.name], field.first)
+    assert.equal(JSON.parse(app.storage[`recordDraft:${collection}:new:bound`])[field.name], field.first)
     await finish()
     check.resolve({ code: 0, data: [] })
     await app.settle()
@@ -527,11 +598,11 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const app = setup(t)
     app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, '第一笔')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     const reopened = await openNew(app, kind)
     await finish()
-    await app.dispatch(reopened, 'onNoteInput', value('真正新输入'))
-    route(app, collection, 'add').reply({ code: 0, record: { _id: 'next', ...adds(app)[0].data, note: '真正新输入' } })
+    await field.apply(app, reopened, field.second)
+    route(app, collection, 'add').reply({ code: 0, record: { _id: 'next', ...adds(app)[0].data, [field.name]: field.second } })
     const saving = app.dispatch(reopened, 'save')
     await app.settle()
     if (reopened.data.confirmationMounted) {
@@ -539,22 +610,22 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
       await app.advance(200)
     }
     await saving
-    assert.deepEqual(adds(app).map(call => call.data.note), ['第一笔', '真正新输入'])
+    assert.deepEqual(adds(app).map(call => call.data[field.name]), [field.first, field.second])
   })
 
-  test(`${kind}: discarding a restored draft and retyping the same text starts a distinct add`, async t => {
+  test(`${kind}: discarding a restored draft and re-entering the same value starts a distinct add`, async t => {
     const app = setup(t)
     app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, '同日同内容')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     const reopened = await openNew(app, kind)
     await app.dispatch(reopened, 'discardDraft')
-    await app.dispatch(reopened, 'onNoteInput', value('同日同内容'))
+    await field.apply(app, reopened, field.first)
     await app.dispatch(reopened, 'goBack')
     await app.settle()
     const fresh = await openNew(app, kind)
     assert.equal(fresh.data.draftRestored, true)
-    assert.equal(fresh.data.note, '同日同内容')
+    assert.equal(fresh.data[field.name], field.first)
     const current = app.storage[`recordDraft:${collection}:new:bound`]
     await finish()
     assert.ok(current)
@@ -567,25 +638,26 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
       await app.advance(200)
     }
     await saving
-    assert.deepEqual(adds(app).map(call => call.data.note), ['同日同内容', '同日同内容'])
+    assert.deepEqual(adds(app).map(call => call.data[field.name]), [field.first, field.first])
   })
 
   test(`${kind}: an unscoped legacy new draft is neither displayed nor claimed by the current Room`, async t => {
     const key = `recordDraft:${collection}:new`
-    const legacy = JSON.stringify({ note: '无法核实归属', ...(kind === 'memory' ? { date: today }
-      : { startDate: today, status: 'ongoing', endDate: '', symptoms: [], flow: '' }) })
+    const legacy = JSON.stringify({ [field.name]: field.first, ...(kind === 'memory' ? { date: today }
+      : { startDate: today, status: 'ongoing', endDate: '', symptoms: [], note: '无法核实归属' }) })
     const app = setup(t, { [key]: legacy })
     app.launch('/pages/index/index')
     await app.flush()
     const editor = await openNew(app, kind)
     assert.equal(editor.data.draftRestored, false)
+    assert.equal(editor.data[field.name], '')
     assert.doesNotMatch(JSON.stringify(editor.setDataCalls), /无法核实归属/)
-    await app.dispatch(editor, 'onNoteInput', value('本房间的草稿'))
+    await field.apply(app, editor, field.second)
     await app.dispatch(editor, 'goBack')
     await app.settle()
     const reopened = await openNew(app, kind)
     assert.equal(reopened.data.draftRestored, true)
-    assert.equal(reopened.data.note, '本房间的草稿')
+    assert.equal(reopened.data[field.name], field.second)
     await app.dispatch(reopened, 'discardDraft')
     assert.equal(app.storage[key], legacy)
   })
@@ -594,12 +666,12 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const app = setup(t)
     app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, '解绑前的正文')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     await leaveAndJoin(app)
     const drafts = () => Object.entries(app.storage).filter(([key]) => key.startsWith('recordDraft:'))
     assert.deepEqual(drafts(), [])
     const current = await openNew(app, kind)
-    await app.dispatch(current, 'onNoteInput', value('重新写一条'))
+    await field.apply(app, current, field.second)
     app.hide()
     app.show()
     const before = drafts()
@@ -608,8 +680,8 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     await app.dispatch(current, 'goBack')
     await app.settle()
     const reopened = await openNew(app, kind)
-    assert.equal(reopened.data.note, '重新写一条')
-    assert.doesNotMatch(JSON.stringify(drafts()), /ROOM01|解绑前的正文/)
+    assert.equal(reopened.data[field.name], field.second)
+    assert.doesNotMatch(JSON.stringify(drafts()), new RegExp(`ROOM01|${field.first}`))
   })
 
   test(`${kind}: first input after a blank editor changes Rooms restores only in the new Room`, async t => {
@@ -618,12 +690,12 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     await app.flush()
     const editor = await openNew(app, kind)
     app.wx.setStorageSync('roomCode', 'ROOM02')
-    await app.dispatch(editor, 'onNoteInput', value('B-only-note'))
+    await field.apply(app, editor, field.first)
     await app.dispatch(editor, 'goBack')
     await app.settle()
     const reopened = await openNew(app, kind)
     assert.equal(reopened.data.draftRestored, true)
-    assert.equal(reopened.data.note, 'B-only-note')
+    assert.equal(reopened.data[field.name], field.first)
     await app.dispatch(reopened, 'goBack')
     await app.settle()
     app.wx.setStorageSync('roomCode', 'ROOM01')
@@ -632,7 +704,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     await app.settle()
     const originalRoom = await openNew(app, kind)
     assert.equal(originalRoom.data.draftRestored, false)
-    assert.equal(originalRoom.data.note, '')
+    assert.equal(originalRoom.data[field.name], '')
     assert.deepEqual(adds(app), [])
   })
 
@@ -640,16 +712,16 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const app = setup(t)
     app.launch('/pages/index/index')
     await app.flush()
-    const finish = await leaveSaving(app, kind, collection, '原房间私密内容')
+    const finish = await leaveSaving(app, kind, collection, field.first)
     await leaveAndJoin(app)
     await finish()
     const second = await openNew(app, kind)
-    const { draftRestored, note } = app.rendered(second)
+    const { draftRestored } = app.rendered(second)
+    const valueAfterRebind = app.rendered(second)[field.name]
     route(app, collection, 'add').reply({ code: 0, record: { _id: 'other' } })
     await app.dispatch(second, 'save')
-    assert.deepEqual({ draftRestored, note, writes: adds(app).map(call => [call.roomCode, call.data.note]) }, {
-      draftRestored: false, note: '', writes: [['ROOM01', '原房间私密内容'], ['ROOM02', '']]
+    assert.deepEqual({ draftRestored, valueAfterRebind, writes: adds(app).map(call => [call.roomCode, call.data[field.name]]) }, {
+      draftRestored: false, valueAfterRebind: '', writes: [['ROOM01', field.first], ['ROOM02', '']]
     })
-    assert.doesNotMatch(JSON.stringify(second.setDataCalls), /原房间私密内容/)
   })
 }

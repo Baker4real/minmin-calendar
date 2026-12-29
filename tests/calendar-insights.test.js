@@ -656,6 +656,28 @@ test('buildMonthlyRecap keeps completed precision separate from ongoing and unkn
   assert.equal(recap.periodSummary, '本月记录了 3 次经期，共 11 天')
 })
 
+test('buildMonthlyRecap period highlights omit legacy note and author across all three statuses', () => {
+  const recap = insights.buildMonthlyRecap({
+    year: 2026,
+    month: 8,
+    periods: [
+      { startDate: '2026-09-02', endDate: '2026-09-06', status: 'known-end', flow: 'heavy', symptoms: ['cramps'], note: '已完成旧备注', createdByMe: true },
+      { startDate: '2026-09-10', endDate: '', status: 'unknown-end', flow: 'light', note: '不详旧备注', createdByMe: false },
+      { startDate: '2026-09-20', endDate: '', status: 'ongoing', symptoms: ['tired'], note: '进行中旧备注', createdByMe: false }
+    ],
+    memories: [],
+    prediction: null,
+    today: '2026-09-24'
+  })
+
+  assert.deepEqual(recap.highlights, [
+    '经期：9月2⁠日–9月6⁠日，5 天，经量 量多，痛经',
+    '经期：9月10⁠日，结束日期不详，经量 量少',
+    '经期：9月20⁠日–9月24⁠日，进行中，本月 5 天，疲惫'
+  ])
+  assert.doesNotMatch(JSON.stringify(recap), /已完成旧备注|不详旧备注|进行中旧备注|我记的|TA 记的|createdByMe/)
+})
+
 test('prediction explanation states where the predicted duration comes from', () => {
   // 默认档：没有已完成时长，不把五天默认说成已知平均
   const defaulted = insights.buildPredictionExplanation(

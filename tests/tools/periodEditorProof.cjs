@@ -1,4 +1,4 @@
-// Offline Period editor layout replay. The keyboard edge is simulated, not a native IME.
+// Offline Period editor layout replay for the pure structured editor (no free-text inputs).
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -23,7 +23,7 @@ const templates = new Map([...shared.matchAll(/<template name="(\w+)">([\s\S]*?)
 
 // Evaluate the actual invocation bindings, including each repeated choice in its own scope.
 function render(data) {
-  const scope = { pageHidden: false, authorLabel: '', ...data }
+  const scope = { pageHidden: false, ...data }
   function expand(markup, values) {
     return markup.replace(/<template is="\w+"[^>]+\/>/g, tag => {
       const { attrs } = wxmlOpeningTags(tag)[0]
@@ -34,17 +34,17 @@ function render(data) {
           .replace(/<view wx:for="\{\{degreeDots\}\}"[^>]+><\/view>/, dot => dot.repeat(props.degreeDots?.length || 0))
         return renderWxmlAttribute(body, {
           journal: false, letter: letter.exports, syncStatusMounted: false, refreshing: false, syncStatusText: '', syncStatusPhase: '',
-          showPairMark: false, degreeDots: null, ...props
+          showPairMark: false, degreeDots: null, actionsHidden: false, ...props
         })
       }).join('')
     })
   }
   const grouped = form.replace(/<view\s+wx:for="\{\{symptomGroups\}\}"[\s\S]*?<\/view>\s*<\/view>/, block =>
     data.symptomGroups.map(group => renderWxmlAttribute(expand(block, { ...scope, group }), { ...scope, group })).join(''))
-  return renderWxmlAttribute(expand(grouped, scope), scope).replace(/<textarea\b[^>]*\/>/, tag => tag.slice(0, -2) + '></textarea>') + '</view>'
+  return renderWxmlAttribute(expand(grouped, scope), scope) + '</view>'
 }
 
-function measure({ state, keyboard, note }) {
+function measure({ state }) {
   function prune(parent) {
     let taken = false
     for (const node of Array.from(parent.children)) {
@@ -64,46 +64,33 @@ function measure({ state, keyboard, note }) {
   const check = (ok, message) => { if (!ok) throw Error(innerWidth + ' ' + state + ': ' + message) }
   const el = selector => document.querySelector(selector)
   const rect = node => node.getBoundingClientRect()
-  const input = el('textarea')
-  if (input.getAttribute('disabled') === 'false') input.removeAttribute('disabled')
-  input.value = input.getAttribute('value')
-  check(input.value === note && input.hasAttribute('auto-height'), 'note or auto-height lost')
-  input.style.height = input.scrollHeight + 2 + 'px'
+  check(!el('textarea') && !el('input'), 'period editor must not render free-text inputs')
+  check(!el('.record-author'), 'period editor must not render an author badge')
   scrollTo(0, 0)
   const bar = el('.record-actions-fixed')
-  const nav = rect(el('.nav-bar'))
   const hit = node => {
     const box = rect(node)
     const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
     check(node.contains(target), 'missed ' + node.className)
   }
-  check(document.documentElement.scrollWidth <= innerWidth && input.scrollHeight <= input.clientHeight, 'clipped content')
+  check(document.documentElement.scrollWidth <= innerWidth, 'clipped content')
   const accent = getComputedStyle(el('[bindtap=save]')).backgroundColor
   check(getComputedStyle(el('.status-options')).backgroundColor === 'rgba(10, 27, 27, 0.88)', 'status track must use jade well: ' + getComputedStyle(el('.status-options')).backgroundColor)
-  check(getComputedStyle(input).backgroundColor === 'rgb(9, 27, 27)', 'note input must use jade well: ' + getComputedStyle(input).backgroundColor)
   const date = el('#field-startDate .form-picker')
-  for (const [node, focused] of [[input, state === 'focus'], [date, state === 'picker']]) {
-    const style = getComputedStyle(node)
+  {
+    const focused = state === 'picker'
+    const style = getComputedStyle(date)
     const ring = style.boxShadow.split(/, (?=rgba?\()/).some(layer => layer !== 'none' && !layer.includes('inset'))
-    check((style.borderColor === accent) === focused && ring === focused, node.className + ' unexpected focus border or halo: ' + style.borderColor + ' / ' + style.boxShadow)
+    check((style.borderColor === accent) === focused && ring === focused, date.className + ' unexpected focus border or halo: ' + style.borderColor + ' / ' + style.boxShadow)
   }
   if (state === 'ongoing') {
     date.classList.add(date.getAttribute('hover-class'))
     check(getComputedStyle(date).borderColor === accent, 'pressed date missing outline: ' + getComputedStyle(date).borderColor)
     date.classList.remove(date.getAttribute('hover-class'))
   }
-  check(Boolean(el('[bindtap=save]').closest('[aria-hidden=true]')) === (Boolean(keyboard) || state === 'picker'), 'wrong save accessibility')
+  check(Boolean(el('[bindtap=save]').closest('[aria-hidden=true]')) === (state === 'picker'), 'wrong save accessibility')
   // Only replay the underlying form here, not the date sheet obscuring it.
   if (state === 'picker') return { dateFocused: true }
-  if (keyboard) {
-    check(getComputedStyle(bar).pointerEvents === 'none' && getComputedStyle(bar).opacity === '0', 'save active behind keyboard')
-    const space = Number(input.getAttribute('cursor-spacing'))
-    check(space > 0 && input.getAttribute('adjust-position') === 'true', 'no caret clearance')
-    scrollTo(0, rect(input).bottom + space - innerHeight + keyboard)
-    const gap = innerHeight - keyboard - rect(input).bottom
-    check(gap >= space - 1 && rect(input).bottom > nav.bottom, 'last line unreachable')
-    return { gap, saveHidden: true }
-  }
   hit(el('[bindtap=save]'))
   const optional = el('.form-section-title')
   const secondary = getComputedStyle(el('.form-hint')).color
@@ -158,21 +145,20 @@ function measure({ state, keyboard, note }) {
     hit(field.querySelector('.form-label'))
     hit(field.querySelector('.date-field-value'))
   }
-  if (state === 'blur') {
+  if (state === 'checks') {
+    check(document.querySelectorAll('[aria-role=checkbox][aria-checked=true]').length === 3, 'missing selected choices')
     scrollTo(0, document.body.scrollHeight)
+    const symptoms = [...document.querySelectorAll('.symptom-options')].at(-1)
     const remove = el('[bindtap=delete]')
-    check(rect(remove).top > rect(input).bottom && rect(remove).bottom < rect(bar).top, 'delete obscured')
+    check(rect(remove).top > rect(symptoms).bottom && rect(remove).bottom < rect(bar).top, 'delete obscured')
     hit(remove)
     hit(el('[bindtap=save]'))
-  } else if (state === 'checks') {
-    el('.flow-options').scrollIntoView({ block: 'center' })
-    check(document.querySelectorAll('[aria-role=checkbox][aria-checked=true]').length === 3, 'missing selected choices')
   }
   return { minChoiceHeight: Math.min(...heights), hits: choices.length }
 }
 
 const widths = [[320, 568], [375, 667], [390, 844], [430, 932]]
-const states = ['ongoing', 'known-end', 'unknown-end', 'checks', 'focus', 'blur', 'picker']
+const states = ['ongoing', 'known-end', 'unknown-end', 'checks', 'picker']
 async function replay(browser, width, height, report) {
   const windowInfo = { windowWidth: width, windowHeight: height, screenWidth: width, screenHeight: height,
     safeArea: { top: 44, bottom: height - (width >= 390 ? 34 : 0) } }
@@ -186,7 +172,6 @@ async function replay(browser, width, height, report) {
     const editor = app.launch('/' + route + '?id=sample&startDate=2026-06-15&status=ongoing')
     const style = compileProofCss(css, width)
     const choose = (handler, value) => app.dispatch(editor, handler, { currentTarget: { dataset: { value } } })
-    const long = '今天早点休息一下。\n'.repeat(50)
     for (const state of states) {
       if (state.endsWith('-end')) await choose('selectStatus', state)
       if (state === 'checks') {
@@ -194,21 +179,15 @@ async function replay(browser, width, height, report) {
         await choose('toggleSymptom', 'cramps')
         await choose('toggleSymptom', 'mood')
       }
-      if (state === 'focus') {
-        await app.dispatch(editor, 'onNoteFocus', { detail: { height: 260 } })
-        await app.dispatch(editor, 'onNoteInput', { detail: { value: long } })
-      }
-      if (state === 'blur') await app.dispatch(editor, 'onNoteBlur')
       if (state === 'picker') await app.dispatch(editor, 'openStartDatePicker')
       await app.settle()
       const html = render(app.rendered(editor))
       await page.setContent(buildProofDocument({
-        resetCss: 'view{display:block}block{display:contents}textarea{font-family:inherit;resize:none}textarea::placeholder{color:var(--text-placeholder)}',
+        resetCss: 'view{display:block}block{display:contents}',
         css: style,
         body: html
       }))
-      const keyboard = state === 'focus' ? 260 : 0
-      const metrics = await page.evaluate(measure, { state, keyboard, note: ['focus', 'blur', 'picker'].includes(state) ? long : '' })
+      const metrics = await page.evaluate(measure, { state })
       if (state === 'ongoing' || state.endsWith('-end')) await checkSegment(page.locator('.status-options'), 'coral')
       if (state === 'ongoing') {
         await checkTextContrast(page.locator('[bindtap=save]'))
@@ -216,9 +195,9 @@ async function replay(browser, width, height, report) {
         await page.evaluate(() => scrollTo(0, 0))
       }
       const file = state + '-' + width + '.png'
-      const png = await page.screenshot({ path: path.join(out, file), clip: { x: 0, y: 0, width, height: height - keyboard } })
+      const png = await page.screenshot({ path: path.join(out, file), clip: { x: 0, y: 0, width, height } })
       report.push({ width, height, state, file, ...metrics, sha256: createHash('sha256').update(png).digest('hex') })
-      if (!keyboard && state !== 'picker') assert.ok(metrics.minChoiceHeight >= 44, width + ' ' + state + ' choice below 44px: ' + metrics.minChoiceHeight)
+      if (state !== 'picker') assert.ok(metrics.minChoiceHeight >= 44, width + ' ' + state + ' choice below 44px: ' + metrics.minChoiceHeight)
     }
   } finally {
     app.teardown()

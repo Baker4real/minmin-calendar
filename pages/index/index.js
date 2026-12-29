@@ -972,14 +972,13 @@ const homePage = withPageVisibility({
     const recordsState = roomRecordsSync.getState()
     const record = recordsState.collections[collection].records.find(item => (item._id || item.id) === recordId)
     if (!record) return
-    const authorLabel = recordPresentation.recordAuthorLabel(record, { paired: recordsState.roomPaired })
-    const routedRecord = authorLabel ? { ...record, authorLabel } : record
     this.closeDayActions()
-    wx.navigateTo({
-      url: kind === 'memory'
-        ? recordEditRoute.buildMemoryEditUrl(routedRecord)
-        : recordEditRoute.buildPeriodEditUrl(routedRecord)
-    })
+    if (kind === 'memory') {
+      const authorLabel = recordPresentation.recordAuthorLabel(record, { paired: recordsState.roomPaired })
+      wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl(authorLabel ? { ...record, authorLabel } : record) })
+      return
+    }
+    wx.navigateTo({ url: recordEditRoute.buildPeriodEditUrl(record) })
   },
 
   closeDayActions() {

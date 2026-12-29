@@ -297,9 +297,9 @@ test('Jade keeps ongoing completion priority, unsynced today ARIA, covered-day a
 
   // Quick end opens original ongoing record with today preselected; backing out writes nothing
   await tap(app, 'quickPeriod')
-  assert.equal(app.navigation.at(-1).url, '/pages/period/edit/edit?id=live&startDate=2026-06-16&endDate=2026-06-22&status=known-end&note=%E6%9C%AC%E6%AC%A1%E8%BF%9B%E8%A1%8C%E4%B8%AD&intent=complete')
+  assert.equal(app.navigation.at(-1).url, '/pages/period/edit/edit?id=live&startDate=2026-06-16&endDate=2026-06-22&status=known-end&intent=complete')
   assert.equal(app.rendered(app.currentPage).id, 'live')
-  assert.equal(app.rendered(app.currentPage).note, '本次进行中')
+  assert.equal(app.rendered(app.currentPage).note, undefined)
   assert.equal(app.rendered(app.currentPage).status, 'known-end')
   assert.equal(app.rendered(app.currentPage).endDate, '2026-06-22')
   await tap(app, 'goBack')
@@ -324,11 +324,11 @@ test('Jade keeps ongoing completion priority, unsynced today ARIA, covered-day a
   await tap(app, 'onDayTap', { date: '2026-06-04' })
   await tap(app, 'openSelectedDay')
   const coveredDetail = app.rendered(home).selectedDayDetail
-  assert.equal(coveredDetail.periodAction.url, '/pages/period/edit/edit?id=overlap&startDate=2026-06-03&endDate=2026-06-06&status=known-end&note=%E8%BE%83%E6%99%9A%E5%BC%80%E5%A7%8B')
+  assert.equal(coveredDetail.periodAction.url, '/pages/period/edit/edit?id=overlap&startDate=2026-06-03&endDate=2026-06-06&status=known-end')
   assert.deepEqual(coveredDetail.periods.map(row => row.recordId), ['june', 'overlap'])
   await tap(app, 'onDayRecordTap', { kind: 'period', id: 'overlap', revision: coveredDetail.revision })
   assert.equal(app.rendered(app.currentPage).id, 'overlap')
-  assert.equal(app.rendered(app.currentPage).note, '较晚开始')
+  assert.equal(app.rendered(app.currentPage).note, undefined)
   await tap(app, 'goBack')
   await app.advance(200)
 

@@ -16,11 +16,9 @@ function buildPeriodEditUrl(record = {}, context = {}) {
       ? (context.today || '')
       : (status === 'known-end' ? (record.endDate || '') : ''),
     status: completing ? 'known-end' : explicitStatus,
-    note: record.note || '',
     flow: record.flow || '',
     symptoms: Array.isArray(record.symptoms) ? record.symptoms.join(',') : '',
-    intent: completing ? 'complete' : '',
-    authorLabel: record.authorLabel || ''
+    intent: completing ? 'complete' : ''
   })
 }
 
@@ -35,17 +33,14 @@ function parsePeriodEditOptions(options = {}, context = {}) {
   const status = isEdit || options.status === recordStatus
     ? recordStatus
     : (startDate < today ? 'known-end' : 'ongoing')
-  const authorLabel = decodeOption(options.authorLabel, { fallback: 'raw' })
   return {
     id: options.id || '',
     startDate,
     endDate: status === 'known-end' ? (options.endDate || '') : '',
     status,
-    note: decodeOption(options.note, { fallback: 'raw' }),
     flow: options.flow || '',
     symptoms,
     isEdit,
-    ...(authorLabel ? { authorLabel } : {}),
     maxDate: today
   }
 }
