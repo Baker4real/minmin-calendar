@@ -2,7 +2,6 @@ const roomSession = require('../../utils/room')
 const roomRecordsSync = require('../../utils/roomRecordsSync')
 const { isValidRoomCode } = require('../../utils/roomCode')
 const { readCalendarDensity, saveCalendarDensity } = require('../../utils/wxPlatform')
-const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
 const roomPresence = require('../../utils/roomPresence')
 const roomAccessOutcome = require('../../utils/roomAccessOutcome')
 const settingsFlow = require('../../utils/settingsFlow')
@@ -17,17 +16,17 @@ const { confirmationSheet, settingsHelpSheet, nonHomeSheets, nonHomeSheetData } 
 const SETTINGS_HELP_TOPICS = [
   {
     key: 'room',
-    title: '房间与配对',
+    title: '云端同步与同步码',
     paragraphs: [
-      '房间是你们两个人共用的日历。把房间码发给对方，对方加入后就能一起看同一份经期和欢乐时光。',
-      '解除绑定后，TA 还在房间里时，用房间码加入；房间里只剩你时，房间会归档，记录还在；在绑定页点「我来建房间」恢复。'
+      '同步空间用于保存并在多台设备间同步同一份日历数据。将 6 位同步码复制到另一台设备输入，即可同步同一份经期与欢乐时光打点记录。',
+      '解除绑定后，若另一端仍保持连接，可用原同步码重新连接；若没有其他已连接设备，原同步空间会归档保留数据，在启动页点「新建同步空间」即可恢复。'
     ]
   },
   {
     key: 'records',
     title: '记录经期与欢乐时光',
     paragraphs: [
-      '经期有「进行中」「结束日期不详」「已结束」三种状态。',
+      '经期有「进行中」「结束日期不详」「已结束」三种状态，仅记录日期、经量与症状预设选项。',
       '补记过去的日子分两步：先在日历点选那一天，再点同一天、圆盘或摘要打开详情后补记经期或欢乐时光。',
       '首页底部的快捷新增按钮始终记录今天；有进行中的经期时，点「记结束」填上结束日期。'
     ]
@@ -42,10 +41,10 @@ const SETTINGS_HELP_TOPICS = [
   },
   {
     key: 'sync',
-    title: '数据同步与隐私',
+    title: '数据同步与备份',
     paragraphs: [
-      '重新同步房间会重新从云端读取你所在的房间，不会删除任何记录。',
-      '导出会包含全部经期和欢乐时光；目前还不能导入恢复。'
+      '重新同步数据会重新从云端核对当前同步空间状态，不会删除任何记录。',
+      '导出数据会将全部结构化经期与欢乐时光打点记录复制到剪贴板；目前还不能导入恢复。'
     ]
   }
 ]
@@ -80,7 +79,6 @@ function settingsInitialData() {
 }
 
 function openSettingsConfirmation(page, panel, source) {
-  // 导出流程还会询问重试分享或复制，只有开始导出的确认使用下载图标。
   const exportConfirmation = source === 'export' && panel.actions.some(action => action.id === 'confirm')
   if (page.data.exportConfirmation !== exportConfirmation) page.setData({ exportConfirmation })
   return confirmationSheet(page).open(panel)
@@ -91,7 +89,12 @@ Page(withPageVisibility({
     return settingsInitialData()
   },
 
+  onLoad() {
+    wx.hideShareMenu()
+  },
+
   async onShow() {
+    wx.hideShareMenu()
     restoreTabBarOnShow(this)
     this.setData({ calendarDensity: readCalendarDensity() })
     probeReducedMotion(this)
@@ -107,12 +110,12 @@ Page(withPageVisibility({
     nonHomeSheets(this).unload()
   },
 
-  // 房间码解析：同步失败或未绑定都停在这张卡上，由重试/去绑定操作接续（issue #79）
+  // 同步码解析：同步失败或未绑定都停在这张卡上，由重试/去绑定操作接续（issue #79）
   async resolveRoom(firstFrame) {
-    suspendInvitation(this, { ...firstFrame, roomLoading: true, roomCodeLoaded: false })
+    suspendRoomStatus(this, { ...firstFrame, roomLoading: true, roomCodeLoaded: false })
     const commit = beginSettingsLookup(this)
     if (commit(await settingsFlow.readSettingsRoom())) {
-      wx.showToast({ title: 'TA 已加入', icon: 'none' })
+      wx.showToast({ title: '另一端已连接', icon: 'none' })
     }
   },
 
@@ -142,11 +145,7 @@ Page(withPageVisibility({
     })
   },
 
-  onShareAppMessage() {
-    return buildRoomShareCard(this.data.roomCode === roomSession.getRoomCode() ? this.data : {})
-  },
-
-  // issue #102 / #139：解除绑定在页底危险区；二次确认仍走 leaveRoom，成功后 reLaunch 回绑定页
+  // issue #102 / #139：解除绑定在页底危险区；二次确认仍走 leaveRoom，成功后 reLaunch 回启动首屏
   unbind() {
     const { roomCode, roomStatus, roomLoading, confirmationMounted } = this.data
     if (!roomCode || roomLoading || confirmationMounted) return
@@ -159,7 +158,7 @@ Page(withPageVisibility({
         if (action === 'confirm') {
           if (this.data.roomLoading || roomCode !== this.data.roomCode || !matchesCachedRoom(this)) return null
           this._activeExport = null
-          suspendInvitation(this, { roomLoading: true, roomCodeLoaded: false, roomCode: '', roomCodeDisplay: '正在解除绑定…' })
+          suspendRoomStatus(this, { roomLoading: true, roomCodeLoaded: false, roomCode: '', roomCodeDisplay: '正在解除绑定…' })
         }
         return action
       },
@@ -201,7 +200,7 @@ Page(withPageVisibility({
     const currentRoom = roomSession.getRoomCode()
     if (roomCode !== currentRoom) return showCachedRoom(this)
     const displayState = roomAccessOutcome.buildRoomDisplayStateFromAccessOutcome(result)
-    if (displayState && displayState.roomCode === currentRoom) suspendInvitation(this, displayState)
+    if (displayState && displayState.roomCode === currentRoom) suspendRoomStatus(this, displayState)
   },
 
   async clearData() {
@@ -210,7 +209,7 @@ Page(withPageVisibility({
       confirm: panel => openSettingsConfirmation(this, panel, 'resync')
     })
     if (confirmation.kind !== 'confirmed') return confirmation
-    suspendInvitation(this, { roomLoading: true, roomCodeLoaded: false, roomCode: '', roomCodeDisplay: '正在重新同步…' })
+    suspendRoomStatus(this, { roomLoading: true, roomCodeLoaded: false, roomCode: '', roomCodeDisplay: '正在重新同步…' })
     const commit = beginSettingsLookup(this)
     const result = await settingsFlow.clearLocalCache({ roomSession })
     commit(result.room)
@@ -264,7 +263,7 @@ function matchesCachedRoom(page) {
   return false
 }
 
-function suspendInvitation(page, fields) {
+function suspendRoomStatus(page, fields) {
   wx.hideShareMenu()
   page.setData({ ...fields, roomStatus: '', roomMemberLabel: '' })
 }
@@ -285,7 +284,7 @@ function syncActiveRoom(page, room) {
   // 换房或解绑时先核对共享记录的归属，跳转失败也不会留下旧内容和在途读取。
   roomRecordsSync.readCurrentRoom()
   const display = roomAccessOutcome.buildRoomDisplayState(room)
-  const waiting = canInviteToRoom({ roomStatus: room && room.status, roomCode: display.roomCode })
+  const waiting = room && room.status === 'waiting' && isValidRoomCode(display.roomCode)
   const roomStatus = waiting ? 'waiting' : room && room.status === 'paired' ? 'paired' : ''
   // roomCodeLoaded：首次解析完成前不出重试/去绑定操作，避免未绑定文案闪出可点入口
   page.setData({
@@ -296,15 +295,11 @@ function syncActiveRoom(page, room) {
     roomMemberLabel: membershipLabel(roomStatus),
     ...display
   })
-  if (waiting) {
-    wx.showShareMenu({ menus: ['shareAppMessage'] })
-  } else {
-    wx.hideShareMenu()
-  }
+  wx.hideShareMenu()
 }
 
 function membershipLabel(status) {
-  if (status === 'waiting') return 'TA 还没加入'
-  if (status === 'paired') return 'TA 已加入'
+  if (status === 'waiting') return '单端使用'
+  if (status === 'paired') return '已多端同步'
   return ''
 }

@@ -738,7 +738,7 @@ test('welcome hearts mount once on pairing and leave the legend immediately usab
       const home = await launch(app)
       const hearts = () => visible('welcome-pair', app.rendered(home))
       assert.equal(hearts(), false)
-      assert.equal(app.share(home).path, '/pages/bind/bind?roomCode=ROOM01')
+      assert.equal(home.onShareAppMessage, undefined)
       app.hide()
       app.show()
       await app.settle()
@@ -749,7 +749,7 @@ test('welcome hearts mount once on pairing and leave the legend immediately usab
       await app.settle()
       assert.equal(hearts(), true)
       assert.equal(tagWith('welcome-pair').attrs['aria-hidden'], 'true')
-      assert.equal(app.rendered(home).partnerInvite, false)
+      assert.equal(app.rendered(home).partnerInvite, undefined)
       await tap(app, home, tagWith('partner-welcome').attrs.bindtap)
       assert.equal(sheet(app, home, 'infoSheet').name, '日历图例')
       await closeSheet(app, home, 'infoSheet')
@@ -1069,14 +1069,14 @@ test('home status row reads its countdown, switches layout modifiers and never r
   assert.equal(attr('home-status', 'aria-label', noCountdownData), '经期第 3 天，点按查看预测说明')
 })
 
-test('home paired state reaches the navbar and names the shared title', async t => {
+test('home paired state reaches the navbar and announces neutral multi-device sync status', async t => {
   for (const roomStatus of ['waiting', 'paired']) {
     const app = homeApp(t, { roomStatus })
     const home = await launch(app)
     assert.equal(app.rendered(home).roomPaired, roomStatus === 'paired')
   }
   assert.match(readRaw('pages/index/index.wxml'), /showPairMark: roomPaired/)
-  assert.equal(attr('nav-title', 'aria-label', { title: '美少女的日历', showPairMark: true }), '美少女的日历，已与 TA 共享')
+  assert.equal(attr('nav-title', 'aria-label', { title: '美少女的日历', showPairMark: true }), '美少女的日历，已多端同步')
   assert.equal(tagWith('nav-pair-mark').attrs['wx:if'], '{{showPairMark}}')
 })
 
@@ -1610,7 +1610,7 @@ test('settings density changes resize a real six-row calendar on return before c
     assert.equal(Object.hasOwn(patch, 'periodBandSample'), false, 'density changes do not resend the band sample')
   }
   assert.ok(classes('calendar-grid', app.rendered(home)).includes('calendar-info-merged'))
-  assert.equal(app.rendered(home).partnerInvite, true, 'the waiting invitation keeps using the shared slot during the density change')
+  assert.equal(app.rendered(home).partnerInvite, undefined, 'waiting status no longer reserves a top invite bar')
   assert.equal(attr('calendar-grid', 'style', app.rendered(home)), '--calendar-row-height: 58px')
   pending.resolve(success([]))
   await app.settle()

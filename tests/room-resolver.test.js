@@ -48,11 +48,11 @@ test('getActiveRoom errors become retryable failures', async () => {
   })
 })
 
-test('getActiveRoom retryable-failure outcomes are propagated', async () => {
+test('getActiveRoom retryable-failure outcomes are propagated and fall back to neutral sync copy', async () => {
   const session = createFakeSession({
     activeRoom: {
       kind: 'retryable-failure',
-      errorMsg: '同步房间状态失败，请稍后重试'
+      errorMsg: '同步状态获取失败，请稍后重试'
     }
   })
   const resolver = createRoomResolver({ session })
@@ -61,7 +61,17 @@ test('getActiveRoom retryable-failure outcomes are propagated', async () => {
 
   assert.deepEqual(outcome, {
     kind: 'retryable-failure',
-    message: '同步房间状态失败，请稍后重试'
+    message: '同步状态获取失败，请稍后重试'
+  })
+
+  const fallbackResolver = createRoomResolver({
+    session: createFakeSession({
+      activeRoom: { kind: 'retryable-failure' }
+    })
+  })
+  assert.deepEqual(await fallbackResolver.resolveActiveRoom(), {
+    kind: 'retryable-failure',
+    message: '同步状态获取失败，请稍后重试'
   })
 })
 

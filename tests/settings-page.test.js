@@ -19,10 +19,9 @@ async function chooseConfirmation(app, page, action = 'confirm') {
   await app.settle()
 }
 
-test('only the initial export confirmation has export styling, independent of its wording', async t => {
+test('only the export confirmation has export styling, independent of its wording', async t => {
   const app = settingsApp(t)
   app.cloud.when('dataOp').reply({ code: 0, data: [] })
-  app.respondNext('shareFileMessage', new Error('shareFileMessage:fail unavailable'))
   const page = app.launch('/pages/settings/settings')
   await app.settle()
   const host = wxmlOpeningTags(readSource('pages/settings/settings.wxml'))
@@ -35,8 +34,6 @@ test('only the initial export confirmation has export styling, independent of it
   const exporting = tapExport(app, page)
   await app.settle()
   assert.equal(exportStyle('保存备份'), true)
-  await chooseConfirmation(app, page)
-  assert.equal(exportStyle('导出数据'), false, 'retry and copy share the standard sheet')
   await chooseConfirmation(app, page, 'cancel')
   await exporting
   const resyncing = app.dispatch(page, 'clearData')
@@ -46,10 +43,25 @@ test('only the initial export confirmation has export styling, independent of it
   await resyncing
 })
 
-test('settings exports both cloud collections only after the shared-sheet explanation is confirmed', async (t) => {
+test('settings exports structured cloud collections directly to clipboard only after confirmation, stripping legacy notes and authors', async (t) => {
   const app = settingsApp(t, { storage: { roomCode: 'ROOM01' } })
-  const periods = [{ _id: 'p1', startDate: '2026-06-20', endDate: '2026-06-24', periodStatus: 'ended' }]
-  const memories = [{ _id: 'm1', date: '2026-06-25', note: '测试记录' }]
+  const periods = [{
+    _id: 'p1',
+    startDate: '2026-06-20',
+    endDate: '2026-06-24',
+    status: 'known-end',
+    duration: 5,
+    flow: 'normal',
+    symptoms: ['cramps'],
+    note: '遗留经期备注',
+    createdByMe: true
+  }]
+  const memories = [{
+    _id: 'm1',
+    date: '2026-06-25',
+    note: '测试记录',
+    createdByMe: false
+  }]
   app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'periods', roomCode: 'ROOM01' } }).reply({ code: 0, data: periods })
   const pendingMemories = app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories', roomCode: 'ROOM01' } }).defer()
   const page = app.launch('/pages/settings/settings')
@@ -57,7 +69,7 @@ test('settings exports both cloud collections only after the shared-sheet explan
   const exporting = tapExport(app, page)
   await app.settle()
   assert.equal(page.data.confirmationTitle, '导出数据')
-  assert.equal(page.data.confirmationContent, '会导出全部经期和欢乐时光。建议发到「文件传输助手」保存。目前还不能导入恢复。')
+  assert.equal(page.data.confirmationContent, '会将全部结构化经期和欢乐时光打点记录复制到剪贴板，便于自行备份保存。目前还不能导入恢复。')
   assert.deepEqual(page.data.confirmationActions, [
     { id: 'confirm', text: '开始导出', kind: 'primary' },
     { id: 'cancel', text: '取消', kind: 'secondary' }
@@ -67,22 +79,35 @@ test('settings exports both cloud collections only after the shared-sheet explan
   assert.equal(app.cloud.calls.some(call => call.name === 'dataOp'), false)
   assert.equal(app.platformCalls.showLoading, undefined)
   await chooseConfirmation(app, page)
-  assert.equal(app.platformCalls.shareFileMessage, undefined, 'both collections must arrive before sharing')
+  assert.deepEqual(app.clipboard, [], 'both collections must arrive before copying')
   pendingMemories.resolve({ code: 0, data: memories })
   await app.settle()
   await exporting
-  assert.equal(app.wx.toasts.at(-1).title, '导出成功')
-  assert.deepEqual(app.files, [{
-    path: '/wx-user-data/minmin-calendar-backup.json',
-    data: JSON.stringify({ exportTime: '2026-06-26T04:00:00.200Z', periods, memories }, null, 2),
-    encoding: 'utf8'
-  }])
-  assert.equal(app.platformCalls.shareFileMessage[0].filePath, app.files[0].path)
-  assert.deepEqual(app.clipboard, [])
+  assert.equal(app.wx.toasts.at(-1).title, '已复制到剪贴板')
+  assert.deepEqual(app.files, [])
+  assert.equal(app.platformCalls.shareFileMessage, undefined)
+  assert.equal(app.clipboard.length, 1)
+  assert.doesNotMatch(app.clipboard[0], /遗留经期备注|测试记录|createdByMe/)
+  assert.deepEqual(JSON.parse(app.clipboard[0]), {
+    exportTime: '2026-06-26T04:00:00.200Z',
+    periods: [{
+      _id: 'p1',
+      startDate: '2026-06-20',
+      endDate: '2026-06-24',
+      status: 'known-end',
+      duration: 5,
+      flow: 'normal',
+      symptoms: ['cramps']
+    }],
+    memories: [{
+      _id: 'm1',
+      date: '2026-06-25'
+    }]
+  })
   assert.equal(app.platformCalls.hideLoading.length, 1)
 })
 
-test('cancelling export never reads records, writes files or shares data', async (t) => {
+test('cancelling export never reads records, writes files, shares or copies data', async (t) => {
   const app = settingsApp(t)
   const page = app.launch('/pages/settings/settings')
   await app.settle()
@@ -109,14 +134,16 @@ test('a failed collection prevents a partial export and offers retry', async (t)
   assert.equal(app.wx.modals.at(-1).title, '导出失败')
   assert.equal(app.wx.modals.at(-1).confirmText, '重试')
   assert.deepEqual(app.files, [])
+  assert.deepEqual(app.clipboard, [])
   assert.equal(app.platformCalls.shareFileMessage, undefined)
   memories.reply({ code: 0, data: [] })
   app.respond('showModal', 0, { confirm: true })
   await app.settle()
   await chooseConfirmation(app, page)
   await exporting
-  assert.equal(app.files.length, 1)
-  assert.equal(app.wx.toasts.at(-1).title, '导出成功')
+  assert.deepEqual(app.files, [])
+  assert.equal(app.clipboard.length, 1)
+  assert.equal(app.wx.toasts.at(-1).title, '已复制到剪贴板')
 })
 
 // #194: the app's shared records are not an export source; export reads both lists itself, in order.
@@ -144,8 +171,8 @@ test('export reads its own lists in order even after Home has read the records, 
 })
 
 test('export refuses incomplete collection payloads on either collection and writes no partial backup', async (t) => {
-  const periods = [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05', periodStatus: 'ended' }]
-  const memories = [{ _id: 'm1', date: '2026-06-03', note: '虚构样例记录' }]
+  const periods = [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05', status: 'known-end', duration: 5, flow: 'normal', symptoms: [], note: '旧备注', createdByMe: true }]
+  const memories = [{ _id: 'm1', date: '2026-06-03', note: '虚构样例记录', createdByMe: false }]
   for (const [name, periodsReply, memoriesReply] of [
     ['missing periods data', { code: 0 }, { code: 0, data: memories }],
     ['non-array memories data', { code: 0, data: periods }, { code: 0, data: null }]
@@ -166,7 +193,7 @@ test('export refuses incomplete collection payloads on either collection and wri
       assert.equal(app.wx.toasts.at(-1).title, '导出失败')
     })
   }
-  await t.test('complete stand-in collections match the exported backup payload', async (t) => {
+  await t.test('complete stand-in collections match the whitelisted clipboard backup payload', async (t) => {
     const app = settingsApp(t, { storage: { roomCode: 'ROOM01' } })
     app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'periods' } }).reply({ code: 0, data: periods })
     app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).reply({ code: 0, data: memories })
@@ -176,14 +203,15 @@ test('export refuses incomplete collection payloads on either collection and wri
     await app.settle()
     await chooseConfirmation(app, page)
     await exporting
-    assert.equal(app.files.length, 1)
-    assert.deepEqual(JSON.parse(app.files[0].data), {
+    assert.deepEqual(app.files, [])
+    assert.equal(app.platformCalls.shareFileMessage, undefined)
+    assert.equal(app.clipboard.length, 1)
+    assert.deepEqual(JSON.parse(app.clipboard[0]), {
       exportTime: '2026-06-26T04:00:00.200Z',
-      periods,
-      memories
+      periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05', status: 'known-end', duration: 5, flow: 'normal', symptoms: [] }],
+      memories: [{ _id: 'm1', date: '2026-06-03' }]
     })
-    assert.equal(app.platformCalls.shareFileMessage[0].filePath, app.files[0].path)
-    assert.equal(app.wx.toasts.at(-1).title, '导出成功')
+    assert.equal(app.wx.toasts.at(-1).title, '已复制到剪贴板')
   })
 })
 
@@ -226,78 +254,21 @@ test('export mask, close, drag and system back all cancel before any record read
   }
 })
 
-test('share cancellation keeps the clipboard intact and share failure copies only by explicit choice', async (t) => {
-  for (const [failure, copyJson] of [['shareFileMessage:fail cancel', false], ['shareFileMessage:fail unavailable', true]]) {
-    await t.test(failure, async (t) => {
-      const app = settingsApp(t)
-      app.cloud.when('dataOp').reply({ code: 0, data: [] })
-      const page = app.launch('/pages/settings/settings')
-      await app.settle()
-      app.respondNext('shareFileMessage', new Error(failure))
-      const exporting = tapExport(app, page)
-      await app.settle()
-      await chooseConfirmation(app, page)
-      assert.deepEqual(app.clipboard, [])
-      if (copyJson) {
-        assert.equal(page.data.confirmationTitle, '分享没有完成')
-        assert.equal(page.data.confirmationContent, '选「复制成文字」会把全部经期和欢乐时光放进剪贴板')
-        assert.deepEqual(page.data.confirmationActions, [
-          { id: 'retry', text: '重试分享', kind: 'primary' },
-          { id: 'copy', text: '复制成文字', kind: 'secondary' },
-          { id: 'cancel', text: '取消', kind: 'secondary' }
-        ])
-        await chooseConfirmation(app, page, 'copy')
-      } else {
-        assert.equal(page.data.confirmationMounted, false)
-      }
-      assert.deepEqual(app.wx.actionSheets, [])
-      await exporting
-      assert.deepEqual(app.clipboard, copyJson ? [app.files[0].data] : [])
-      assert.equal(app.wx.toasts.some(toast => toast.title === '导出成功'), false)
-    })
-  }
-})
-
-test('share-failure mask, close, drag and system back all cancel without copying', async (t) => {
-  const closes = [
-    { name: 'mask', handler: 'onConfirmationMask' },
-    { name: 'close button', handler: 'onConfirmationClose' },
-    { name: 'drag' },
-    { name: 'system back', handler: 'onSheetSystemBack' }
-  ]
-  for (const close of closes) {
-    await t.test(close.name, async (t) => {
-      const app = settingsApp(t)
-      app.cloud.when('dataOp').reply({ code: 0, data: [] })
-      const page = app.launch('/pages/settings/settings')
-      await app.settle()
-      app.respondNext('shareFileMessage', new Error('shareFileMessage:fail unavailable'))
-      const exporting = tapExport(app, page)
-      await app.settle()
-      await chooseConfirmation(app, page)
-      assert.equal(page.data.confirmationTitle, '分享没有完成')
-      assert.equal(page.data.confirmationPhase, 'open')
-      if (close.name === 'drag') {
-        const currentTarget = { dataset: { sheet: 'confirmation' } }
-        const touch = { identifier: 1, pageX: 100, pageY: 100 }
-        app.dispatch(page, 'sheetDrag.touchStart', { currentTarget, touches: [touch] })
-        app.dispatch(page, 'sheetDrag.touchMove', { currentTarget, touches: [{ ...touch, pageY: 200 }] })
-        await app.advance(60)
-        app.dispatch(page, 'sheetDrag.touchEnd', { currentTarget, changedTouches: [{ ...touch, pageY: 200 }] })
-      } else {
-        await app.dispatch(page, close.handler)
-      }
-      assert.equal(page.data.confirmationPhase, 'leaving')
-      await app.advance(200)
-      await exporting
-      assert.equal(page.data.confirmationMounted, false)
-      assert.equal(page.data.pageObscured, false)
-      assert.deepEqual(app.clipboard, [])
-      assert.deepEqual(app.wx.actionSheets, [])
-      assert.equal(app.wx.toasts.some(toast => toast.title === '已复制到剪贴板'), false)
-      assert.equal(app.currentPage, page)
-    })
-  }
+test('export clipboard failure reports error toast without opening any share-retry sheet', async (t) => {
+  const app = settingsApp(t)
+  app.cloud.when('dataOp').reply({ code: 0, data: [] })
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  app.respondNext('setClipboardData', new Error('setClipboardData:fail denied'))
+  const exporting = tapExport(app, page)
+  await app.settle()
+  await chooseConfirmation(app, page)
+  await exporting
+  assert.equal(page.data.confirmationMounted, false)
+  assert.equal(app.platformCalls.shareFileMessage, undefined)
+  assert.deepEqual(app.files, [])
+  assert.deepEqual(app.wx.actionSheets, [])
+  assert.deepEqual(app.wx.toasts, [{ title: '复制失败', icon: 'error' }])
 })
 
 test('settings shows cached room code immediately, then exposes retry and binding after verification fails', async (t) => {
@@ -309,7 +280,7 @@ test('settings shows cached room code immediately, then exposes retry and bindin
   assert.equal(page.data.roomCodeLoaded, false)
   await app.dispatch(page, 'copyRoomCode')
   assert.deepEqual(app.clipboard, ['ROOM01'])
-  assert.equal(app.wx.toasts.at(-1).title, '房间码已复制')
+  assert.equal(app.wx.toasts.at(-1).title, '同步码已复制')
   verification.reject(new Error('网络不太稳定，请重试'))
   await app.settle()
   assert.equal(page.data.roomCode, '')
@@ -331,8 +302,8 @@ test('settings copies the paired code only on clipboard success and recovers fro
   const page = app.launch('/pages/settings/settings')
   await app.settle()
   assert.equal(app.rendered(page).roomCodeDisplay, 'AB12CD')
-  assert.equal(app.rendered(page).roomMemberLabel, 'TA 已加入')
-  assert.deepEqual(app.clipboard, [], 'viewing the room code must never auto-copy')
+  assert.equal(app.rendered(page).roomMemberLabel, '已多端同步')
+  assert.deepEqual(app.clipboard, [], 'viewing the sync code must never auto-copy')
   app.respondNext('setClipboardData', new Error('clipboard unavailable'))
   await app.dispatch(page, 'copyRoomCode')
   const copy = app.wx.setClipboardData
@@ -343,7 +314,7 @@ test('settings copies the paired code only on clipboard success and recovers fro
   app.wx.setClipboardData = copy
   await app.dispatch(page, 'copyRoomCode')
   assert.deepEqual(app.clipboard, ['AB12CD'])
-  assert.equal(app.wx.toasts.at(-1).title, '房间码已复制')
+  assert.equal(app.wx.toasts.at(-1).title, '同步码已复制')
 })
 
 test('settings distinguishes a rejected room lookup from no membership on first entry and after resync', async t => {
@@ -386,7 +357,7 @@ test('malformed cached or paired room codes never become copyable credentials an
   await app.dispatch(page, 'retryRoomResolve')
   await app.settle()
   assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM02')
-  assert.equal(settingsInviteVisible(app.rendered(page)), true)
+  assert.equal(app.rendered(page).roomMemberLabel, '单端使用')
   await app.dispatch(page, 'copyRoomCode')
   assert.deepEqual(app.clipboard, ['ROOM02'])
 })
@@ -439,11 +410,11 @@ test('resync from the data card uses the shared sheet and announces only after r
   assert.ok(resyncEntry.classes.includes('menu-item'))
   assert.ok(resyncEntry.classes.includes('resync-room-btn'))
   assert.match(data, /bindtap="exportData"/)
-  assert.doesNotMatch(wxml.slice(wxml.indexOf('>房间<'), wxml.indexOf('>日历显示<')), /bindtap="clearData"/)
+  assert.doesNotMatch(wxml.slice(wxml.indexOf('>云端同步<'), wxml.indexOf('>日历显示<')), /bindtap="clearData"/)
   const resyncing = app.dispatch(page, 'clearData')
   await app.settle()
-  assert.equal(page.data.confirmationTitle, '重新同步房间？')
-  assert.equal(page.data.confirmationContent, '重新从云端读一次你所在的房间，不会删除任何记录')
+  assert.equal(page.data.confirmationTitle, '重新同步数据？')
+  assert.equal(page.data.confirmationContent, '重新从云端核对当前同步空间状态，不会删除任何记录')
   assert.deepEqual(page.data.confirmationActions, [
     { id: 'confirm', text: '重新同步', kind: 'primary' },
     { id: 'cancel', text: '取消', kind: 'secondary' }
@@ -455,16 +426,15 @@ test('resync from the data card uses the shared sheet and announces only after r
   await app.advance(200)
   assert.equal(app.storage.roomCode, undefined)
   assert.equal(app.storage.calendarDensity, 'full')
-  assert.equal(settingsInviteVisible(page.data), false)
-  assert.equal(app.share(page).path, '/pages/bind/bind')
+  assert.equal(app.platformCalls.showShareMenu, undefined)
   assert.deepEqual(app.wx.toasts, [], 'resolution has not completed yet')
   verification.resolve({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
   await resyncing
   await app.settle()
   assert.equal(page.data.roomCodeDisplay, 'ROOM02')
+  assert.equal(page.data.roomMemberLabel, '单端使用')
   assert.equal(app.storage.roomCode, 'ROOM02')
-  assert.equal(settingsInviteVisible(page.data), true)
-  assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM02')
+  assert.equal(app.platformCalls.showShareMenu, undefined)
   assert.deepEqual(app.cloud.calls.map(call => call.name), ['getMyRoom', 'getMyRoom'])
   assert.deepEqual(app.wx.toasts, [{ title: '已重新同步' }])
 })
@@ -509,7 +479,7 @@ test('confirmed resync retires the old code, blocks duplicate actions across sho
   retry.resolve({ code: 0, room: { roomCode: 'ROOM02', status: 'paired' } })
   await app.settle()
   assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM02')
-  assert.equal(app.rendered(page).roomMemberLabel, 'TA 已加入')
+  assert.equal(app.rendered(page).roomMemberLabel, '已多端同步')
   assert.equal(app.storage.roomCode, 'ROOM02')
   assert.equal(app.storage.calendarDensity, 'full')
   await app.dispatch(page, 'copyRoomCode')
@@ -598,9 +568,9 @@ test('resync failure keeps the existing retry presentation without a success toa
 
 test('settings unbind panel uses the exact paired, waiting and unknown consequences without a native modal', async (t) => {
   const cases = [
-    ['paired', '解除后你这边看不到这本日历；记录留在房间里，TA 照常能看。想回来，用房间码 ROOM01 重新加入'],
-    ['waiting', '房间里只有你。解除后房间会存起来，记录不删；之后在绑定页点「我来建房间」就能恢复原来的房间和记录'],
-    ['', '解除后你这边看不到这本日历，记录不会删除。TA 还在房间里时，用房间码 ROOM01 加入；房间里只剩你时，在绑定页点「我来建房间」恢复']
+    ['paired', '解除后本设备将不再显示这本日历；记录仍保留在云端，另一端照常同步。如需重新连接，输入同步码 ROOM01 即可'],
+    ['waiting', '当前仅本设备使用。解除后云端同步空间会归档保存，记录不会删除；之后点「新建同步空间」即可恢复原来的同步空间和记录'],
+    ['', '解除后本设备将不再显示这本日历，记录不会删除。另一端仍保持连接时，可用同步码 ROOM01 重新连接；仅剩本设备时，点「新建同步空间」恢复']
   ]
   for (const [roomStatus, content] of cases) {
     await t.test(roomStatus || 'unknown', async (t) => {
@@ -700,7 +670,7 @@ test('settings unbind only leaves after the danger action and hands the archived
   await app.settle()
   assert.equal(app.storage.roomCode, undefined)
   assert.equal(app.currentPage.route, 'pages/bind/bind')
-  assert.equal(app.currentPage.data.leaveRecoveryNotice, '原来的房间已经存起来，点「我来建房间」就能恢复')
+  assert.equal(app.currentPage.data.leaveRecoveryNotice, '原来的同步空间已归档保存，点「新建同步空间」即可恢复')
   assert.equal(app.navigation.at(-1).method, 'reLaunch')
   assert.equal(app.navigation.at(-1).url, '/pages/bind/bind')
   assert.deepEqual(writes, [], 'the outcome handoff must not write local storage')
@@ -708,7 +678,7 @@ test('settings unbind only leaves after the danger action and hands the archived
   app.hide()
   app.show()
   await app.settle()
-  assert.equal(app.currentPage.data.leaveRecoveryNotice, '原来的房间已经存起来，点「我来建房间」就能恢复')
+  assert.equal(app.currentPage.data.leaveRecoveryNotice, '原来的同步空间已归档保存，点「新建同步空间」即可恢复')
   assert.equal(app.wx.toasts.length, 1, 'the toast is consumed once while the unbound explanation remains')
 })
 
@@ -739,46 +709,15 @@ test('settings unbind failures keep the Room and show the existing error toast',
   }
 })
 
-test('waiting settings shows a native reinvite button and shares the static room invite', async (t) => {
-  const app = settingsApp(t)
-  const page = app.launch('/pages/settings/settings')
-  await app.settle()
+test('settings hides share menu in every sync state and exposes zero share handlers or buttons', async (t) => {
+  const template = readSource(path.join(__dirname, '../pages/settings/settings.wxml'), 'utf8')
+  assert.doesNotMatch(template, /open-type=["']share["']|再发邀请/)
 
-  assert.equal(page.data.roomMemberLabel, 'TA 还没加入')
-  assert.equal(settingsInviteVisible(page.data), true)
-  assert.deepEqual(app.platformCalls.showShareMenu, [{ menus: ['shareAppMessage'] }])
-  assert.ok(app.platformCalls.hideShareMenu.length >= 1, 'capsule sharing starts hidden until the Room resolves')
-  assert.deepEqual(app.share(page), {
-    title: '邀请你加入我的日历',
-    path: '/pages/bind/bind?roomCode=ROOM01',
-    imageUrl: '/images/invite-card.png'
-  })
-})
-
-test('settings retires the old invitation while rechecking and never offers malformed Room codes', async t => {
-  const app = settingsApp(t)
-  const page = app.launch('/pages/settings/settings')
-  await app.settle()
-  assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM01')
-  const check = app.cloud.when('getMyRoom').defer()
-  app.hide()
-  app.show()
-  await app.settle()
-  assert.equal(settingsInviteVisible(page.data), false)
-  assert.equal(app.share(page).path, '/pages/bind/bind')
-  check.resolve({ code: 0, room: { roomCode: 'XX?123', status: 'waiting' } })
-  await app.settle()
-  assert.equal(settingsInviteVisible(page.data), false)
-  assert.equal(app.share(page).path, '/pages/bind/bind')
-  assert.equal(app.platformCalls.showShareMenu.length, 1)
-  assert.deepEqual(app.clipboard, [])
-})
-
-test('non-waiting settings hides capsule sharing and unexpected shares use the ordinary static card', async (t) => {
-  for (const [state, room] of [
-    ['paired', { roomCode: 'ROOM01', status: 'paired' }],
-    ['unknown', { roomCode: 'ROOM01' }],
-    ['unbound', null]
+  for (const [state, room, expectedLabel] of [
+    ['waiting', { roomCode: 'ROOM01', status: 'waiting' }, '单端使用'],
+    ['paired', { roomCode: 'ROOM01', status: 'paired' }, '已多端同步'],
+    ['unknown', { roomCode: 'ROOM01' }, ''],
+    ['unbound', null, '']
   ]) {
     await t.test(state, async (t) => {
       const app = settingsApp(t)
@@ -786,38 +725,51 @@ test('non-waiting settings hides capsule sharing and unexpected shares use the o
       const page = app.launch('/pages/settings/settings')
       await app.settle()
 
-      assert.equal(settingsInviteVisible(page.data), false)
+      assert.equal(page.data.roomMemberLabel, expectedLabel)
+      assert.equal(page.onShareAppMessage, undefined)
+      assert.equal(page.onShareTimeline, undefined)
       assert.equal(app.platformCalls.showShareMenu, undefined)
-      assert.ok(app.platformCalls.hideShareMenu.length >= 1)
-      const card = app.share(page)
-      assert.deepEqual(card, {
-        title: '美少女的日历',
-        path: '/pages/bind/bind',
-        imageUrl: '/images/invite-card.png'
-      })
-      assert.equal(JSON.stringify(card).includes('ROOM01'), false)
+      assert.ok((app.platformCalls.hideShareMenu || []).length >= 1)
     })
   }
 })
 
-test('settings shows membership and announces only a waiting-to-paired transition', async (t) => {
+test('settings retires stale status while rechecking and never offers malformed sync codes', async t => {
+  const app = settingsApp(t)
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  assert.equal(page.data.roomMemberLabel, '单端使用')
+  const check = app.cloud.when('getMyRoom').defer()
+  app.hide()
+  app.show()
+  await app.settle()
+  assert.equal(page.data.roomMemberLabel, '')
+  check.resolve({ code: 0, room: { roomCode: 'XX?123', status: 'waiting' } })
+  await app.settle()
+  assert.equal(page.data.roomCode, '')
+  assert.equal(page.data.roomMemberLabel, '')
+  assert.equal(app.platformCalls.showShareMenu, undefined)
+  assert.deepEqual(app.clipboard, [])
+})
+
+test('settings shows sync status and announces only a waiting-to-paired transition', async (t) => {
   for (const initialStatus of ['waiting', 'paired']) {
     await t.test(initialStatus, async (t) => {
       const app = settingsApp(t)
       app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01', status: initialStatus } })
       const page = app.launch('/pages/settings/settings')
       await app.settle()
-      assert.equal(page.data.roomMemberLabel, initialStatus === 'waiting' ? 'TA 还没加入' : 'TA 已加入')
+      assert.equal(page.data.roomMemberLabel, initialStatus === 'waiting' ? '单端使用' : '已多端同步')
       assert.deepEqual(app.wx.toasts, [])
       app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
       for (let repeat = 0; repeat < 2; repeat += 1) {
         app.hide()
         app.show()
         await app.settle()
-        assert.equal(page.data.roomMemberLabel, 'TA 已加入')
+        assert.equal(page.data.roomMemberLabel, '已多端同步')
         assert.equal(page.data.roomCode, 'ROOM01')
       }
-      assert.deepEqual(app.wx.toasts.map(toast => toast.title), initialStatus === 'waiting' ? ['TA 已加入'] : [])
+      assert.deepEqual(app.wx.toasts.map(toast => toast.title), initialStatus === 'waiting' ? ['另一端已连接'] : [])
     })
   }
 })
@@ -1015,17 +967,17 @@ test('settings help provides four themed cards and preserves period, recovery an
   assert.deepEqual(page.data.helpTopics, [
     {
       key: 'room',
-      title: '房间与配对',
+      title: '云端同步与同步码',
       paragraphs: [
-        '房间是你们两个人共用的日历。把房间码发给对方，对方加入后就能一起看同一份经期和欢乐时光。',
-        '解除绑定后，TA 还在房间里时，用房间码加入；房间里只剩你时，房间会归档，记录还在；在绑定页点「我来建房间」恢复。'
+        '同步空间用于保存并在多台设备间同步同一份日历数据。将 6 位同步码复制到另一台设备输入，即可同步同一份经期与欢乐时光打点记录。',
+        '解除绑定后，若另一端仍保持连接，可用原同步码重新连接；若没有其他已连接设备，原同步空间会归档保留数据，在启动页点「新建同步空间」即可恢复。'
       ]
     },
     {
       key: 'records',
       title: '记录经期与欢乐时光',
       paragraphs: [
-        '经期有「进行中」「结束日期不详」「已结束」三种状态。',
+        '经期有「进行中」「结束日期不详」「已结束」三种状态，仅记录日期、经量与症状预设选项。',
         '补记过去的日子分两步：先在日历点选那一天，再点同一天、圆盘或摘要打开详情后补记经期或欢乐时光。',
         '首页底部的快捷新增按钮始终记录今天；有进行中的经期时，点「记结束」填上结束日期。'
       ]
@@ -1040,10 +992,10 @@ test('settings help provides four themed cards and preserves period, recovery an
     },
     {
       key: 'sync',
-      title: '数据同步与隐私',
+      title: '数据同步与备份',
       paragraphs: [
-        '重新同步房间会重新从云端读取你所在的房间，不会删除任何记录。',
-        '导出会包含全部经期和欢乐时光；目前还不能导入恢复。'
+        '重新同步数据会重新从云端核对当前同步空间状态，不会删除任何记录。',
+        '导出数据会将全部结构化经期与欢乐时光打点记录复制到剪贴板；目前还不能导入恢复。'
       ]
     }
   ])
@@ -1412,17 +1364,6 @@ test('settings unbind rapid-tapping confirm emits one leaveRoom, keeps progress 
 
   assert.equal(app.cloud.calls.filter(call => call.name === 'leaveRoom').length, 2)
   assert.equal(app.currentPage.route, 'pages/bind/bind')
-  assert.equal(app.currentPage.data.leaveRecoveryNotice, '想回原来的房间，用房间码 ROOM01 加入')
+  assert.equal(app.currentPage.data.leaveRecoveryNotice, '如需重新连接，请输入同步码 ROOM01')
   assert.equal(app.wx.toasts.at(-1).title, '已解除绑定')
 })
-
-function settingsInviteVisible(data) {
-  const template = readSource(path.join(__dirname, '../pages/settings/settings.wxml'), 'utf8')
-  const button = wxmlOpeningTags(template).find(tag => tag.attrs['open-type'] === 'share')
-  assert.ok(button, 'settings must contain a native share button')
-  assert.match(template, /<button\b[^>]*open-type="share"[^>]*>\s*再发邀请\s*<\/button>/)
-  assert.equal(button.attrs['aria-label'], '再发邀请')
-  const condition = button.attrs['wx:if']
-  assert.ok(condition, 'the reinvite button must be conditional on the Room state')
-  return Boolean(evaluateWxmlExpression(condition.slice(2, -2), data))
-}

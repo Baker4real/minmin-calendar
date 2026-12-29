@@ -222,35 +222,6 @@ page {
   opacity: 0;
 }
 
-/* 原生分享按钮（issue #140 / #218）：绑定与设置共用同一枚玫瑰主按钮。
-   特异性高于 .btn-premium，盖住组件自带灰底、5px 圆角和 ::after 描边；
-   overflow 放开以免裁掉柔光，按压类让柔光和缩放一起沉。 */
-button.share-invite {
-  margin: 0 0 30rpx;
-  width: 100%;
-  padding: 26rpx 0;
-  box-sizing: border-box;
-  border: none;
-  border-radius: var(--radius-md);
-  background: var(--aurora-pink);
-  color: var(--text-on-accent);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-control);
-  line-height: var(--line-height-body);
-  overflow: visible;
-}
-button.share-invite::after {
-  border: none;
-}
-.share-invite.share-invite-hover {
-  transform: scale(0.96);
-  transition: transform var(--duration-press-in) var(--ease-out);
-}
-.share-invite.share-invite-hover::before {
-  opacity: 0.15;
-  transition: opacity var(--duration-press-in) ease;
-}
-
 /* ===== Danger Button — 柔红，与玫瑰体系同族 ===== */
 .btn-danger {
   background: var(--glass-fallback);
@@ -454,8 +425,6 @@ button.share-invite::after {
   .btn-premium.btn-premium-hover.loading::before,
   .btn-premium:active.disabled::before,
   .btn-premium.btn-premium-hover.disabled::before,
-  .share-invite.share-invite-hover,
-  .share-invite.share-invite-hover::before,
   .btn-danger:active,
   .btn-danger.btn-danger-hover,
   .btn-danger:active::before,

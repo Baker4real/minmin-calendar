@@ -6,6 +6,9 @@ const wxPrompts = require('./wxPrompts')
 const { isValidRoomCode, normalizeRoomCode: canonicalizeRoomCode } = require('./roomCode')
 const { copyTextToClipboard } = require('./wxPlatform')
 
+const PERIOD_EXPORT_FIELDS = ['_id', 'startDate', 'endDate', 'status', 'duration', 'flow', 'symptoms']
+const MEMORY_EXPORT_FIELDS = ['_id', 'date']
+
 let pendingRoomLeave = null
 
 // Pages render the outcome; confirmation, server leave and the pending notice belong here.
@@ -44,14 +47,14 @@ async function leaveRoom(options = {}) {
 
 function roomLeaveContent(roomStatus, roomCode) {
   const code = normalizeDisplayRoomCode(roomCode)
-  const rejoin = code ? `房间码 ${code} ` : '原来的房间码'
+  const rejoin = code ? `同步码 ${code} ` : '原来的同步码'
   if (roomStatus === 'paired') {
-    return `解除后你这边看不到这本日历；记录留在房间里，TA 照常能看。想回来，用${rejoin}重新加入`
+    return `解除后本设备将不再显示这本日历；记录仍保留在云端，另一端照常同步。如需重新连接，输入${rejoin}即可`
   }
   if (roomStatus === 'waiting') {
-    return '房间里只有你。解除后房间会存起来，记录不删；之后在绑定页点「我来建房间」就能恢复原来的房间和记录'
+    return '当前仅本设备使用。解除后云端同步空间会归档保存，记录不会删除；之后点「新建同步空间」即可恢复原来的同步空间和记录'
   }
-  return `解除后你这边看不到这本日历，记录不会删除。TA 还在房间里时，用${rejoin}加入；房间里只剩你时，在绑定页点「我来建房间」恢复`
+  return `解除后本设备将不再显示这本日历，记录不会删除。另一端仍保持连接时，可用${rejoin}重新连接；仅剩本设备时，点「新建同步空间」恢复`
 }
 
 function consumeRoomLeaveOutcome(options = {}) {
@@ -70,24 +73,24 @@ function consumeRoomLeaveOutcome(options = {}) {
 }
 
 function roomLeaveRecoveryText(outcome) {
-  if (outcome.archived) return '原来的房间已经存起来，点「我来建房间」就能恢复'
+  if (outcome.archived) return '原来的同步空间已归档保存，点「新建同步空间」即可恢复'
   const code = normalizeDisplayRoomCode(outcome.roomCode)
-  const rejoin = code ? `房间码 ${code} ` : '原来的房间码'
-  return `想回原来的房间，用${rejoin}加入`
+  const rejoin = code ? `同步码 ${code}` : '原来的同步码'
+  return `如需重新连接，请输入${rejoin}`
 }
 
 async function copyRoomCode(options = {}) {
   const wxApi = resolveWxApi(options)
   const roomCode = normalizeDisplayRoomCode(options.roomCode)
   if (!roomCode) {
-    showToast(wxApi, { title: '请先绑定房间', icon: 'none' })
+    showToast(wxApi, { title: '请先连接同步空间', icon: 'none' })
     return { kind: 'unbound' }
   }
 
   const copied = await copyTextToClipboard({
     text: roomCode,
     wx: wxApi,
-    successToast: { title: '房间码已复制' },
+    successToast: { title: '同步码已复制' },
     failToast: { title: '复制失败', icon: 'error' }
   })
   if (!copied.ok) {
@@ -106,7 +109,6 @@ async function exportRecordsAsJson(options = {}) {
   const cloud = options.cloud || cloudApi
   const roomSession = options.roomSession || roomSessionApi
   const now = options.now || (() => new Date().toISOString())
-  const userDataPath = options.userDataPath || getUserDataPath(wxApi)
   const navigateToBind = options.navigateToBind || createNavigateToBind(wxApi)
   const hideLoading = createLoadingGuard(wxApi)
   const roomCode = options.roomSession?.getRoomCode()
@@ -140,23 +142,29 @@ async function exportRecordsAsJson(options = {}) {
 
     const payload = {
       exportTime: normalizeExportTime(now()),
-      periods: snapshot.collections.periods.data,
-      memories: snapshot.collections.memories.data
+      periods: projectExportRecords(snapshot.collections.periods.data, PERIOD_EXPORT_FIELDS),
+      memories: projectExportRecords(snapshot.collections.memories.data, MEMORY_EXPORT_FIELDS)
     }
     const json = JSON.stringify(payload, null, 2)
-    const filePath = `${userDataPath}/minmin-calendar-backup.json`
-    const fs = wxApi.getFileSystemManager()
-
-    fs.writeFileSync(filePath, json, 'utf8')
     hideLoading()
 
-    return await shareExportJson({
-      wxApi,
-      filePath,
-      json,
-      isCurrent,
-      confirm: options.confirm
+    const copied = await copyTextToClipboard({
+      text: json,
+      wx: wxApi,
+      isActive: () => isCurrent(),
+      successToast: { title: '已复制到剪贴板' },
+      failToast: { title: '复制失败', icon: 'error' }
     })
+    if (!isCurrent()) return { kind: 'superseded' }
+    if (!copied.ok) {
+      return {
+        kind: 'copy-failed',
+        message: copied.unavailable
+          ? '剪贴板不可用'
+          : roomAccessOutcome.presentUserFailure(getErrorMessage(copied.error))
+      }
+    }
+    return { kind: 'copied' }
   } catch (error) {
     hideLoading()
     showToast(wxApi, { title: '导出失败', icon: 'error' })
@@ -170,9 +178,9 @@ async function exportRecordsAsJson(options = {}) {
 async function confirmResync(options = {}) {
   if (typeof options.confirm !== 'function') return { kind: 'cancelled' }
   const action = await options.confirm({
-    name: '重新同步房间',
-    title: '重新同步房间？',
-    content: '重新从云端读一次你所在的房间，不会删除任何记录',
+    name: '重新同步数据',
+    title: '重新同步数据？',
+    content: '重新从云端核对当前同步空间状态，不会删除任何记录',
     actions: [
       { id: 'confirm', text: '重新同步', kind: 'primary' },
       { id: 'cancel', text: '取消', kind: 'secondary' }
@@ -209,13 +217,28 @@ async function confirmExport(options = {}) {
   const action = await options.confirm({
     name: '导出数据',
     title: '导出数据',
-    content: '会导出全部经期和欢乐时光。建议发到「文件传输助手」保存。目前还不能导入恢复。',
+    content: '会将全部结构化经期和欢乐时光打点记录复制到剪贴板，便于自行备份保存。目前还不能导入恢复。',
     actions: [
       { id: 'confirm', text: '开始导出', kind: 'primary' },
       { id: 'cancel', text: '取消', kind: 'secondary' }
     ]
   })
   return { kind: action === 'confirm' ? 'confirmed' : 'cancelled' }
+}
+
+function projectExportRecords(records, allowedFields) {
+  return (Array.isArray(records) ? records : []).map(record => pickExportFields(record, allowedFields))
+}
+
+function pickExportFields(record, allowedFields) {
+  if (!record || typeof record !== 'object') return {}
+  const projected = {}
+  for (const key of allowedFields) {
+    if (Object.prototype.hasOwnProperty.call(record, key) && record[key] !== undefined) {
+      projected[key] = key === 'symptoms' && Array.isArray(record[key]) ? [...record[key]] : record[key]
+    }
+  }
+  return projected
 }
 
 function createRoomDataClient(cloud, roomSession) {
@@ -246,71 +269,6 @@ function createLoadingGuard(wxApi) {
   }
 }
 
-// issue #150：分享失败只得到可识别的 share-failed，剪贴板只在用户明确选「复制成文字」后写入
-async function shareExportJson(options) {
-  const { wxApi, filePath, json, confirm, isCurrent } = options
-  const shared = await shareFile(wxApi, filePath)
-  if (!isCurrent()) return { kind: 'superseded' }
-  if (shared === 'shared') {
-    showToast(wxApi, { title: '导出成功' })
-    return { kind: 'shared', filePath }
-  }
-  // 用户取消分享面板：直接结束，不动剪贴板，也不提示已复制
-  if (shared === 'cancelled') {
-    return { kind: 'cancelled', filePath }
-  }
-
-  const choice = await chooseAfterShareFailure(confirm)
-  if (!isCurrent()) return { kind: 'superseded' }
-  if (choice === 'retry') {
-    return shareExportJson(options)
-  }
-  if (choice === 'copy') {
-    const copied = await copyTextToClipboard({
-      text: json,
-      wx: wxApi,
-      successToast: { title: '已复制到剪贴板' },
-      failToast: { title: '复制失败', icon: 'error' }
-    })
-    if (!copied.ok) return { kind: 'copy-failed', filePath }
-    return { kind: 'copied', filePath }
-  }
-  return { kind: 'share-failed', filePath }
-}
-
-async function chooseAfterShareFailure(confirm) {
-  if (typeof confirm !== 'function') return 'cancel'
-  const action = await confirm({
-    name: '分享没有完成',
-    title: '分享没有完成',
-    content: '选「复制成文字」会把全部经期和欢乐时光放进剪贴板',
-    actions: [
-      { id: 'retry', text: '重试分享', kind: 'primary' },
-      { id: 'copy', text: '复制成文字', kind: 'secondary' },
-      { id: 'cancel', text: '取消', kind: 'secondary' }
-    ]
-  })
-  return action === 'retry' || action === 'copy' ? action : 'cancel'
-}
-
-function shareFile(wxApi, filePath) {
-  if (typeof wxApi.shareFileMessage !== 'function') {
-    return Promise.resolve('failed')
-  }
-  return new Promise(resolve => {
-    wxApi.shareFileMessage({
-      filePath,
-      success: () => resolve('shared'),
-      fail: error => resolve(isShareCancelled(error) ? 'cancelled' : 'failed')
-    })
-  })
-}
-
-function isShareCancelled(error) {
-  const errMsg = error && error.errMsg ? String(error.errMsg) : ''
-  return errMsg.indexOf('cancel') !== -1
-}
-
 function normalizeDisplayRoomCode(value) {
   const roomCode = canonicalizeRoomCode(value)
   if (!roomCode || roomCode === '未绑定') {
@@ -323,10 +281,6 @@ function normalizeExportTime(value) {
   if (typeof value === 'string') return value
   if (value instanceof Date) return value.toISOString()
   return new Date(value || Date.now()).toISOString()
-}
-
-function getUserDataPath(wxApi) {
-  return wxApi && wxApi.env && wxApi.env.USER_DATA_PATH ? wxApi.env.USER_DATA_PATH : ''
 }
 
 function showToast(wxApi, options) {

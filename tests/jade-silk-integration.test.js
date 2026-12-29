@@ -832,7 +832,7 @@ test('AC2 unified build: records tab month-ruler/status/median-vs-mean & setting
   // Export confirmation discloses full scope & no import restore; cancel does 0 extra reads/files; incomplete collection refuses export
   const exportCancel = app.dispatch(settings, 'exportData', { currentTarget: { dataset: { revision: settings.data.roomRevision } } })
   await app.settle()
-  assert.match(settings.data.confirmationContent, /全部经期和欢乐时光/)
+  assert.match(settings.data.confirmationContent, /全部结构化经期和欢乐时光打点记录复制到剪贴板/)
   assert.match(settings.data.confirmationContent, /不能导入恢复/)
   const readsBeforeExportCancel = app.cloud.calls.length
   await app.dispatch(settings, 'onConfirmationAction', { currentTarget: { dataset: { action: 'cancel' } } })
@@ -855,17 +855,20 @@ test('AC2 unified build: records tab month-ruler/status/median-vs-mean & setting
   app.respond('showModal', app.wx.modals.length - 1, { confirm: false, cancel: true })
   await partialExport
 
-  // Complete export writes full JSON matching both collections
+  // Complete export copies structured JSON directly to clipboard without writing temp files
   listRoute(app, 'memories', 'JADE26').reply({ code: 0, data: memories, roomStatus: 'paired' })
   const fullExport = app.dispatch(settings, 'exportData', { currentTarget: { dataset: { revision: settings.data.roomRevision } } })
   await app.settle()
   await app.dispatch(settings, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
   await app.advance(200)
   await fullExport
-  assert.equal(app.files.length, 1, 'complete export writes one backup file')
-  const payload = JSON.parse(app.files[0].data)
+  assert.equal(app.files.length, 0, 'complete export does not write temporary share files')
+  assert.equal(app.clipboard.length, 1, 'complete export copies structured JSON to clipboard')
+  const payload = JSON.parse(app.clipboard[0])
   assert.equal(payload.periods.length, 5)
   assert.equal(payload.memories.length, 2)
+  assert.equal(payload.periods.every(item => !('note' in item) && !('createdByMe' in item)), true)
+  assert.equal(payload.memories.every(item => !('note' in item) && !('createdByMe' in item)), true)
 })
 
 test('AC3 invariants: zero continuous silk shimmer, reduced-motion disables silk sheen, and zero theme or pattern switchers exist (Stories 3, 27-28)', async t => {

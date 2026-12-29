@@ -64,7 +64,7 @@ test('bind bound screen puts the copy button in the same row as the room code, a
 
   const copyButton = /class="copy-btn button-primary"[^>]*bindtap="copyRoomCode"/.exec(boundCard)
   assert.ok(copyButton, 'bound card must expose a copy button')
-  assert.match(boundCard, /aria-label="复制房间码"/)
+  assert.match(boundCard, /aria-label="复制同步码"/)
 
   // issue #84：房间码文本回归纯展示，已绑定屏只有复制键这一个复制入口
   assert.equal(
@@ -168,25 +168,19 @@ test('bind and settings credential tickets share one navy slot and glow-free 88/
   }
 })
 
-test('created room code uses the shared ticket and coordinates enter-app rhythm with the share action', () => {
+test('created sync code uses the shared ticket and exposes enter-app as the sole primary CTA', () => {
   const wxml = readPageFile('pages/bind/bind.wxml')
   const boundCard = sliceBetween(wxml, 'wx:if="{{bound}}"', 'wx:else')
   assert.match(
     boundCard,
     /<view class="room-credential-ticket">\s*<text class="room-code-value">\{\{roomCode\}\}<\/text>\s*<view class="copy-btn button-primary"/,
-    'the ticket contains only the six-character code and its copy action'
+    'the ticket contains only the six-character sync code and its copy action'
   )
-
+  assert.doesNotMatch(wxml, /open-type="share"|发给 TA|btn-ghost/)
   const css = readPageFile('pages/bind/bind.wxss')
-  const enter = findRule(css, '.btn-ghost')
-  assert.equal(enter.width, '100%')
-  assert.equal(enter['min-height'], '88rpx')
-  assert.equal(enter.padding, '12px 28px')
-  assert.equal(enter.margin, '0')
-  assert.equal(enter['border-radius'], 'var(--radius-md)')
-  const share = findRule(readPageFile('app.wxss'), 'button.share-invite')
-  assert.equal(share['border-radius'], enter['border-radius'])
-  assert.equal(share.margin, '0 0 30rpx')
+  assert.doesNotMatch(css, /\.btn-ghost/)
+  const appCss = readPageFile('app.wxss')
+  assert.doesNotMatch(appCss, /share-invite/)
 })
 
 // issue #104：粉胶囊/粉幽灵页面级覆盖整体移除——绑定页主按钮回 app 级玫瑰基类，
@@ -448,7 +442,7 @@ test('join room-code action is inert at zero and five characters and submits the
   assert.equal(classes.includes('disabled'), false)
   assert.equal(classes.includes('loading'), false)
   assert.equal(action.attrs.bindtap, 'joinRoom')
-  assert.equal(action.attrs['aria-label'], '加入房间')
+  assert.equal(action.attrs['aria-label'], '连接同步')
   assert.equal(renderWxmlAttribute(action.attrs['aria-disabled'], page.data), 'false')
   await app.dispatch(page, action.attrs.bindtap)
   const join = app.cloud.calls.find(call => call.name === 'joinRoom')
@@ -492,8 +486,10 @@ test('pending room entry submits once and keeps the conflicting code editable fo
 
 test('join loading keeps its original loading branch without the incomplete-code inert class', async (t) => {
   const app = bindPlatform(t)
-  const page = app.launch('/pages/bind/bind?roomCode=ROOM05')
+  const page = app.launch('/pages/bind/bind')
   await app.settle()
+  await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+  await app.dispatch(page, 'onCodeInput', { detail: { value: 'ROOM05' } })
   const pending = app.cloud.when('joinRoom').defer()
   const joining = app.dispatch(page, 'joinRoom')
   await app.settle()
@@ -531,21 +527,19 @@ test('join room-code field has an 88rpx line and lines up with the hint and the 
 })
 
 // issue #138：首屏副标题用 text 组件认识的换行符分成两句，不用 br。
-test('bind subtitle breaks the two phrases with a newline inside the text', () => {
+test('bind subtitle breaks the two neutral tool phrases with a newline inside the text', () => {
   const wxml = readPageFile('pages/bind/bind.wxml')
   const hero = /<text class="hero-desc">([\s\S]*?)<\/text>/.exec(wxml)
   assert.ok(hero, 'the launch subtitle is a text node')
-  assert.equal(hero[1], '两个人的专属空间\\n共享经期与欢乐时光')
-  assert.doesNotMatch(hero[1], /<br\b/i)
+  assert.equal(hero[1], '记录经期与欢乐时光\\n支持多端同步同一份日历')
+  assert.doesNotMatch(hero[1], /<br\b|两个人|专属空间|共享/i)
 })
 
-// #271：副标题已经表达双人专属，卡片不再重复同义隐私提示；两个子表单自己的操作说明保留。
-test('bind card removes the privacy sentence that repeats the launch subtitle', () => {
-  const wxml = readPageFile('pages/bind/bind.wxml')
-  const unbound = wxml.slice(wxml.indexOf('wx:else'))
-  assert.doesNotMatch(unbound, /房间只有你们两个人能看到/)
-  assert.match(unbound, /生成房间码，把码发给对方加入/)
-  assert.match(unbound, /输入对方给你的房间码/)
+test('bind card shows neutral multi-device sync instructions without social copy', () => {
+  const wxml = readPageFile('pages/bind/bind.wxml').replace(/<!--[\s\S]*?-->/g, '')
+  assert.doesNotMatch(wxml, /房间|对方|TA|两个人|共享|发给/)
+  assert.match(wxml, /生成 6 位同步码，用于在另一台设备同步同一份日历/)
+  assert.match(wxml, /输入另一台设备的 6 位同步码/)
 })
 
 // issue #138：模板护栏。text 节点里出现 br 时，小程序不会换行，两句会粘在一起。
@@ -588,8 +582,12 @@ test('bind page exposes same-screen unbind for create and join refused by anothe
       ]) {
         await t.test(msg, async (t) => {
           const app = bindPlatform(t, { [action]: { code: -5, msg } })
-          const page = app.launch(action === 'joinRoom' ? '/pages/bind/bind?roomCode=ROOM01' : '/pages/bind/bind')
+          const page = app.launch('/pages/bind/bind')
           await app.settle()
+          if (action === 'joinRoom') {
+            await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+            await app.dispatch(page, 'onCodeInput', { detail: { value: 'ROOM01' } })
+          }
           await app.dispatch(page, action)
           assert.equal(page.data.errorMsg, displayed)
           assert.equal(page.data.needUnbind, true)
@@ -623,8 +621,12 @@ test('create and join failures render their error strip with an alert role', asy
   for (const [action, message] of [['createRoom', '创建失败'], ['joinRoom', '房间不存在，请检查房间码']]) {
     await t.test(action, async (t) => {
       const app = bindPlatform(t, { [action]: { code: -1, msg: message } })
-      const page = app.launch(action === 'joinRoom' ? '/pages/bind/bind?roomCode=ROOM01' : '/pages/bind/bind')
+      const page = app.launch('/pages/bind/bind')
       await app.settle()
+      if (action === 'joinRoom') {
+        await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+        await app.dispatch(page, 'onCodeInput', { detail: { value: 'ROOM01' } })
+      }
       await app.dispatch(page, action)
       assert.equal(page.data.errorMsg, message)
       assert.equal(Boolean(evaluateWxmlExpression(errorStrip.attrs['wx:if'].slice(2, -2), page.data)), true)
@@ -637,8 +639,12 @@ test('create and join clear the unbind entry for other failures even when the co
   for (const action of ['createRoom', 'joinRoom']) {
     await t.test(action, async (t) => {
       const app = bindPlatform(t, { [action]: { code: -5, msg: '你目前属于另一个房间' } })
-      const page = app.launch(action === 'joinRoom' ? '/pages/bind/bind?roomCode=ROOM01' : '/pages/bind/bind')
+      const page = app.launch('/pages/bind/bind')
       await app.settle()
+      if (action === 'joinRoom') {
+        await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+        await app.dispatch(page, 'onCodeInput', { detail: { value: 'ROOM01' } })
+      }
       await app.dispatch(page, action)
       assert.equal(page.data.needUnbind, true)
       app.cloud.when(action).reply({ code: -1, msg: '请先解除绑定，再重试' })
@@ -670,7 +676,7 @@ test('confirming same-screen unbind uses unknown no-code copy and leaves only th
   const unbinding = app.dispatch(page, 'unbind')
   await app.settle()
   assert.equal(page.data.confirmationTitle, '解除绑定？')
-  assert.equal(page.data.confirmationContent, '解除后你这边看不到这本日历，记录不会删除。TA 还在房间里时，用原来的房间码加入；房间里只剩你时，在绑定页点「我来建房间」恢复')
+  assert.equal(page.data.confirmationContent, '解除后本设备将不再显示这本日历，记录不会删除。另一端仍保持连接时，可用原来的同步码重新连接；仅剩本设备时，点「新建同步空间」恢复')
   assert.deepEqual(page.data.confirmationActions, [
     { id: 'confirm', text: '解除绑定', kind: 'danger' },
     { id: 'cancel', text: '取消', kind: 'secondary' }
@@ -685,13 +691,13 @@ test('confirming same-screen unbind uses unknown no-code copy and leaves only th
   assert.equal(page.data.bound, false)
   assert.equal(page.data.needUnbind, false)
   assert.equal(page.data.errorMsg, '')
-  assert.equal(page.data.leaveRecoveryNotice, '想回原来的房间，用原来的房间码加入')
+  assert.equal(page.data.leaveRecoveryNotice, '如需重新连接，请输入原来的同步码')
   assert.deepEqual(writes, [], 'same-screen outcome handoff must not write local storage')
   assert.equal(app.navigation.length, 1, 'same-screen unbind adds no route or route parameters')
   assert.deepEqual(app.wx.toasts, [], 'the existing same-screen unbind remains silent')
 })
 
-test('create resolving an already paired Room goes straight Home without inventing a waiting invitation', async t => {
+test('create resolving an already paired Room goes straight Home without showing the post-create ticket', async t => {
   const app = bindPlatform(t, { failHome: true, createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'paired' } } })
   const page = app.launch('/pages/bind/bind')
   await app.settle()
@@ -699,12 +705,13 @@ test('create resolving an already paired Room goes straight Home without inventi
   await app.dispatch(page, 'createRoom')
   assert.equal(homeJumps(app).length, 1)
   assert.deepEqual(boundCardActions(page.data), [{ tier: 'primary', label: '进入应用', action: 'goHome' }])
-  assert.equal(app.share(page).path, '/pages/bind/bind')
+  assert.equal(page.onShareAppMessage, undefined)
+  assert.equal(app.platformCalls.showShareMenu, undefined)
   assert.equal(app.platformCalls.vibrateShort, undefined)
   assert.equal(app.cloud.calls.filter(call => call.name === 'dataOp').length, 0)
 })
 
-test('creation needs confirmed waiting and a six-character Room code to offer an invitation', async t => {
+test('creation needs confirmed waiting and a six-character sync code to mark justCreated', async t => {
   for (const room of [
     { roomCode: 'ROOM05' },
     { roomCode: 'ROOM05', status: 'unknown' },
@@ -716,14 +723,14 @@ test('creation needs confirmed waiting and a six-character Room code to offer an
       const page = app.launch('/pages/bind/bind')
       await app.settle()
       await app.dispatch(page, 'createRoom')
-      assert.equal(app.share(page).path, '/pages/bind/bind')
+      assert.equal(page.data.justCreated, false)
       assert.deepEqual(boundCardActions(page.data), [{ tier: 'primary', label: '进入应用', action: 'goHome' }])
       assert.deepEqual(app.clipboard, [])
     })
   }
 })
 
-test('created room shows the room-ready title and its next-step explanation before the code', async (t) => {
+test('created sync space shows the ready title and its next-step explanation before the sync code', async (t) => {
   const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } })
   const page = app.launch('/pages/bind/bind')
   await app.settle()
@@ -734,13 +741,13 @@ test('created room shows the room-ready title and its next-step explanation befo
   const explanation = /<text wx:if="\{\{justCreated\}\}" class="info-text">([\s\S]*?)<\/text>/.exec(card)
   assert.ok(status)
   assert.ok(explanation)
-  assert.equal(renderWxmlAttribute(status[1], page.data), '房间建好了')
-  assert.equal(explanation[1], '把房间码发给 TA，一起共享这份日历')
+  assert.equal(renderWxmlAttribute(status[1], page.data), '同步空间已建好')
+  assert.equal(explanation[1], '复制同步码到另一台设备输入，即可同步这份日历')
   assert.ok(status.index < explanation.index)
   assert.ok(explanation.index < card.indexOf('class="room-credential-ticket"'))
 })
 
-test('creating a room leaves its code ready to copy and share, with sharing the only main action', async (t) => {
+test('creating a sync space leaves its 6-char code ready to copy with 进入应用 as the sole primary action', async (t) => {
   const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } }, failHome: true })
   const page = app.launch('/pages/bind/bind')
   await app.settle()
@@ -751,16 +758,16 @@ test('creating a room leaves its code ready to copy and share, with sharing the 
   assert.equal(page.data.justCreated, true)
   assert.equal(page.data.homeJumpFailed, false)
   assert.equal(homeJumps(app).length, 0)
-  const actions = [{ tier: 'primary', label: '发给 TA', action: 'share' }, { tier: 'secondary', label: '进入应用', action: 'goHome' }]
+  const actions = [{ tier: 'primary', label: '进入应用', action: 'goHome' }]
   assert.deepEqual(boundCardActions(page.data), actions)
   await app.dispatch(page, 'copyRoomCode')
   assert.deepEqual(app.clipboard, ['ROOM05'])
-  assert.deepEqual(app.wx.toasts, [{ title: '房间码已复制' }])
+  assert.deepEqual(app.wx.toasts, [{ title: '同步码已复制' }])
   await app.dispatch(page, 'goHome')
   assert.equal(page.data.homeJumpFailed, true)
-  assert.deepEqual(boundCardActions(page.data), actions, 'a failed home jump does not demote sharing')
+  assert.deepEqual(boundCardActions(page.data), actions)
   const card = sliceBetween(readPageFile('pages/bind/bind.wxml'), 'wx:if="{{bound}}"', 'wx:else')
-  assert.match(card, /wx:if="\{\{justCreated\}\}"[^>]*>\s*把房间码发给 TA，一起共享这份日历\s*<\//)
+  assert.match(card, /wx:if="\{\{justCreated\}\}"[^>]*>\s*复制同步码到另一台设备输入，即可同步这份日历\s*<\//)
   assert.equal((card.match(/bindtap="copyRoomCode"/g) || []).length, 1)
   app.hide()
   app.show()
@@ -768,52 +775,25 @@ test('creating a room leaves its code ready to copy and share, with sharing the 
   assert.equal(page.data.justCreated, false)
 })
 
-test('bind page shares a fixed invite card carrying only the room code to the launch screen', async (t) => {
-  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } })
-  const page = app.launch('/pages/bind/bind')
-  await app.settle()
-  await app.dispatch(page, 'createRoom')
-  const card = app.share(page)
+test('bind page removes all WeChat sharing handlers, open-type="share" buttons and keeps hideShareMenu active', async (t) => {
+  const wxml = readPageFile('pages/bind/bind.wxml')
+  assert.doesNotMatch(wxml, /open-type=["']share["']|发给 TA/)
   assert.equal(JSON.parse(readPageFile('app.json')).pages[0], 'pages/bind/bind')
-  assert.equal(card.title, '邀请你加入我的日历')
-  assert.equal(card.path, '/pages/bind/bind?roomCode=ROOM05')
-  assert.equal(card.imageUrl, '/images/invite-card.png')
-  assert.doesNotMatch(card.title, /经期|欢乐时光|记录|ROOM05/)
-  assert.equal(JSON.stringify(card).replace(card.path, '').includes('ROOM05'), false)
-  const boundCard = sliceBetween(readPageFile('pages/bind/bind.wxml'), 'wx:if="{{bound}}"', 'wx:else')
-  const button = /<button\b[^>]*>\s*发给 TA\s*<\/button>/.exec(boundCard)
-  assert.ok(button)
-  assert.match(button[0], /open-type="share"/)
-  assert.match(button[0], /wx:if="\{\{justCreated\}\}"/)
-})
 
-test('bind without a room code shares only the ordinary app card with static artwork', async (t) => {
-  const app = bindPlatform(t)
-  const page = app.launch('/pages/bind/bind')
-  await app.settle()
-
-  assert.deepEqual(app.share(page), {
-    title: '美少女的日历',
-    path: '/pages/bind/bind',
-    imageUrl: '/images/invite-card.png'
-  })
-})
-
-test('bind with a paired or unknown Room shares only the ordinary static card', async (t) => {
-  for (const status of ['paired', undefined]) {
-    await t.test(status || 'unknown', async (t) => {
-      const app = bindPlatform(t, { room: { roomCode: 'ROOM05', status }, failHome: true })
+  for (const [label, opts] of [
+    ['unbound', {}],
+    ['just created', { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } }],
+    ['bound paired', { room: { roomCode: 'ROOM05', status: 'paired' }, failHome: true }]
+  ]) {
+    await t.test(label, async (t) => {
+      const app = bindPlatform(t, opts)
       const page = app.launch('/pages/bind/bind')
       await app.settle()
-
-      assert.equal(page.data.bound, true)
-      const card = app.share(page)
-      assert.deepEqual(card, {
-        title: '美少女的日历',
-        path: '/pages/bind/bind',
-        imageUrl: '/images/invite-card.png'
-      })
-      assert.equal(JSON.stringify(card).includes('ROOM05'), false)
+      if (label === 'just created') await app.dispatch(page, 'createRoom')
+      assert.equal(page.onShareAppMessage, undefined)
+      assert.equal(page.onShareTimeline, undefined)
+      assert.equal(app.platformCalls.showShareMenu, undefined)
+      assert.ok((app.platformCalls.hideShareMenu || []).length >= 1)
     })
   }
 })
@@ -835,7 +815,7 @@ test('bind create and join panels breathe with two-layer grid and keep collapsed
   assert.equal(panels.length, 2, 'both subforms stay mounted for measured transitions')
   assert.ok(panels.every(panel => panel.classes.includes('disclosure-grid')))
   assert.ok(createAction && joinAction && input)
-  assert.deepEqual(entries.map(tag => tag.attrs['aria-label']), ['我来建房间', '我有房间码'])
+  assert.deepEqual(entries.map(tag => tag.attrs['aria-label']), ['新建同步空间', '已有同步码'])
   assert.equal(page.data.tab, '')
 
   const panelOpen = flow => {
@@ -907,16 +887,15 @@ test('bind create and join panels breathe with two-layer grid and keep collapsed
   assert.deepEqual(renderedEntryClasses(entries[1]), ['tab'])
 })
 
-test('sharing then revalidating a paired or different Room retires the invitation and stale recovery count', async t => {
+test('revalidating on return after creating retires stale recovery count and enters Home for a bound Room', async t => {
   for (const room of [{ roomCode: 'ROOM05', status: 'paired' }, { roomCode: 'ROOM02', status: 'waiting' }]) {
     await t.test(room.status, async t => {
-      const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } })
+      const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } }, failHome: true })
       const page = app.launch('/pages/bind/bind')
       await app.settle()
       const memories = app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } }).defer()
       const creating = app.dispatch(page, 'createRoom')
       await app.settle()
-      assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM05')
       app.hide()
       app.cloud.when('getMyRoom').reply({ code: 0, room })
       app.show()
@@ -925,32 +904,24 @@ test('sharing then revalidating a paired or different Room retires the invitatio
       await creating
       assert.equal(page.data.roomCode, room.roomCode)
       assert.equal(page.data.restoredNotice, '')
-      assert.equal(homeJumps(app).length, 0)
-      assert.deepEqual(boundCardActions(page.data), [{ tier: 'primary', label: '进入应用', action: 'goHome' }])
-      await app.dispatch(page, 'goHome')
       assert.equal(homeJumps(app).length, 1)
+      assert.deepEqual(boundCardActions(page.data), [{ tier: 'primary', label: '进入应用', action: 'goHome' }])
+      app.failNavigation('switchTab', false)
+      await app.dispatch(page, 'goHome')
+      assert.equal(homeJumps(app).length, 2)
     })
   }
 })
 
-test('a creator sees one welcome even when TA joins before the first Home visit', async t => {
+test('creator and second device joining with copied 6-char sync code each see one home connected notice that collapses on leave', async t => {
   const room = { roomCode: 'JADE23', status: 'waiting' }
   const app = bindPlatform(t, { createRoom: { code: 0, room } })
   const bind = app.launch('/pages/bind/bind')
   await app.settle()
   await app.dispatch(bind, 'createRoom')
-  const invite = app.share(bind)
-  assert.equal(invite.path, '/pages/bind/bind?roomCode=JADE23')
-  app.hide()
-  const verification = app.cloud.when('getMyRoom').defer()
-  app.show()
-  assert.equal(app.share(bind).path, '/pages/bind/bind', 'revalidation cannot forward the earlier waiting answer')
-  verification.resolve({ code: 0, room: { ...room, status: 'paired' } })
-  await app.settle()
-  assert.equal(app.currentPage, bind)
-  assert.equal(bind.data.justCreated, false)
-  assert.equal(app.share(bind).path, '/pages/bind/bind')
-  assert.deepEqual(app.clipboard, [])
+  await app.dispatch(bind, 'copyRoomCode')
+  assert.deepEqual(app.clipboard, ['JADE23'])
+  const copiedCode = app.clipboard[0]
   app.cloud.when('dataOp').reply({ code: 0, data: [], roomStatus: 'paired' })
   const before = app.cloud.calls.length
   await app.dispatch(bind, 'goHome')
@@ -965,67 +936,34 @@ test('a creator sees one welcome even when TA joins before the first Home visit'
   assert.equal(app.rendered(home).partnerWelcome, false)
   app.teardown()
 
-  // An independent device opens the actual path. No ambient room cache or manual code transfer.
+  // An independent second device enters the 6-char sync code manually (no ?roomCode= invite route).
   const paired = { code: 0, data: [], roomStatus: 'paired' }
-  const guest = bindPlatform(t, { joinRoom: { code: 0 }, periods: paired, memories: paired })
-  const landing = guest.launch(invite.path)
-  await guest.settle()
+  const second = bindPlatform(t, { joinRoom: { code: 0 }, periods: paired, memories: paired })
+  const landing = second.launch('/pages/bind/bind')
+  await second.settle()
+  await second.dispatch(landing, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+  await second.dispatch(landing, 'onCodeInput', { detail: { value: copiedCode } })
   assert.equal(landing.data.joinCode, 'JADE23')
-  await guest.dispatch(landing, 'joinRoom')
-  await guest.settle()
-  assert.equal(guest.currentPage.route, 'pages/index/index')
-  assert.deepEqual(guest.cloud.calls.filter(call => call.name === 'dataOp').map(call => call.data.roomCode), ['JADE23', 'JADE23'])
-  assert.equal(guest.currentPage.data.partnerWelcome, true)
-  guest.hide()
-  guest.show()
-  await guest.settle()
-  assert.equal(guest.currentPage.data.partnerWelcome, false)
+  await second.dispatch(landing, 'joinRoom')
+  await second.settle()
+  assert.equal(second.currentPage.route, 'pages/index/index')
+  assert.deepEqual(second.cloud.calls.filter(call => call.name === 'dataOp').map(call => call.data.roomCode), ['JADE23', 'JADE23'])
+  assert.equal(second.currentPage.data.partnerWelcome, true)
+  second.hide()
+  second.show()
+  await second.settle()
+  assert.equal(second.currentPage.data.partnerWelcome, false)
 })
 
-test('cancelling invite share skips home navigation on that return show only', async (t) => {
-  const app = bindPlatform(t, { createRoom: { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } })
-  const page = app.launch('/pages/bind/bind')
-  await app.settle()
-  await app.dispatch(page, 'createRoom')
-  app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } })
-
-  const card = app.share(page)
-  assert.equal(card.path, '/pages/bind/bind?roomCode=ROOM05')
-  app.hide()
-  app.show()
-  await app.settle()
-  assert.equal(homeJumps(app).length, 0, 'the show that closes the share panel stays on Bind')
-  assert.deepEqual(app.clipboard, [])
-  assert.equal(app.storage.partnerWelcome || '', '')
-  assert.equal(app.currentPage.route, 'pages/bind/bind')
-  assert.equal(page.data.bound, true)
-  assert.equal(page.data.justCreated, true)
-  assert.deepEqual(boundCardActions(page.data), [
-    { tier: 'primary', label: '发给 TA', action: 'share' },
-    { tier: 'secondary', label: '进入应用', action: 'goHome' }
-  ])
-
-  app.hide()
-  app.show()
-  await app.settle()
-  assert.equal(homeJumps(app).length, 1, 'a later show resumes the normal bound-room navigation')
-  assert.equal(app.currentPage.route, 'pages/index/index')
-})
-
-test('bind page normalizes every whitespace in an invite and ignores malformed invite lengths', async (t) => {
-  for (const [code, tab, joinCode] of [
-    ['ROOM05', 'join', 'ROOM05'],
-    [' a b\tc 1 2 3 ', 'join', 'ABC123'],
-    ['ABC', '', ''],
-    ['AB&123', '', '']
-  ]) {
+test('bind page ignores ?roomCode= launch query parameters completely', async (t) => {
+  for (const code of ['ROOM05', ' a b\tc 1 2 3 ', 'ABC', 'AB&123']) {
     await t.test(JSON.stringify(code), async (t) => {
       const app = bindPlatform(t)
       const page = app.launch(`/pages/bind/bind?roomCode=${encodeURIComponent(code)}`)
       await app.settle()
       assert.equal(page.data.bound, false)
-      assert.equal(page.data.tab, tab)
-      assert.equal(page.data.joinCode, joinCode)
+      assert.equal(page.data.tab, '')
+      assert.equal(page.data.joinCode, '')
       assert.equal(page.data.errorMsg, '')
       assert.equal(app.cloud.calls.some(call => call.name === 'joinRoom'), false)
       assert.equal(homeJumps(app).length, 0)
@@ -1127,19 +1065,20 @@ test('Home still displays partner welcome when cached roomCode differs only in c
   assert.deepEqual(app.storage.roomStatusSeen, { roomCode: 'ROOM01', status: 'paired' })
 })
 
-test('launch can hand Home a same-Room read it joined before validation finished', async t => {
+test('launch can hand Home a same-Room read it joined before validation finished without rendering a waiting invite bar', async t => {
   for (const first of ['list', 'validation']) {
     await t.test(`${first} first`, async t => {
       const { app, finish } = await launchDuringWaitingRead(t, 'waiting')
       await finish(first)
       assert.equal(app.currentPage.route, 'pages/index/index')
       assert.equal(listCalls(app).length, 2)
-      assert.equal(app.currentPage.data.partnerInvite, true)
+      assert.equal(app.currentPage.data.roomStatus, 'waiting')
+      assert.equal(app.currentPage.data.partnerInvite, undefined)
     })
   }
 })
 
-test('a newer paired launch check retires the record tab invitation until a fresh list confirms pairing', async t => {
+test('a newer paired launch check retires stale waiting status until a fresh list confirms pairing', async t => {
   await checkPairedLaunch(t, { direct: false })
 })
 
@@ -1152,21 +1091,19 @@ async function checkPairedLaunch(t, options) {
       await finish(first)
       const home = app.currentPage
       assert.equal(home.route, 'pages/index/index')
-      assert.equal(app.share(home).path, '/pages/bind/bind')
-      assert.ok(!home.setDataCalls.some(frame => frame.partnerInvite), 'never reveal an obsolete invitation')
-      assert.equal(app.rendered(home).roomPaired, false, 'validation alone cannot enable authors')
+      assert.equal(home.onShareAppMessage, undefined)
+      assert.equal(app.rendered(home).roomPaired, false, 'validation alone cannot confirm paired status')
       assert.equal(listCalls(app).length, 4)
       fresh.resolve(listed([], 'paired'))
       await app.settle()
       assert.equal(app.rendered(home).roomPaired, true)
       assert.equal(app.rendered(home).partnerWelcome, true)
-      assert.equal(app.share(home).path, '/pages/bind/bind')
       assert.equal(listCalls(app).length, 4)
     })
   }
 }
 
-test('legacy launch lists without status do not duplicate reads or let validation open an invitation', async t => {
+test('legacy launch lists without status do not duplicate reads or invent a waiting invite bar', async t => {
   const app = bindPlatform(t, { storage: { roomCode: 'ROOM01' } })
   const check = app.cloud.when('getMyRoom').defer()
   app.launch('/pages/bind/bind')
@@ -1174,8 +1111,8 @@ test('legacy launch lists without status do not duplicate reads or let validatio
   check.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
   await app.settle()
   assert.equal(listCalls(app).length, 2)
-  assert.equal(app.rendered(app.currentPage).partnerInvite, false)
-  assert.equal(app.share(app.currentPage).path, '/pages/bind/bind')
+  assert.equal(app.rendered(app.currentPage).partnerInvite, undefined)
+  assert.equal(app.currentPage.onShareAppMessage, undefined)
 })
 
 test('a pending same-Room welcome survives legacy lists without status in either launch order', async t => {
@@ -1201,7 +1138,6 @@ test('a pending same-Room welcome survives legacy lists without status in either
       assert.equal(app.rendered(home).partnerWelcome, true)
       assert.equal(app.storage.partnerWelcome, 'seen')
       assert.equal(app.rendered(home).roomPaired, false)
-      assert.equal(app.share(home).path, '/pages/bind/bind')
       assert.equal(listCalls(app).length, 2)
     })
   }
@@ -1211,8 +1147,10 @@ test('a waiting recheck after joining retires a pending welcome until a list con
   for (const retry of ['relaunch', 'show']) {
     await t.test(retry, async t => {
       const app = bindPlatform(t, { joinRoom: { code: 0, roomCode: 'ROOM09' }, failHome: true })
-      const bind = app.launch('/pages/bind/bind?roomCode=ROOM09')
+      const bind = app.launch('/pages/bind/bind')
       await app.settle()
+      await app.dispatch(bind, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+      await app.dispatch(bind, 'onCodeInput', { detail: { value: 'ROOM09' } })
       await app.dispatch(bind, 'joinRoom')
       await app.settle()
       assert.equal(bind.data.homeJumpFailed, true)
@@ -1229,8 +1167,7 @@ test('a waiting recheck after joining retires a pending welcome until a list con
       const home = app.currentPage
       assert.equal(home.route, 'pages/index/index')
       assert.equal(app.rendered(home).partnerWelcome, false)
-      assert.equal(app.rendered(home).partnerInvite, false)
-      assert.equal(app.share(home).path, '/pages/bind/bind')
+      assert.equal(app.rendered(home).partnerInvite, undefined)
       assert.equal(listCalls(app).length, 2)
       assert.equal(app.storage.roomStatusSeen.status, 'waiting')
       assert.notEqual(app.storage.partnerWelcome, 'seen')
@@ -1245,7 +1182,7 @@ test('a waiting recheck after joining retires a pending welcome until a list con
   }
 })
 
-test('a paired validation blocks sharing conflicting waiting lists on a direct cached launch', async t => {
+test('a paired validation refreshes conflicting waiting lists on a direct cached launch', async t => {
   await checkPairedLaunch(t, { direct: true })
 })
 
@@ -1256,8 +1193,6 @@ test('one stale waiting list and one failed list get a single safe pairing refre
       app.cloud.when('dataOp').reply(listed([], 'paired'))
       await finish(first)
       const home = app.currentPage
-      assert.equal(app.share(home).path, '/pages/bind/bind')
-      assert.ok(!home.setDataCalls.some(frame => frame.partnerInvite))
       assert.equal(listCalls(app).length, 4)
       assert.equal(app.rendered(home).roomPaired, true)
       assert.equal(app.rendered(home).partnerWelcome, true)
@@ -1265,7 +1200,7 @@ test('one stale waiting list and one failed list get a single safe pairing refre
   }
 })
 
-test('a failed jump keeps conflicting launch codes out of Bind and the first Home frame', async t => {
+test('a failed jump refreshes conflicting launch status before adopting the first Home frame', async t => {
   for (const status of ['waiting', 'paired']) {
     await t.test(status, async t => {
       const old = status === 'paired' ? 'waiting' : 'paired'
@@ -1278,25 +1213,21 @@ test('a failed jump keeps conflicting launch codes out of Bind and the first Hom
       check.resolve({ code: 0, room: { roomCode: 'ROOM01', status } })
       await app.settle()
       assert.equal(bind.data.homeJumpFailed, true)
-      assert.equal(app.share(bind).path, '/pages/bind/bind')
       app.failNavigation('switchTab', false)
       app.cloud.when('dataOp').reply(listed([], 'paired'))
       const fresh = app.cloud.when({ name: 'dataOp', data: { collection: 'periods' } }).defer()
       await app.dispatch(bind, 'goHome')
       await app.settle()
       const home = app.currentPage
-      assert.equal(app.share(home).path, '/pages/bind/bind')
-      assert.ok(!home.setDataCalls.some(frame => frame.partnerInvite))
       assert.equal(listCalls(app).length, 4)
       fresh.resolve(listed([], 'paired'))
       await app.settle()
       assert.equal(app.rendered(home).roomPaired, true)
-      assert.equal(app.share(home).path, '/pages/bind/bind')
     })
   }
 })
 
-test('a paired recheck after a failed jump retires waiting before Home can share, even offline', async t => {
+test('a paired recheck after a failed jump retires waiting before Home renders, even offline', async t => {
   for (const timing of ['completed', 'in flight']) {
     await t.test(timing, async t => {
       const app = bindPlatform(t, {
@@ -1320,8 +1251,7 @@ test('a paired recheck after a failed jump retires waiting before Home can share
         old.resolve(listed([], 'waiting'))
         await app.settle()
       }
-      assert.equal(app.share(home).path, '/pages/bind/bind')
-      assert.ok(!home.setDataCalls.some(frame => frame.partnerInvite))
+      assert.equal(app.rendered(home).roomStatus, '')
       assert.equal(app.rendered(home).refreshRetryVisible, true)
       assert.equal(listCalls(app).length, 4)
     })
@@ -1343,22 +1273,17 @@ test('manual Home entry after a failed jump only refreshes a conflicting in-flig
       const home = app.currentPage
       assert.equal(home.route, 'pages/index/index')
       assert.equal(listCalls(app).length, 2)
-      assert.equal(app.share(home).path, '/pages/bind/bind')
       list()
       await app.settle()
       assert.equal(listCalls(app).length, status === 'paired' ? 4 : 2)
       assert.equal(app.rendered(home).roomStatus, status)
       assert.equal(app.rendered(home).partnerWelcome, status === 'paired')
-      assert.equal(app.rendered(home).partnerInvite, status === 'waiting')
-      if (status === 'paired') {
-        assert.ok(!home.setDataCalls.some(frame => frame.partnerInvite))
-        assert.equal(app.share(home).path, '/pages/bind/bind')
-      }
+      assert.equal(app.rendered(home).partnerInvite, undefined)
     })
   }
 })
 
-test('conflicting borrowed lists retire invitations and authors through a failed refresh and the next offline show', async t => {
+test('conflicting borrowed lists retire sync status through a failed refresh and the next offline show', async t => {
   for (const status of ['waiting', 'paired']) {
     for (const settings of [false, true]) {
       await t.test(`${status}, ${settings ? 'Settings' : 'Launch'} confirmed`, async t => {
@@ -1393,23 +1318,21 @@ async function checkContradictoryLists(t, status, settings) {
   const home = app.currentPage
   assert.equal(home.route, 'pages/index/index')
   assert.equal(listCalls(app).length, 4)
-  assert.equal(app.rendered(home).partnerInvite, status === 'waiting')
+  assert.equal(app.rendered(home).roomStatus, status)
   assert.equal(app.rendered(home).roomPaired, status === 'paired')
   app.cloud.when('dataOp').reject(new Error('network down'))
   late.resolve(listed([], status === 'waiting' ? 'paired' : 'waiting'))
   await app.settle()
-  const assertPrivate = () => {
-    assert.equal(app.share(home).path, '/pages/bind/bind')
+  const assertUnknownStatus = () => {
     assert.equal(app.rendered(home).roomStatus, '')
-    assert.equal(app.rendered(home).partnerInvite, false)
     assert.equal(app.rendered(home).roomPaired, false)
   }
-  assertPrivate()
+  assertUnknownStatus()
   assert.equal(listCalls(app).length, 6)
   app.hide()
   app.show()
   await app.settle()
-  assertPrivate()
+  assertUnknownStatus()
   assert.equal(listCalls(app).length, 8)
 }
 
@@ -1485,7 +1408,8 @@ test('Home retries an incomplete launch even when the cached Room is confirmed',
       await app.settle()
       assert.equal(listCalls(app).length, 4)
       assert.equal(app.currentPage.data.hasLoadedHomeData, true)
-      assert.equal(app.currentPage.data.partnerInvite, true)
+      assert.equal(app.currentPage.data.roomStatus, 'waiting')
+      assert.equal(app.currentPage.data.partnerInvite, undefined)
     })
   }
 })
@@ -1505,11 +1429,11 @@ test('a newer Settings pairing cannot be undone by a completed waiting launch', 
   check.resolve(paired)
   await app.settle()
   assert.equal(app.currentPage.route, 'pages/index/index')
-  assert.equal(app.currentPage.data.partnerInvite, false)
-  assert.equal(app.share(app.currentPage).path, '/pages/bind/bind')
+  assert.equal(app.currentPage.data.roomPaired, true)
+  assert.equal(app.currentPage.data.partnerInvite, undefined)
 })
 
-test('Home refreshes a launch list superseded by Settings before showing the first invitation or welcome', async t => {
+test('Home refreshes a launch list superseded by Settings before showing the first sync status or welcome', async t => {
   for (const [status, first] of [
     ['paired', 'list'], ['waiting', 'list'], ['paired', 'validation'], ['waiting', 'validation'],
     ['paired', 'overlapping replies'], ['waiting', 'overlapping replies']
@@ -1544,7 +1468,7 @@ test('Home refreshes a launch list superseded by Settings before showing the fir
       assert.equal(app.currentPage.route, 'pages/index/index')
       assert.equal(home.roomStatus, status)
       assert.equal(home.roomPaired, status === 'paired')
-      assert.equal(home.partnerInvite, status === 'waiting')
+      assert.equal(home.partnerInvite, undefined)
       assert.equal(home.partnerWelcome, status === 'paired')
       assert.deepEqual(listCalls(app).map(call => call.data.collection), ['periods', 'memories', 'periods', 'memories'])
     })
@@ -1569,7 +1493,7 @@ test('a failed pairing refresh keeps the same-Room launch records and the retry 
   assert.equal(listCalls(app).length, 4)
   assert.deepEqual(markedDates(app, app.currentPage, 'isPeriod'), ['2026-06-20'])
   assert.equal(app.rendered(app.currentPage).refreshRetryVisible, true)
-  assert.equal(app.rendered(app.currentPage).partnerInvite, false)
+  assert.equal(app.rendered(app.currentPage).partnerInvite, undefined)
 })
 
 test('a confirmed edit after the launch lists landed needs a fresh read on first Home show', async t => {
@@ -1683,8 +1607,10 @@ test('already-bound launch ignores the invite, enters home silently and never sh
 
 test('bind page enters the real homepage directly after a successful join without a toast', async (t) => {
   const app = bindPlatform(t, { joinRoom: { code: 0, roomCode: 'ROOM09' } })
-  const page = app.launch('/pages/bind/bind?roomCode=ROOM09')
+  const page = app.launch('/pages/bind/bind')
   await app.settle()
+  await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+  await app.dispatch(page, 'onCodeInput', { detail: { value: 'ROOM09' } })
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM09', status: 'paired' } })
   await app.dispatch(page, 'joinRoom')
   await app.settle()
@@ -1742,11 +1668,12 @@ test('verification failure stays on the bind page with filtered copy and a worki
   assert.match(wxml, /bindtap="retryCheck"[^>]*aria-role="button"[^>]*aria-label="重试"/)
 })
 
-test('retrying validation twice keeps one check, preserves the corrected invite and enters Home once', async t => {
+test('retrying validation twice keeps one check, preserves the entered sync code and enters Home once', async t => {
   const app = bindPlatform(t)
   app.cloud.when('getMyRoom').reject(new Error('network down'))
-  const page = app.launch('/pages/bind/bind?roomCode=ROOM05')
+  const page = app.launch('/pages/bind/bind')
   await app.settle()
+  await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
   await app.dispatch(page, 'onCodeInput', { detail: { value: ' fix 123 ' } })
   const check = app.cloud.when('getMyRoom').defer()
   app.dispatch(page, 'retryCheck')
@@ -1814,8 +1741,8 @@ test('first room check keeps only the brand heart before the opening-hint delay'
   const gateAt = wxml.indexOf('wx:if="{{revealed}}"')
   assert.ok(heartAt !== -1 && gateAt > heartAt)
   const gated = wxml.slice(gateAt)
-  for (const marker of ['class="hero-title"', 'class="hero-desc"', 'wx:if="{{bound}}"', 'class="error-msg"', 'class="error-retry"', '我来建房间', '我有房间码']) assert.ok(gated.includes(marker))
-  assert.doesNotMatch(wxml.slice(0, gateAt), /hero-title|我来建房间|我有房间码|已绑定房间|error-msg|error-retry/)
+  for (const marker of ['class="hero-title"', 'class="hero-desc"', 'wx:if="{{bound}}"', 'class="error-msg"', 'class="error-retry"', '新建同步空间', '已有同步码']) assert.ok(gated.includes(marker))
+  assert.doesNotMatch(wxml.slice(0, gateAt), /hero-title|新建同步空间|已有同步码|已连接同步空间|error-msg|error-retry/)
   assert.equal(findRule(readPageFile('pages/bind/bind.wxss'), '.hero-icon').animation, 'heroIn 0.6s var(--ease-out) both')
   check.resolve({ code: 0, room: null })
   await app.settle()
@@ -1890,7 +1817,7 @@ test('created room ripples the secondary heart and outer ring once, failed creat
   await app.dispatch(page, 'createRoom')
   assert.deepEqual(renderedClasses('hero', page.data), ['hero', 'hero-bloom'])
   assert.deepEqual(renderedClasses('premium-card', page.data, boundCard), ['premium-card', 'glass-surface', 'bound-reveal'])
-  assert.deepEqual(boundCardActions(page.data), [{ tier: 'primary', label: '发给 TA', action: 'share' }, { tier: 'secondary', label: '进入应用', action: 'goHome' }])
+  assert.deepEqual(boundCardActions(page.data), [{ tier: 'primary', label: '进入应用', action: 'goHome' }])
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM05' } })
   app.hide()
   app.show()
@@ -1932,8 +1859,8 @@ test('created room ripples the secondary heart and outer ring once, failed creat
 
 test('bind shows archived and rejoin recovery lines after settings leave using only process memory', async (t) => {
   for (const [archivedCount, recoveryText] of [
-    [1, '原来的房间已经存起来，点「我来建房间」就能恢复'],
-    [0, '想回原来的房间，用房间码 ROOM01 加入']
+    [1, '原来的同步空间已归档保存，点「新建同步空间」即可恢复'],
+    [0, '如需重新连接，请输入同步码 ROOM01']
   ]) {
     await t.test(archivedCount ? 'archived' : 'not archived', async (t) => {
       const app = bindPlatform(t, { storage: { roomCode: 'ROOM01' } })
@@ -1988,8 +1915,8 @@ test('settings local reset preserves an active room and only shows unbound after
       app.cloud.when('getMyRoom').reply({ code: 0, room: stillBound ? { roomCode: 'ROOM01' } : null })
       const resyncing = app.dispatch(page, 'clearData')
       await app.settle()
-      assert.equal(page.data.confirmationTitle, '重新同步房间？')
-      assert.equal(page.data.confirmationContent, '重新从云端读一次你所在的房间，不会删除任何记录')
+      assert.equal(page.data.confirmationTitle, '重新同步数据？')
+      assert.equal(page.data.confirmationContent, '重新从云端核对当前同步空间状态，不会删除任何记录')
       await app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
       await app.advance(200)
       await resyncing
@@ -2086,7 +2013,7 @@ function findRule(css, selector) {
 
 test('bind page reports restored records only after both collections load successfully', async (t) => {
   for (const [label, periods, memories, notice] of [
-    ['restored', { code: 0, data: [{ _id: 'p1' }, { _id: 'p2' }] }, { code: 0, data: [{ _id: 'm1' }] }, '已恢复原来的房间和 3 条记录'],
+    ['restored', { code: 0, data: [{ _id: 'p1' }, { _id: 'p2' }] }, { code: 0, data: [{ _id: 'm1' }] }, '已恢复原来的同步空间和 3 条记录'],
     ['empty', { code: 0, data: [] }, { code: 0, data: [] }, ''],
     ['incomplete', new Error('network down'), { code: 0, data: [{ _id: 'm1' }] }, '']
   ]) {
@@ -2112,8 +2039,12 @@ test('create and join each commit their result and loading false together exactl
             ? action === 'createRoom' ? { code: 0, room: { roomCode: 'ROOM05', status: 'waiting' } } : { code: 0, roomCode: 'ROOM05' }
             : { code: -1, msg: '这次没有完成，请重试' }
         })
-        const page = app.launch(action === 'joinRoom' ? '/pages/bind/bind?roomCode=ROOM05' : '/pages/bind/bind')
+        const page = app.launch('/pages/bind/bind')
         await app.settle()
+        if (action === 'joinRoom') {
+          await app.dispatch(page, 'switchTab', { currentTarget: { dataset: { tab: 'join' } } })
+          await app.dispatch(page, 'onCodeInput', { detail: { value: 'ROOM05' } })
+        }
         const start = page.setDataCalls.length
         await app.dispatch(page, action)
         const frames = page.setDataCalls.slice(start)
@@ -2165,7 +2096,7 @@ test('restored room notice reads periods and memories in parallel without delayi
   const frames = page.setDataCalls.slice(start)
   assert.equal(frames.length, 3)
   assert.equal(frames[1].loading, false)
-  assert.deepEqual(frames[2], { restoredNotice: '已恢复原来的房间和 3 条记录' })
+  assert.deepEqual(frames[2], { restoredNotice: '已恢复原来的同步空间和 3 条记录' })
 })
 
 test('bind hero height shrinks for create, uses a 360rpx baseline for join, and never shifts when errors toggle', async (t) => {
@@ -2247,7 +2178,7 @@ test('bind hero height shrinks for create, uses a 360rpx baseline for join, and 
   // Bound, check-failed, and leave-recovery states use the compact 280rpx hero height.
   assert.equal(heroHeight({ ...page.data, tab: '', bound: true }), '280rpx')
   assert.equal(heroHeight({ ...page.data, tab: '', checkFailed: true, errorMsg: '网络不太稳定，请重试' }), '280rpx')
-  assert.equal(heroHeight({ ...page.data, tab: '', leaveRecoveryNotice: '想回原来的房间，用房间码 ROOM01 加入' }), '280rpx')
+  assert.equal(heroHeight({ ...page.data, tab: '', leaveRecoveryNotice: '如需重新连接，请输入同步码 ROOM01' }), '280rpx')
   assert.equal(visibleAlerts({ ...page.data, tab: 'join', checkFailed: true, errorMsg: '网络不太稳定，请重试' }).length, 1)
   assert.equal(visibleAlerts({ ...page.data, tab: 'create', checkFailed: true, errorMsg: '网络不太稳定，请重试' }).length, 1)
 
@@ -2389,7 +2320,7 @@ test('same-screen unbind guards double-taps, shows a readable in-progress state,
   assert.equal(page.data.unbinding, false)
   assert.equal(page.data.needUnbind, false)
   assert.equal(page.data.errorMsg, '')
-  assert.equal(page.data.leaveRecoveryNotice, '原来的房间已经存起来，点「我来建房间」就能恢复')
+  assert.equal(page.data.leaveRecoveryNotice, '原来的同步空间已归档保存，点「新建同步空间」即可恢复')
 })
 
 test('same-screen unbind cancel, close, mask, drag and system back exit only the sheet with zero cloud writes', async (t) => {

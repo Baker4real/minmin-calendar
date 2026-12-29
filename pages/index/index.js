@@ -11,7 +11,6 @@ const { getViewportMetrics } = require('../../utils/wxWindow')
 const { copyTextToClipboard, readCalendarDensity } = require('../../utils/wxPlatform')
 const roomPresence = require('../../utils/roomPresence')
 const roomSession = require('../../utils/room')
-const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
 const { withPageVisibility } = require('../../utils/pageVisibility')
 const {
   probeReducedMotion,
@@ -196,7 +195,6 @@ const homePage = withPageVisibility({
     syncStatusPhase: 'closed',
     noRoom: false,
     roomStatus: '',
-    partnerInvite: false,
     partnerWelcome: false,
     roomStatusTitle: '',
     roomStatusDesc: '',
@@ -207,7 +205,7 @@ const homePage = withPageVisibility({
   onLoad() {
     this._unloaded = false
     this.refreshReducedMotion()
-    this.syncRoomSharing(false)
+    wx.hideShareMenu()
     // 全应用共用一份 Room 记录（#193）：加载时订阅、卸载时退订，订阅回调只更新渲染数据。
     // 冷显示先保留骨架；已有快照或首次数据到达时才由 onShow / 订阅提交一次整月（#239）。
     this._unsubscribeRecords = roomRecordsSync.subscribe((state, change) => this.renderRecordsSync(state, change))
@@ -215,12 +213,12 @@ const homePage = withPageVisibility({
 
   onShow(recordsState) {
     restoreTabBarOnShow(this)
+    wx.hideShareMenu()
     if (!this._pageViewport) this._pageViewport = readPageViewport()
     // 密度偏好在设置页切换；返回首页（tab onShow）时重读即刻生效，行高按新密度同一次重算。
     // 记录加载在这次调用里同步开始；配对状态随两份列表一起带回，不另查房间（#191）。
     const calendarDensity = readCalendarDensity()
     // 隔日回来时所有日期内容一起更新；同日静默刷新保留当前投影的反馈与动画。
-    this.syncRoomSharing(this.data.partnerInvite && !roomPresence.isPartnerWelcomePending())
     const hasHomeData = recordsState.hasLoadedRecords || this.data.hasLoadedHomeData
       || canShowLocalRecords(recordsState, roomSession.getRoomCode())
     const revealSnapshot = !this.data.hasLoadedHomeData && hasHomeData
@@ -246,23 +244,6 @@ const homePage = withPageVisibility({
     })
   },
 
-  onShareAppMessage() {
-    const { roomStatus } = roomRecordsSync.readCurrentRoom()
-    const roomCode = roomSession.getRoomCode()
-    return buildRoomShareCard({
-      roomCode: this._inviteRoomCode === roomCode && !roomPresence.isPartnerWelcomePending() ? roomCode : '',
-      roomStatus
-    })
-  },
-
-  syncRoomSharing(enabled) {
-    if (this.data.pageHidden) return
-    if (this._shareMenuEnabled === enabled) return
-    this._shareMenuEnabled = enabled
-    if (enabled) wx.showShareMenu({ menus: ['shareAppMessage'] })
-    else wx.hideShareMenu()
-  },
-
   // 首页发起的每次加载都经这里，前台还是静默刷新由共享记录自己判断（#193）
   loadRecords(source) {
     return roomRecordsSync.load(source).then(result => {
@@ -272,38 +253,24 @@ const homePage = withPageVisibility({
   },
 
   // 提示只依据这次加载返回的结果，且只在首页仍在前台时给。创建者 waiting → paired 与加入者共用
-  // 同一个一次性欢迎标记，首页不再弹「TA 已加入」toast；设置页仍保留自己的提示。加载回来时首页已被切走或盖住，
-  // 就既不标记也不把这次变化记为已见，下次首页显示时的加载再带回它、再展示欢迎。显示、下拉、重试共用一次在途
+  // 同一个一次性连接提示标记，首页不再弹 toast；设置页保留自己的提示。加载回来时首页已被切走或盖住，
+  // 就既不标记也不把这次变化记为已见，下次首页显示时的加载再带回它、再展示提示。显示、下拉、重试共用一次在途
   // 加载时由 claimPrompt 只处理一次。
   presentLoadResult(result) {
     if (!result || !result.roomStatus || this.data.pageHidden) return
     if (!roomRecordsSync.claimPrompt(result)) return
     if (roomPresence.rememberRoomStatus(result.roomStatus)) {
       this.revealPendingPartnerWelcome()
-    } else if (result.roomStatus === 'waiting' && !this.data.partnerInvite) {
-      // 这次读取已确认重新进入等待，先前尚未显示的欢迎随之失效。
-      if (this.updateInvitation(result.roomStatus)) {
-        this.commitCalendar(this.withCalendarGeometry({ partnerInvite: true, partnerWelcome: false }))
-      }
     }
   },
 
-  updateInvitation(roomStatus) {
-    // 设置已确认配对时，旧的等待快照不能在静默刷新途中或失败后重新开放邀请。
-    const waiting = roomStatus === 'waiting' && !roomPresence.isPartnerWelcomePending()
-    const roomCode = waiting ? roomSession.getRoomCode() : ''
-    this._inviteRoomCode = canInviteToRoom({ roomCode, roomStatus }) ? roomCode : ''
-    this.syncRoomSharing(Boolean(this._inviteRoomCode))
-    return Boolean(this._inviteRoomCode)
-  },
-
-  // 一次性配对欢迎（issue #149）：日历能显示时才挂上欢迎条，行高同一次 setData 计入它；
-  // 渲染回调确认欢迎条已提交到视图层后才记为看过。骨架屏、失败或未绑定画面时保持待显示。
+  // 一次性多端连接提示（issue #149）：日历能显示时才挂上提示条，行高同一次 setData 计入它；
+  // 渲染回调确认提示条已提交到视图层后才记为看过。骨架屏、失败或未绑定画面时保持待显示。
   revealPendingPartnerWelcome() {
     if (this.data.pageHidden || this.data.partnerWelcome || this.data.roomStatus === 'waiting' || !this.data.hasLoadedHomeData || this.data.noRoom) return
     if (roomRecordsSync.getState().awaitingListedStatus || !roomPresence.isPartnerWelcomePending()) return
     this.commitCalendar(
-      this.withCalendarGeometry({ partnerWelcome: true, partnerInvite: false }),
+      this.withCalendarGeometry({ partnerWelcome: true }),
       () => {
         roomPresence.markPartnerWelcomeSeen()
         this._partnerWelcomeSeen = true
@@ -311,18 +278,15 @@ const homePage = withPageVisibility({
     )
   },
 
-  // 欢迎条只陪第一次显示它的那次停留：已经看过的欢迎条在首页隐藏时收起（画面不可见，不跳动），
+  // 提示条只陪第一次显示它的那次停留：已经看过的提示条在首页隐藏时收起（画面不可见，不跳动），
   // 再回到首页时不再出现，行高同一次 setData 去掉它
   dismissSeenPartnerWelcome() {
     if (!this.data.partnerWelcome || !this._partnerWelcomeSeen) return
     this._partnerWelcomeSeen = false
-    this.commitCalendar(this.withCalendarGeometry({
-      partnerWelcome: false,
-      partnerInvite: Boolean(this._inviteRoomCode)
-    }))
+    this.commitCalendar(this.withCalendarGeometry({ partnerWelcome: false }))
   },
 
-  // 日历几何的唯一出口（issue #153、#272）：改动日期格、密度、顶栏、欢迎条或行内重试行的 setData
+  // 日历几何的唯一出口（issue #153、#272）：改动日期格、密度、顶栏、提示条或行内重试行的 setData
   // 都经这里，用改动后的数据一次求出行高与是否合并信息行，与这些改动同一次提交
   withCalendarGeometry(patch) {
     const next = { ...this.data, ...patch }
@@ -333,7 +297,7 @@ const homePage = withPageVisibility({
         days: next.days,
         density: next.calendarDensity,
         navBarHeightPx: next.navBarHeight,
-        showPartnerWelcome: next.partnerWelcome || next.partnerInvite,
+        showPartnerWelcome: Boolean(next.partnerWelcome),
         showRefreshRetry: next.refreshRetryVisible
       })
     }
@@ -452,7 +416,6 @@ const homePage = withPageVisibility({
       refreshing: state.refreshing || (showLocal && state.loading),
       hasLoadedHomeData: hasHomeData,
       roomStatus: state.roomStatus,
-      partnerInvite: this.updateInvitation(blocked ? '' : state.roomStatus),
       ...(invalidated ? { dayActionBusy: false } : {}),
       ...(showLocal ? roomRecordsSync.refreshRetryFields('all') : state.retry)
     }

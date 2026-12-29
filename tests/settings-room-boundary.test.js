@@ -16,12 +16,12 @@ async function choose(app, page, action = 'confirm') {
   await app.advance(200)
 }
 
-test('Settings resync confirms pairing before Home retries fail and the old invitation stays closed', async t => {
+test('Settings resync confirms pairing before Home retries fail and keeps Home share menu closed', async t => {
   const app = roomApp(t)
   const lists = app.cloud.when('dataOp').reply({ code: 0, data: [], roomStatus: 'waiting' })
   const home = app.launch('/pages/index/index')
   await app.settle()
-  assert.equal(app.share(home).path, '/pages/bind/bind?roomCode=ROOM01')
+  assert.equal(home.onShareAppMessage, undefined)
   app.wx.switchTab({ url: '/pages/settings/settings' })
   const settings = app.currentPage
   await app.settle()
@@ -36,9 +36,9 @@ test('Settings resync confirms pairing before Home retries fail and the old invi
   app.wx.switchTab({ url: '/pages/index/index' })
   await app.settle()
   assert.deepEqual({
-    queued, seen: app.storage.roomStatusSeen, invite: app.rendered(home).partnerInvite, path: app.share(home).path
+    queued, seen: app.storage.roomStatusSeen, roomStatus: app.rendered(home).roomStatus
   }, {
-    queued: 'pending', seen: { roomCode: 'ROOM01', status: 'paired' }, invite: false, path: '/pages/bind/bind'
+    queued: 'pending', seen: { roomCode: 'ROOM01', status: 'paired' }, roomStatus: ''
   })
   assert.equal(app.rendered(home).roomPaired, false)
   assert.deepEqual(app.cloud.calls.map(call => call.name), ['dataOp', 'dataOp', 'getMyRoom', 'getMyRoom', 'dataOp', 'dataOp'])
@@ -49,7 +49,6 @@ test('Settings resync confirms pairing before Home retries fail and the old invi
     assert.equal(app.rendered(home).roomPaired, false)
     assert.equal(app.rendered(home).partnerWelcome, false)
     assert.equal(app.storage.partnerWelcome, 'pending')
-    assert.equal(app.share(home).path, '/pages/bind/bind')
   }
   lists.reply({ code: 0, data: [], roomStatus: 'paired' })
   await home.onPullDownRefresh()
@@ -61,7 +60,7 @@ test('Settings resync confirms pairing before Home retries fail and the old invi
   app.show()
   await app.settle()
   assert.equal(app.rendered(home).partnerWelcome, false)
-  assert.equal(app.share(home).path, '/pages/bind/bind')
+  assert.equal(app.platformCalls.showShareMenu, undefined)
   assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['已重新同步'])
 })
 
@@ -80,23 +79,20 @@ test('Home rejoining an older waiting refresh cannot revoke a newer Settings pai
   const hiddenMenus = app.platformCalls.hideShareMenu.length
   app.wx.switchTab({ url: '/pages/index/index' })
   await app.settle()
-  assert.equal(app.rendered(home).partnerInvite, false)
-  assert.equal(app.platformCalls.hideShareMenu.length, hiddenMenus + 1)
-  assert.equal(app.share(home).path, '/pages/bind/bind')
+  assert.equal(app.rendered(home).roomStatus, '')
+  assert.ok(app.platformCalls.hideShareMenu.length >= hiddenMenus + 1)
   periods.resolve({ code: 0, data: [], roomStatus: 'waiting' })
   await refresh
   await app.settle()
-  assert.equal(app.rendered(home).partnerInvite, false)
+  assert.equal(app.rendered(home).roomStatus, '')
   assert.equal(app.storage.partnerWelcome, 'pending')
-  assert.equal(app.share(home).path, '/pages/bind/bind')
   assert.equal(app.cloud.calls.length, 5)
-  assert.equal(app.platformCalls.hideShareMenu.length, hiddenMenus + 1)
   lists.reply({ code: 0, data: [], roomStatus: 'waiting' })
   await home.onPullDownRefresh()
   await app.settle()
-  assert.equal(app.rendered(home).partnerInvite, true)
+  assert.equal(app.rendered(home).roomStatus, 'waiting')
+  assert.equal(app.rendered(home).partnerInvite, undefined)
   assert.notEqual(app.storage.partnerWelcome, 'pending')
-  assert.equal(app.share(home).path, '/pages/bind/bind?roomCode=ROOM01')
 })
 
 test('a late same-code Settings lookup cannot undo a newer paired list, even when later lists omit status', async t => {
@@ -114,7 +110,7 @@ test('a late same-code Settings lookup cannot undo a newer paired list, even whe
   assert.equal(app.rendered(home).partnerWelcome, true)
   lookup.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
   await app.settle()
-  assert.equal(app.share(settings).path, '/pages/bind/bind')
+  assert.equal(settings.onShareAppMessage, undefined)
   assert.equal(app.storage.roomStatusSeen.status, 'paired')
   lists.reply({ code: 0, data: [] })
   app.hide()
@@ -122,13 +118,12 @@ test('a late same-code Settings lookup cannot undo a newer paired list, even whe
   await app.settle()
   assert.equal(app.rendered(home).roomPaired, true)
   assert.equal(app.rendered(home).partnerWelcome, false)
-  assert.equal(app.share(home).path, '/pages/bind/bind')
 })
 
-test('a Settings answer from before A to B to A cannot restore an old invitation', async t => {
+test('a Settings answer from before A to B to A cannot restore stale waiting state', async t => {
   const app = roomApp(t)
   app.cloud.when('dataOp').reply({ code: 0, data: [] })
-  const home = app.launch('/pages/index/index')
+  app.launch('/pages/index/index')
   await app.settle()
   const lookup = app.cloud.when('getMyRoom').defer()
   app.wx.switchTab({ url: '/pages/settings/settings' })
@@ -143,12 +138,11 @@ test('a Settings answer from before A to B to A cannot restore an old invitation
   await app.settle()
   lookup.resolve({ code: 0, room: { roomCode: 'ROOM01', status: 'waiting' } })
   await app.settle()
-  assert.equal(app.share(settings).path, '/pages/bind/bind')
-  assert.equal(app.share(home).path, '/pages/bind/bind')
+  assert.equal(app.rendered(settings).roomStatus, '')
   assert.equal(app.storage.roomStatusSeen, undefined)
 })
 
-test('conflicting lists cannot authorize invites, authors or a welcome in either order', async t => {
+test('conflicting lists cannot authorize paired state or a welcome in either order', async t => {
   const app = roomApp(t)
   const p = app.cloud.when({ name: 'dataOp', data: { collection: 'periods' } })
   const m = app.cloud.when({ name: 'dataOp', data: { collection: 'memories' } })
@@ -160,8 +154,7 @@ test('conflicting lists cannot authorize invites, authors or a welcome in either
     m.reply({ code: 0, data: [], roomStatus: b })
     await home.onPullDownRefresh()
     await app.settle()
-    assert.equal(app.share(home).path, '/pages/bind/bind')
-    assert.equal(app.rendered(home).partnerInvite, false)
+    assert.equal(app.rendered(home).partnerInvite, undefined)
     assert.equal(app.rendered(home).partnerWelcome, false)
     assert.equal(app.rendered(home).roomPaired, false)
   }
@@ -199,8 +192,9 @@ test('an older Home repair cannot export Room B behind the displayed Settings Ro
   await choose(app, page)
   await fresh
   assert.deepEqual(app.cloud.calls.slice(before).map(call => call.data.roomCode), ['ROOM02', 'ROOM02'])
-  assert.equal(app.files.length, 1)
-  assert.equal(app.platformCalls.shareFileMessage.length, 1)
+  assert.deepEqual(app.files, [])
+  assert.equal(app.platformCalls.shareFileMessage, undefined)
+  assert.equal(app.clipboard.length, 1)
 })
 
 test('queued and anonymous export taps cannot approve B or C after the displayed Room changes', async t => {
@@ -230,7 +224,8 @@ test('queued and anonymous export taps cannot approve B or C after the displayed
   await choose(app, page)
   await request
   assert.deepEqual(app.cloud.calls.slice(1).map(call => call.data.roomCode), ['ROOM03', 'ROOM03'])
-  assert.equal(app.platformCalls.shareFileMessage.length, 1)
+  assert.equal(app.platformCalls.shareFileMessage, undefined)
+  assert.equal(app.clipboard.length, 1)
 })
 
 test('retry after a Room repair requires fresh consent and exports only the repaired Room', async t => {
@@ -243,7 +238,7 @@ test('retry after a Room repair requires fresh consent and exports only the repa
   const request = tapExport(app, page)
   await choose(app, page)
   assert.equal(app.wx.modals[0].confirmText, '重试')
-  assert.deepEqual(app.files, [])
+  assert.deepEqual(app.clipboard, [])
   app.respond('showModal', 0, { confirm: true })
   await app.settle()
   assert.equal(app.rendered(page).confirmationTitle, '导出数据')
@@ -252,7 +247,8 @@ test('retry after a Room repair requires fresh consent and exports only the repa
   await choose(app, page)
   await request
   await app.settle()
-  assert.equal(app.files.length, 1)
+  assert.deepEqual(app.files, [])
+  assert.equal(app.clipboard.length, 1)
   assert.deepEqual(app.cloud.calls.filter(call => call.name === 'dataOp').map(call => call.data.roomCode), ['ROOM01', 'ROOM02', 'ROOM02'])
   assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM02')
 })
@@ -317,11 +313,12 @@ test('an invalid collection is not an empty list and cannot produce a partial ex
   const retry = tapExport(app, page)
   await choose(app, page)
   await retry
-  assert.equal(app.files.length, 1)
-  assert.deepEqual(JSON.parse(app.files[0].data).memories, [])
+  assert.deepEqual(app.files, [])
+  assert.equal(app.clipboard.length, 1)
+  assert.deepEqual(JSON.parse(app.clipboard[0]).memories, [])
 })
 
-test('export stops between lists when the Room changes and never shares a mixed backup', async t => {
+test('export stops between lists when the Room changes and never copies a mixed backup', async t => {
   const app = roomApp(t)
   const periods = app.cloud.when({ name: 'dataOp', data: { collection: 'periods' } }).defer()
   app.cloud.when({ name: 'dataOp', data: { collection: 'memories' } }).reply({ code: 0, data: [{ _id: 'new-memory' }] })
@@ -338,29 +335,24 @@ test('export stops between lists when the Room changes and never shares a mixed 
   assert.deepEqual(app.clipboard, [])
   assert.equal(app.platformCalls.hideLoading.length, 1)
   assert.deepEqual(app.cloud.calls.filter(call => call.name === 'dataOp').map(call => call.data.collection), ['periods'])
-  assert.equal(app.share(page).path, '/pages/bind/bind')
 })
 
-test('share-failure actions from an unbound Room can neither copy nor retry the previous backup', async t => {
-  for (const action of ['copy', 'retry']) {
-    const app = roomApp(t)
-    app.cloud.when('dataOp').reply({ code: 0, data: [{ _id: 'private-record' }] })
-    app.respondNext('shareFileMessage', new Error('shareFileMessage:fail unavailable'))
-    const page = app.launch('/pages/settings/settings')
-    await app.settle()
-    const request = tapExport(app, page)
-    await choose(app, page)
-    assert.equal(app.rendered(page).confirmationTitle, '分享没有完成')
-    assert.match(app.files[0].data, /private-record/)
-    app.wx.removeStorageSync('roomCode')
-    await choose(app, page, action)
-    await request
-    await app.settle()
-    assert.deepEqual(app.clipboard, [])
-    assert.equal(app.platformCalls.shareFileMessage.length, 1)
-    assert.equal(app.rendered(page).roomCode, '')
-    assert.deepEqual(app.wx.toasts, [])
-  }
+test('export clipboard write from an unbound Room is suppressed without toast after Room revocation', async t => {
+  const app = roomApp(t)
+  const memories = app.cloud.when({ name: 'dataOp', data: { collection: 'memories' } }).defer()
+  app.cloud.when({ name: 'dataOp', data: { collection: 'periods' } }).reply({ code: 0, data: [{ _id: 'private-record' }] })
+  const page = app.launch('/pages/settings/settings')
+  await app.settle()
+  const request = tapExport(app, page)
+  await choose(app, page)
+  app.wx.removeStorageSync('roomCode')
+  memories.resolve({ code: 0, data: [] })
+  await request
+  await app.settle()
+  assert.deepEqual(app.clipboard, [])
+  assert.equal(app.platformCalls.shareFileMessage, undefined)
+  assert.equal(app.rendered(page).roomCode, '')
+  assert.deepEqual(app.wx.toasts, [])
 })
 
 test('a late export retry cannot reopen a stale confirmation after leave', async t => {
@@ -425,14 +417,14 @@ test('confirmed leave blocks repeat actions and invitations across show, then re
     assert.equal(app.rendered(page).confirmationMounted, false, event)
   }
   assert.equal(app.storage.roomCode, 'ROOM01')
-  assert.equal(app.share(page).path, '/pages/bind/bind')
+  assert.equal(page.onShareAppMessage, undefined)
   assert.deepEqual(app.clipboard, [])
   assert.deepEqual(app.cloud.calls.map(call => call.name), ['getMyRoom', 'leaveRoom'])
   leaving.resolve({ code: -1, msg: '解除绑定失败，请稍后重试' })
   await request
   await app.settle()
   assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM01')
-  assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM01')
+  assert.equal(app.rendered(page).roomMemberLabel, '单端使用')
   await app.dispatch(page, 'copyRoomCode')
   assert.deepEqual(app.clipboard, ['ROOM01'])
   const retry = app.dispatch(page, 'unbind')
@@ -532,7 +524,7 @@ test('an old leave response cannot clear a new Room or send its member back to B
   app.failNavigation('reLaunch', false)
   assert.equal(app.currentPage, page)
   assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM02')
-  assert.equal(app.share(page).path, '/pages/bind/bind')
+  assert.equal(app.rendered(page).roomStatus, '')
   assert.deepEqual(app.wx.toasts, [])
   app.cloud.when('getMyRoom').reply({ code: 0, room: null })
   app.wx.removeStorageSync('roomCode')
@@ -559,20 +551,19 @@ test('a rejected leave for a previous Room cannot revive its credential or invit
   assert.deepEqual(app.wx.toasts, [])
 })
 
-test('a stale settings card cannot share or copy its old Room after local revocation', async t => {
+test('a stale settings card cannot copy its old Room after local revocation', async t => {
   const app = roomApp(t)
   const page = app.launch('/pages/settings/settings')
   await app.settle()
-  assert.equal(app.share(page).path, '/pages/bind/bind?roomCode=ROOM01')
+  assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM01')
   app.wx.removeStorageSync('roomCode')
-  assert.equal(app.share(page).path, '/pages/bind/bind')
   await app.dispatch(page, 'copyRoomCode')
   await app.settle()
   assert.deepEqual(app.clipboard, [])
   assert.equal(app.rendered(page).roomCodeDisplay, '未绑定')
 })
 
-test('a late successful lookup after switching Rooms never restores the old credential or invitation', async t => {
+test('a late successful lookup after switching Rooms never restores the old credential', async t => {
   const app = roomApp(t)
   const lookup = app.cloud.when('getMyRoom').defer()
   const page = app.launch('/pages/settings/settings')
@@ -582,7 +573,7 @@ test('a late successful lookup after switching Rooms never restores the old cred
   await app.settle()
   assert.equal(app.storage.roomCode, 'ROOM02')
   assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM02')
-  assert.equal(app.share(page).path, '/pages/bind/bind')
+  assert.equal(app.rendered(page).roomStatus, '')
   await app.dispatch(page, 'copyRoomCode')
   assert.deepEqual(app.clipboard, ['ROOM02'])
 })
@@ -653,6 +644,6 @@ test('a leave confirmation opened for a previous Room cannot revoke the new memb
   await app.settle()
   assert.deepEqual(app.cloud.calls.map(call => call.name), ['getMyRoom'])
   assert.equal(app.rendered(page).roomCodeDisplay, 'ROOM02')
-  assert.equal(app.share(page).path, '/pages/bind/bind')
+  assert.equal(app.rendered(page).roomStatus, '')
   assert.deepEqual(app.wx.toasts, [])
 })

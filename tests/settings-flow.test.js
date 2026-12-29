@@ -2,16 +2,11 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const test = require('node:test')
 const { readSource } = require('./sourceFiles')
-const { evaluateWxmlExpression, wxmlElementTree, wxmlOpeningTags } = require('./wxmlTemplate')
+const { wxmlElementTree, wxmlOpeningTags } = require('./wxmlTemplate')
 
-let settingsFlow = {}
-try {
-  settingsFlow = require('../utils/settingsFlow')
-} catch (error) {
-  settingsFlow = {}
-}
+const settingsFlow = require('../utils/settingsFlow')
 
-test('copyRoomCode copies a bound room code and reports success feedback', async () => {
+test('copyRoomCode copies a bound sync code and reports success feedback', async () => {
   assert.equal(typeof settingsFlow.copyRoomCode, 'function')
 
   const env = createFakeSettingsEnv()
@@ -23,7 +18,7 @@ test('copyRoomCode copies a bound room code and reports success feedback', async
 
   assert.deepEqual(result, { kind: 'success', roomCode: 'ROOM01' })
   assert.deepEqual(env.wx.clipboardCalls, ['ROOM01'])
-  assert.deepEqual(env.wx.toasts, [{ title: '房间码已复制' }])
+  assert.deepEqual(env.wx.toasts, [{ title: '同步码已复制' }])
 })
 
 test('copyRoomCode normalizes casing and surrounding whitespace before copying', async () => {
@@ -36,7 +31,7 @@ test('copyRoomCode normalizes casing and surrounding whitespace before copying',
 
   assert.deepEqual(result, { kind: 'success', roomCode: 'ROOM01' })
   assert.deepEqual(env.wx.clipboardCalls, ['ROOM01'])
-  assert.deepEqual(env.wx.toasts, [{ title: '房间码已复制' }])
+  assert.deepEqual(env.wx.toasts, [{ title: '同步码已复制' }])
 })
 
 test('copyRoomCode leaves unbound states untouched and returns an explicit outcome', async () => {
@@ -57,8 +52,8 @@ test('copyRoomCode leaves unbound states untouched and returns an explicit outco
   assert.deepEqual(unboundResult, { kind: 'unbound' })
   assert.deepEqual(env.wx.clipboardCalls, [])
   assert.deepEqual(env.wx.toasts, [
-    { title: '请先绑定房间', icon: 'none' },
-    { title: '请先绑定房间', icon: 'none' }
+    { title: '请先连接同步空间', icon: 'none' },
+    { title: '请先连接同步空间', icon: 'none' }
   ])
 })
 
@@ -75,238 +70,106 @@ test('copyRoomCode returns copy-failed when clipboard api is unavailable', async
   )
 })
 
-test('exportRecordsAsJson keeps the JSON shape, writes the backup file, and shares it first', async () => {
+test('exportRecordsAsJson whitelists structured fields, copies JSON directly to clipboard, and never touches file share APIs', async () => {
   assert.equal(typeof settingsFlow.exportRecordsAsJson, 'function')
 
   const env = createFakeSettingsEnv()
   const client = createFakeRoomDataClient({
-    periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' }],
-    memories: [{ _id: 'm1', date: '2026-06-03', note: 'movie' }]
+    periods: [{
+      _id: 'p1',
+      startDate: '2026-06-01',
+      endDate: '2026-06-05',
+      status: 'known-end',
+      duration: 5,
+      flow: 'normal',
+      symptoms: ['cramps'],
+      note: '遗留经期备注',
+      createdByMe: true,
+      extraSecret: 'drop-me'
+    }],
+    memories: [{
+      _id: 'm1',
+      date: '2026-06-03',
+      note: '遗留欢乐时光正文',
+      createdByMe: false,
+      roomCode: 'ROOM01'
+    }]
   })
 
   const result = await settingsFlow.exportRecordsAsJson({
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirm: env.wx.confirm
   })
 
-  assert.equal(result.kind, 'shared')
-  assert.equal(result.filePath, '/tmp/user-data/minmin-calendar-backup.json')
+  assert.deepEqual(result, { kind: 'copied' })
   assert.deepEqual(env.wx.loadingCalls, [{ title: '导出中...' }])
   assert.equal(env.wx.hideLoadingCalls, 1)
-  assert.deepEqual(env.wx.shareCalls, ['/tmp/user-data/minmin-calendar-backup.json'])
-  assert.deepEqual(env.wx.clipboardCalls, [])
+  assert.equal(env.wx.fsRequested, false, 'clipboard export must not call getFileSystemManager')
+  assert.deepEqual(env.wx.shareCalls, [], 'clipboard export must never call shareFileMessage')
+  assert.deepEqual(env.wx.confirmations, [], 'clipboard export must never open a share-failure panel')
   assert.deepEqual(env.wx.actionSheets, [])
-  assert.deepEqual(env.wx.toasts, [{ title: '导出成功' }])
+  assert.deepEqual(env.wx.toasts, [{ title: '已复制到剪贴板' }])
   assert.deepEqual(client.calls, [
     { action: 'list', collection: 'periods' },
     { action: 'list', collection: 'memories' }
   ])
-
-  assert.equal(env.fs.writes.length, 1)
-  assert.equal(env.fs.writes[0].path, '/tmp/user-data/minmin-calendar-backup.json')
-  assert.equal(env.fs.writes[0].encoding, 'utf8')
-  assert.deepEqual(JSON.parse(env.fs.writes[0].data), {
-    exportTime: '2026-06-26T08:00:00.000Z',
-    periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' }],
-    memories: [{ _id: 'm1', date: '2026-06-03', note: 'movie' }]
-  })
-})
-
-// issue #150：分享失败只返回可识别结果，由用户在「重试分享／复制成文字／取消」里明确选择；
-// 只有显式选「复制成文字」才调用剪贴板 API；共享面板的取消结果不写剪贴板。
-const SHARE_FAILURE = { errMsg: 'shareFileMessage:fail system error' }
-const BACKUP_PATH = '/tmp/user-data/minmin-calendar-backup.json'
-
-test('exportRecordsAsJson returns a recognizable share failure and leaves the clipboard alone when the user cancels the choice', async () => {
-  assert.equal(typeof settingsFlow.exportRecordsAsJson, 'function')
-
-  const env = createFakeSettingsEnv({ shareError: SHARE_FAILURE })
-  const client = createFakeRoomDataClient({
-    periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' }],
-    memories: [{ _id: 'm1', date: '2026-06-03', note: 'movie' }]
-  })
-
-  const promise = settingsFlow.exportRecordsAsJson({
-    wx: env.wx,
-    cloud: { createRoomDataClient: () => client },
-    now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
-    confirm: env.wx.confirm
-  })
-
-  await waitForAsyncTurn()
-  assert.equal(env.wx.confirmations.length, 1, 'a failed share asks the user what to do next')
-  assert.deepEqual(env.wx.confirmations[0], {
-    name: '分享没有完成',
-    title: '分享没有完成',
-    content: '选「复制成文字」会把全部经期和欢乐时光放进剪贴板',
-    actions: [
-      { id: 'retry', text: '重试分享', kind: 'primary' },
-      { id: 'copy', text: '复制成文字', kind: 'secondary' },
-      { id: 'cancel', text: '取消', kind: 'secondary' }
-    ]
-  })
-  assert.deepEqual(env.wx.actionSheets, [])
-  assert.deepEqual(env.wx.clipboardCalls, [], 'a failed share must not copy anything on its own')
-  assert.deepEqual(env.wx.toasts, [])
-
-  env.wx.tapConfirmation(null)
-  const result = await promise
-
-  assert.deepEqual(result, { kind: 'share-failed', filePath: BACKUP_PATH })
-  assert.equal(env.wx.hideLoadingCalls, 1)
-  assert.deepEqual(env.wx.shareCalls, [BACKUP_PATH])
-  assert.deepEqual(env.wx.clipboardCalls, [], 'cancelling the choice must not copy')
-  assert.deepEqual(env.wx.toasts, [], 'cancelling the choice must not claim anything was copied')
-  assert.deepEqual(env.wx.modals, [])
-})
-
-test('exportRecordsAsJson copies the full export JSON only after the user explicitly chooses 复制成文字', async () => {
-  const env = createFakeSettingsEnv({ shareError: SHARE_FAILURE })
-  const client = createFakeRoomDataClient({
-    periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' }],
-    memories: [{ _id: 'm1', date: '2026-06-03', note: 'movie' }]
-  })
-
-  const promise = settingsFlow.exportRecordsAsJson({
-    wx: env.wx,
-    cloud: { createRoomDataClient: () => client },
-    now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
-    confirm: env.wx.confirm
-  })
-
-  await waitForAsyncTurn()
-  assert.equal(env.wx.confirmations.length, 1)
-  assert.deepEqual(env.wx.clipboardCalls, [], 'nothing is copied before the explicit choice')
-
-  env.wx.tapConfirmation('copy')
-  const result = await promise
-
-  assert.deepEqual(result, { kind: 'copied', filePath: BACKUP_PATH })
   assert.equal(env.wx.clipboardCalls.length, 1)
+  assert.doesNotMatch(env.wx.clipboardCalls[0], /遗留|createdByMe|extraSecret|ROOM01/)
   assert.deepEqual(JSON.parse(env.wx.clipboardCalls[0]), {
     exportTime: '2026-06-26T08:00:00.000Z',
-    periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' }],
-    memories: [{ _id: 'm1', date: '2026-06-03', note: 'movie' }]
+    periods: [{
+      _id: 'p1',
+      startDate: '2026-06-01',
+      endDate: '2026-06-05',
+      status: 'known-end',
+      duration: 5,
+      flow: 'normal',
+      symptoms: ['cramps']
+    }],
+    memories: [{
+      _id: 'm1',
+      date: '2026-06-03'
+    }]
   })
-  assert.deepEqual(env.wx.toasts, [{ title: '已复制到剪贴板' }])
-  assert.deepEqual(env.wx.modals, [], 'the explicit copy asks no second confirmation')
-  assert.deepEqual(env.wx.shareCalls, [BACKUP_PATH])
 })
 
-test('exportRecordsAsJson shares the same backup again on 重试分享 and offers the choice again while sharing keeps failing', async () => {
+test('exportRecordsAsJson reports a failed clipboard write as copy-failed without claiming success', async () => {
   const env = createFakeSettingsEnv({
-    shareError: call => (call < 3 ? SHARE_FAILURE : null)
-  })
-  const client = createFakeRoomDataClient({
-    periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' }],
-    memories: []
-  })
-
-  const promise = settingsFlow.exportRecordsAsJson({
-    wx: env.wx,
-    cloud: { createRoomDataClient: () => client },
-    now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
-    confirm: env.wx.confirm
-  })
-
-  await waitForAsyncTurn()
-  env.wx.tapConfirmation('retry')
-  await waitForAsyncTurn()
-  assert.equal(env.wx.confirmations.length, 2, 'a failed retry offers the same choice again')
-  assert.deepEqual(env.wx.confirmations[1].actions.map(action => action.text), ['重试分享', '复制成文字', '取消'])
-
-  env.wx.tapConfirmation('retry')
-  const result = await promise
-
-  assert.deepEqual(result, { kind: 'shared', filePath: BACKUP_PATH })
-  assert.deepEqual(env.wx.shareCalls, [BACKUP_PATH, BACKUP_PATH, BACKUP_PATH])
-  assert.equal(env.fs.writes.length, 1, 'retrying shares the file already written')
-  assert.deepEqual(client.calls, [
-    { action: 'list', collection: 'periods' },
-    { action: 'list', collection: 'memories' }
-  ], 'retrying the share does not reload the records')
-  assert.deepEqual(env.wx.clipboardCalls, [])
-  assert.deepEqual(env.wx.toasts, [{ title: '导出成功' }])
-})
-
-test('exportRecordsAsJson treats a missing share api as a share failure and never copies on its own', async () => {
-  const env = createFakeSettingsEnv()
-  delete env.wx.shareFileMessage
-  const client = createFakeRoomDataClient({ periods: [], memories: [] })
-
-  const promise = settingsFlow.exportRecordsAsJson({
-    wx: env.wx,
-    cloud: { createRoomDataClient: () => client },
-    now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
-    confirm: env.wx.confirm
-  })
-
-  await waitForAsyncTurn()
-  assert.equal(env.wx.confirmations.length, 1)
-  assert.deepEqual(env.wx.clipboardCalls, [])
-
-  env.wx.tapConfirmation(null)
-
-  assert.deepEqual(await promise, { kind: 'share-failed', filePath: BACKUP_PATH })
-  assert.deepEqual(env.wx.clipboardCalls, [])
-  assert.deepEqual(env.wx.toasts, [])
-})
-
-test('exportRecordsAsJson reports a failed explicit copy as a copy failure without claiming the JSON was copied', async () => {
-  const env = createFakeSettingsEnv({
-    shareError: SHARE_FAILURE,
     clipboardError: { errMsg: 'setClipboardData:fail system error' }
   })
   const client = createFakeRoomDataClient({ periods: [], memories: [] })
-
-  const promise = settingsFlow.exportRecordsAsJson({
-    wx: env.wx,
-    cloud: { createRoomDataClient: () => client },
-    now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
-    confirm: env.wx.confirm
-  })
-
-  await waitForAsyncTurn()
-  env.wx.tapConfirmation('copy')
-
-  assert.deepEqual(await promise, { kind: 'copy-failed', filePath: BACKUP_PATH })
-  assert.equal(env.wx.clipboardCalls.length, 1)
-  assert.deepEqual(env.wx.toasts, [{ title: '复制失败', icon: 'error' }])
-})
-
-test('exportRecordsAsJson leaves the clipboard untouched and silent when the user cancels the share panel', async () => {
-  assert.equal(typeof settingsFlow.exportRecordsAsJson, 'function')
-
-  const env = createFakeSettingsEnv({
-    shareError: { errMsg: 'shareFileMessage:fail cancel' }
-  })
-  const client = createFakeRoomDataClient({
-    periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' }],
-    memories: [{ _id: 'm1', date: '2026-06-03', note: 'movie' }]
-  })
 
   const result = await settingsFlow.exportRecordsAsJson({
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirm: env.wx.confirm
   })
 
-  assert.equal(result.kind, 'cancelled')
+  assert.equal(result.kind, 'copy-failed')
   assert.equal(env.wx.hideLoadingCalls, 1)
-  assert.deepEqual(env.wx.shareCalls, ['/tmp/user-data/minmin-calendar-backup.json'])
-  assert.deepEqual(env.wx.clipboardCalls, [], 'cancelling the share must not rewrite the clipboard')
-  assert.deepEqual(env.wx.toasts, [], 'cancelling the share must not claim the export was copied')
-  assert.deepEqual(env.wx.actionSheets, [], 'cancelling the share panel ends the export without a follow-up choice')
+  assert.equal(env.wx.clipboardCalls.length, 1)
+  assert.deepEqual(env.wx.shareCalls, [])
+  assert.deepEqual(env.wx.toasts, [{ title: '复制失败', icon: 'error' }])
+})
+
+test('exportRecordsAsJson reports unavailable clipboard cleanly without throwing', async () => {
+  const env = createFakeSettingsEnv()
+  delete env.wx.setClipboardData
+  const client = createFakeRoomDataClient({ periods: [], memories: [] })
+
+  const result = await settingsFlow.exportRecordsAsJson({
+    wx: env.wx,
+    cloud: { createRoomDataClient: () => client },
+    now: () => '2026-06-26T08:00:00.000Z',
+    confirm: env.wx.confirm
+  })
+
+  assert.deepEqual(result, { kind: 'copy-failed', message: '剪贴板不可用' })
+  assert.equal(env.wx.hideLoadingCalls, 1)
+  assert.deepEqual(env.wx.toasts, [{ title: '复制失败', icon: 'error' }])
 })
 
 test('exportRecordsAsJson surfaces a retry action and retries the export when the user confirms', async () => {
@@ -334,7 +197,7 @@ test('exportRecordsAsJson surfaces a retry action and retries the export when th
       memoriesCalls += 1
       return {
         kind: 'success',
-        data: [{ _id: 'm1', date: '2026-06-03', note: 'movie' }]
+        data: [{ _id: 'm1', date: '2026-06-03', note: 'legacy' }]
       }
     }
   })
@@ -343,7 +206,6 @@ test('exportRecordsAsJson surfaces a retry action and retries the export when th
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirm: env.wx.confirm
   })
 
@@ -352,10 +214,10 @@ test('exportRecordsAsJson surfaces a retry action and retries the export when th
 
   const result = await env.wx.resolveModal(true, promise)
 
-  assert.equal(result.kind, 'shared')
+  assert.deepEqual(result, { kind: 'copied' })
   assert.equal(env.wx.hideLoadingCalls, 2)
-  assert.deepEqual(env.wx.toasts, [{ title: '导出成功' }])
-  assert.equal(env.fs.writes.length, 1)
+  assert.deepEqual(env.wx.toasts, [{ title: '已复制到剪贴板' }])
+  assert.equal(env.wx.clipboardCalls.length, 1)
   assert.equal(periodsCalls, 2)
   assert.equal(memoriesCalls, 1)
 })
@@ -375,8 +237,7 @@ test('exportRecordsAsJson returns retry fallback when wx is null', async () => {
   const result = await settingsFlow.exportRecordsAsJson({
     wx: null,
     cloud: { createRoomDataClient: () => client },
-    now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data'
+    now: () => '2026-06-26T08:00:00.000Z'
   })
 
   assert.deepEqual(result, fallback)
@@ -398,15 +259,14 @@ test('exportRecordsAsJson returns retry fallback when modal and toast are unavai
   const result = await settingsFlow.exportRecordsAsJson({
     wx: {},
     cloud: { createRoomDataClient: () => client },
-    now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data'
+    now: () => '2026-06-26T08:00:00.000Z'
   })
 
   assert.deepEqual(result, fallback)
   assert.deepEqual(client.calls, [{ action: 'list', collection: 'periods' }])
 })
 
-test('exportRecordsAsJson stops before writing when memories fail after periods load', async () => {
+test('exportRecordsAsJson stops before copying when memories fail after periods load', async () => {
   assert.equal(typeof settingsFlow.exportRecordsAsJson, 'function')
 
   const env = createFakeSettingsEnv()
@@ -433,7 +293,6 @@ test('exportRecordsAsJson stops before writing when memories fail after periods 
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirm: env.wx.confirm
   })
 
@@ -441,17 +300,16 @@ test('exportRecordsAsJson stops before writing when memories fail after periods 
   assert.equal(env.wx.modals.length, 1)
   assert.equal(env.wx.modals[0].title, '导出失败')
   assert.equal(env.wx.modals[0].content, '导出失败，请检查网络')
-  assert.deepEqual(env.fs.writes, [])
   assert.deepEqual(env.wx.shareCalls, [])
   assert.deepEqual(env.wx.clipboardCalls, [])
 
   const result = await env.wx.resolveModal(true, promise)
 
-  assert.equal(result.kind, 'shared')
+  assert.deepEqual(result, { kind: 'copied' })
   assert.equal(periodsCalls, 2)
   assert.equal(memoriesCalls, 2)
-  assert.deepEqual(env.wx.toasts, [{ title: '导出成功' }])
-  assert.equal(env.fs.writes.length, 1)
+  assert.deepEqual(env.wx.toasts, [{ title: '已复制到剪贴板' }])
+  assert.equal(env.wx.clipboardCalls.length, 1)
 })
 
 test('exportRecordsAsJson treats malformed collection outcomes as export failures', async () => {
@@ -468,7 +326,6 @@ test('exportRecordsAsJson treats malformed collection outcomes as export failure
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirm: env.wx.confirm
   })
 
@@ -477,11 +334,11 @@ test('exportRecordsAsJson treats malformed collection outcomes as export failure
     message: '导出失败'
   })
   assert.equal(env.wx.hideLoadingCalls, 1)
-  assert.deepEqual(env.fs.writes, [])
+  assert.deepEqual(env.wx.clipboardCalls, [])
   assert.deepEqual(env.wx.toasts, [{ title: '导出失败', icon: 'none' }])
 })
 
-test('exportRecordsAsJson keeps repaired room export failures on the export retry copy', async () => {
+test('exportRecordsAsJson keeps repaired sync export failures on the export retry copy', async () => {
   assert.equal(typeof settingsFlow.exportRecordsAsJson, 'function')
 
   const env = createFakeSettingsEnv()
@@ -509,22 +366,21 @@ test('exportRecordsAsJson keeps repaired room export failures on the export retr
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirm: env.wx.confirm
   })
 
   await waitForAsyncTurn()
   assert.equal(env.wx.modals.length, 1)
-  assert.equal(env.wx.modals[0].title, '已重新连上房间')
-  assert.equal(env.wx.modals[0].content, '房间状态已更新，请重试导出')
+  assert.equal(env.wx.modals[0].title, '已重新连上同步空间')
+  assert.equal(env.wx.modals[0].content, '同步状态已更新，请重试导出')
   assert.equal(env.wx.modals[0].confirmText, '重试')
 
   const result = await env.wx.resolveModal(true, promise)
 
-  assert.equal(result.kind, 'shared')
+  assert.deepEqual(result, { kind: 'copied' })
   assert.equal(periodsCalls, 2)
   assert.equal(env.wx.hideLoadingCalls, 2)
-  assert.deepEqual(env.wx.toasts, [{ title: '导出成功' }])
+  assert.deepEqual(env.wx.toasts, [{ title: '已复制到剪贴板' }])
 })
 
 test('exportRecordsAsJson offers to rebind when the room cache is stale and cannot be repaired', async () => {
@@ -548,7 +404,6 @@ test('exportRecordsAsJson offers to rebind when the room cache is stale and cann
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirm: env.wx.confirm
   })
 
@@ -569,7 +424,7 @@ test('exportRecordsAsJson offers to rebind when the room cache is stale and cann
   assert.equal(env.wx.hideLoadingCalls, 1)
   assert.deepEqual(env.wx.navigateToCalls, [{ url: '/pages/bind/bind' }])
   assert.deepEqual(env.wx.toasts, [])
-  assert.equal(env.fs.writes.length, 0)
+  assert.deepEqual(env.wx.clipboardCalls, [])
 })
 
 test('exportRecordsAsJson keeps room repair retryable failures on the retry path', async () => {
@@ -582,7 +437,7 @@ test('exportRecordsAsJson keeps room repair retryable failures on the retry path
       roomCode: 'ROOM01',
       repair: {
         kind: 'retryable-failure',
-        message: '同步房间状态失败：network down'
+        message: '同步状态获取失败：network down'
       }
     },
     memories: []
@@ -592,13 +447,12 @@ test('exportRecordsAsJson keeps room repair retryable failures on the retry path
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirm: env.wx.confirm
   })
 
   await waitForAsyncTurn()
   assert.equal(env.wx.modals.length, 1)
-  assert.equal(env.wx.modals[0].title, '房间同步失败')
+  assert.equal(env.wx.modals[0].title, '同步空间核对失败')
   assert.equal(env.wx.modals[0].content, '网络不太稳定，请重试')
   assert.doesNotMatch(env.wx.modals[0].content, /network down/)
   assert.equal(env.wx.modals[0].confirmText, '重试')
@@ -610,35 +464,33 @@ test('exportRecordsAsJson keeps room repair retryable failures on the retry path
     roomCode: 'ROOM01',
     repair: {
       kind: 'retryable-failure',
-      message: '同步房间状态失败：network down'
+      message: '同步状态获取失败：network down'
     }
   })
   assert.equal(env.wx.hideLoadingCalls, 1)
   assert.deepEqual(env.wx.navigateToCalls, [])
   assert.deepEqual(env.wx.toasts, [])
-  assert.equal(env.fs.writes.length, 0)
+  assert.deepEqual(env.wx.clipboardCalls, [])
 })
 
-test('exportRecordsAsJson hides loading and reports export failure when file writing throws', async () => {
+test('exportRecordsAsJson hides loading and reports export failure when serialization throws', async () => {
   assert.equal(typeof settingsFlow.exportRecordsAsJson, 'function')
 
-  const env = createFakeSettingsEnv({ writeError: new Error('disk full') })
+  const env = createFakeSettingsEnv()
   const client = createFakeRoomDataClient({
-    periods: [{ _id: 'p1', startDate: '2026-06-01', endDate: '2026-06-05' }],
-    memories: [{ _id: 'm1', date: '2026-06-03', note: 'movie' }]
+    periods: [{ _id: 'p1', startDate: '2026-06-01', duration: BigInt(5) }],
+    memories: []
   })
 
   const result = await settingsFlow.exportRecordsAsJson({
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirm: env.wx.confirm
   })
 
   assert.equal(result.kind, 'export-failed')
   assert.equal(result.message, '这次没有完成，请重试')
-  assert.doesNotMatch(result.message, /disk full/)
   assert.equal(env.wx.hideLoadingCalls, 1)
   assert.deepEqual(env.wx.toasts, [{ title: '导出失败', icon: 'error' }])
   assert.deepEqual(env.wx.shareCalls, [])
@@ -648,11 +500,6 @@ test('exportRecordsAsJson hides loading and reports export failure when file wri
 test('exportRecordsAsJson reports export failure when toast is unavailable', async () => {
   assert.equal(typeof settingsFlow.exportRecordsAsJson, 'function')
 
-  const fs = {
-    writeFileSync() {
-      throw new Error('disk full')
-    }
-  }
   const wxApi = {
     loadingCalls: [],
     hideLoadingCalls: 0,
@@ -661,21 +508,17 @@ test('exportRecordsAsJson reports export failure when toast is unavailable', asy
     },
     hideLoading() {
       this.hideLoadingCalls += 1
-    },
-    getFileSystemManager() {
-      return fs
     }
   }
   const client = createFakeRoomDataClient({
-    periods: [{ _id: 'p1' }],
+    periods: [{ _id: 'p1', duration: BigInt(1) }],
     memories: []
   })
 
   const result = await settingsFlow.exportRecordsAsJson({
     wx: wxApi,
     cloud: { createRoomDataClient: () => client },
-    now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data'
+    now: () => '2026-06-26T08:00:00.000Z'
   })
 
   assert.deepEqual(result, {
@@ -686,19 +529,19 @@ test('exportRecordsAsJson reports export failure when toast is unavailable', asy
   assert.equal(wxApi.hideLoadingCalls, 1)
 })
 
-test('leaveRoom shared panel explains paired, waiting and unknown consequences exactly', async () => {
+test('leaveRoom shared panel explains paired, waiting and unknown consequences in neutral sync copy', async () => {
   const cases = [
     {
       roomStatus: 'paired',
-      content: '解除后你这边看不到这本日历；记录留在房间里，TA 照常能看。想回来，用房间码 ROOM01 重新加入'
+      content: '解除后本设备将不再显示这本日历；记录仍保留在云端，另一端照常同步。如需重新连接，输入同步码 ROOM01 即可'
     },
     {
       roomStatus: 'waiting',
-      content: '房间里只有你。解除后房间会存起来，记录不删；之后在绑定页点「我来建房间」就能恢复原来的房间和记录'
+      content: '当前仅本设备使用。解除后云端同步空间会归档保存，记录不会删除；之后点「新建同步空间」即可恢复原来的同步空间和记录'
     },
     {
       roomStatus: '',
-      content: '解除后你这边看不到这本日历，记录不会删除。TA 还在房间里时，用房间码 ROOM01 加入；房间里只剩你时，在绑定页点「我来建房间」恢复'
+      content: '解除后本设备将不再显示这本日历，记录不会删除。另一端仍保持连接时，可用同步码 ROOM01 重新连接；仅剩本设备时，点「新建同步空间」恢复'
     }
   ]
   for (const { roomStatus, content } of cases) {
@@ -738,8 +581,8 @@ test('leaveRoom shared panel explains paired, waiting and unknown consequences e
 
 test('leaveRoom hands the archive result and original code to Bind in memory without storage', async () => {
   for (const [archivedCount, recoveryText] of [
-    [1, '原来的房间已经存起来，点「我来建房间」就能恢复'],
-    [0, '想回原来的房间，用房间码 ROOM01 加入']
+    [1, '原来的同步空间已归档保存，点「新建同步空间」即可恢复'],
+    [0, '如需重新连接，请输入同步码 ROOM01']
   ]) {
     const wx = {
       reads: 0,
@@ -785,9 +628,9 @@ test('confirmResync presents the exact shared-sheet choice and maps every non-co
   })
   assert.deepEqual(confirmed, { kind: 'confirmed' })
   assert.deepEqual(panels, [{
-    name: '重新同步房间',
-    title: '重新同步房间？',
-    content: '重新从云端读一次你所在的房间，不会删除任何记录',
+    name: '重新同步数据',
+    title: '重新同步数据？',
+    content: '重新从云端核对当前同步空间状态，不会删除任何记录',
     actions: [
       { id: 'confirm', text: '重新同步', kind: 'primary' },
       { id: 'cancel', text: '取消', kind: 'secondary' }
@@ -797,7 +640,7 @@ test('confirmResync presents the exact shared-sheet choice and maps every non-co
   assert.deepEqual(await settingsFlow.confirmResync({}), { kind: 'cancelled' })
 })
 
-test('clearLocalCache only clears the local room cache, never leaves the shared room, and re-resolves the active room', async () => {
+test('clearLocalCache only clears the local room cache, never leaves the sync space, and re-resolves the active room', async () => {
   assert.equal(typeof settingsFlow.clearLocalCache, 'function')
 
   const env = createFakeSettingsEnv()
@@ -870,17 +713,15 @@ test('clearLocalCache keeps the unbound state when re-resolution finds no room',
   assert.deepEqual(env.wx.toasts, [{ title: '已重新同步' }])
 })
 
-// Settings page behavior is covered through the shared platform in settings-page.test.js.
-
-test('settings labels local resync as an ordinary action', () => {
+test('settings labels local resync as an ordinary action with neutral copy', () => {
   const wxml = readPageFile('pages/settings/settings.wxml')
-  assert.match(wxml, /aria-label="重新同步房间"/)
-  assert.match(wxml, />重新同步房间<\//)
-  assert.doesNotMatch(wxml, /清除本地数据/)
+  assert.match(wxml, /aria-label="重新同步数据"/)
+  assert.match(wxml, />重新同步数据<\//)
+  assert.doesNotMatch(wxml, /清除本地数据|重新同步房间/)
   assert.doesNotMatch(wxml, /bindtap="clearData"[^>]*danger/)
 })
 
-test('confirmExport presents the exact shared-sheet explanation and confirmed result', async () => {
+test('confirmExport presents neutral structured clipboard backup explanation and confirmed result', async () => {
   assert.equal(typeof settingsFlow.confirmExport, 'function')
   const panels = []
   const result = await settingsFlow.confirmExport({
@@ -893,7 +734,7 @@ test('confirmExport presents the exact shared-sheet explanation and confirmed re
   assert.deepEqual(panels, [{
     name: '导出数据',
     title: '导出数据',
-    content: '会导出全部经期和欢乐时光。建议发到「文件传输助手」保存。目前还不能导入恢复。',
+    content: '会将全部结构化经期和欢乐时光打点记录复制到剪贴板，便于自行备份保存。目前还不能导入恢复。',
     actions: [
       { id: 'confirm', text: '开始导出', kind: 'primary' },
       { id: 'cancel', text: '取消', kind: 'secondary' }
@@ -930,23 +771,21 @@ test('settings about group shows the version once and opens a short help sheet',
   assert.match(wxml, /aria-label="关闭使用说明"/)
 })
 
-test('settings runtime proof follows the preference group and checks both invite states', async () => {
+test('settings runtime proof follows the preference group and requires zero invite controls', async () => {
   const { verifySettingsSurface } = await import('./tools/aestheticRuntimeProof.mjs')
   const markup = readPageFile('pages/settings/settings.wxml')
   const walk = node => [node, ...node.children.flatMap(walk)]
   const tags = wxmlElementTree(markup).flatMap(walk)
-  const invite = tags.find(tag => tag.classes.includes('settings-share-invite'))
+  assert.equal(tags.some(tag => tag.classes.includes('settings-share-invite') || tag.attrs['open-type'] === 'share'), false)
   const preferences = tags.filter(tag => tag.classes.includes('settings-preferences'))
   const blocks = preferences.flatMap(walk)
   const count = name => blocks.filter(tag => tag.classes.includes(name)).length
   for (const roomStatus of ['paired', 'waiting']) {
-    const visible = Boolean(evaluateWxmlExpression(invite.attrs['wx:if'].slice(2, -2), { roomCode: 'ABC123', roomStatus }))
-    const counts = { preferences: preferences.length, groups: count('settings-group'), density: count('density-control'), invites: Number(visible) }
+    const counts = { preferences: preferences.length, groups: count('settings-group'), density: count('density-control'), invites: 0 }
     verifySettingsSurface(counts, roomStatus)
     for (const key of Object.keys(counts)) {
       assert.throws(() => verifySettingsSurface({ ...counts, [key]: counts[key] + 1 }, roomStatus), /settings/)
     }
-    if (visible) assert.throws(() => verifySettingsSurface({ ...counts, invites: 0 }, roomStatus), /settings/)
   }
 })
 
@@ -983,7 +822,7 @@ test('settings help binds lifecycle, accessibility and system-back state in WXML
   }
 })
 
-test('exportRecordsAsJson explains the export and proceeds after shared-sheet confirmation when confirmBeforeExport is set', async () => {
+test('exportRecordsAsJson explains the clipboard export and proceeds after shared-sheet confirmation when confirmBeforeExport is set', async () => {
   const env = createFakeSettingsEnv()
   const client = createFakeRoomDataClient({ periods: [], memories: [] })
   const panels = []
@@ -992,7 +831,6 @@ test('exportRecordsAsJson explains the export and proceeds after shared-sheet co
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirmBeforeExport: true,
     confirm: panel => {
       panels.push(panel)
@@ -1003,8 +841,8 @@ test('exportRecordsAsJson explains the export and proceeds after shared-sheet co
   await waitForAsyncTurn()
   assert.equal(panels.length, 1)
   assert.equal(panels[0].title, '导出数据')
-  assert.match(panels[0].content, /全部经期和欢乐时光/)
-  assert.match(panels[0].content, /文件传输助手/)
+  assert.match(panels[0].content, /剪贴板/)
+  assert.doesNotMatch(panels[0].content, /文件传输助手|分享/)
   assert.match(panels[0].content, /不能导入恢复/)
   assert.deepEqual(env.wx.modals, [])
   assert.deepEqual(env.wx.loadingCalls, [])
@@ -1013,13 +851,14 @@ test('exportRecordsAsJson explains the export and proceeds after shared-sheet co
   confirm()
   const result = await promise
 
-  assert.equal(result.kind, 'shared')
+  assert.deepEqual(result, { kind: 'copied' })
   assert.deepEqual(env.wx.loadingCalls, [{ title: '导出中...' }])
   assert.deepEqual(client.calls, [
     { action: 'list', collection: 'periods' },
     { action: 'list', collection: 'memories' }
   ])
-  assert.equal(env.fs.writes.length, 1)
+  assert.equal(env.wx.clipboardCalls.length, 1)
+  assert.deepEqual(env.wx.shareCalls, [])
 })
 
 test('exportRecordsAsJson stops without touching data when the shared-sheet explanation is cancelled', async () => {
@@ -1030,7 +869,6 @@ test('exportRecordsAsJson stops without touching data when the shared-sheet expl
     wx: env.wx,
     cloud: { createRoomDataClient: () => client },
     now: () => '2026-06-26T08:00:00.000Z',
-    userDataPath: '/tmp/user-data',
     confirmBeforeExport: true,
     confirm: async () => null
   })
@@ -1038,32 +876,26 @@ test('exportRecordsAsJson stops without touching data when the shared-sheet expl
   assert.deepEqual(result, { kind: 'cancelled' })
   assert.deepEqual(env.wx.loadingCalls, [])
   assert.deepEqual(client.calls, [])
-  assert.deepEqual(env.fs.writes, [])
   assert.deepEqual(env.wx.shareCalls, [])
   assert.deepEqual(env.wx.clipboardCalls, [])
 })
 
-// Room loading, cached first frames and retry/navigation are exercised in settings-page.test.js.
-
-test('settings room-code card swaps the dead sentence for tappable retry and go-bind rows when no code is available', () => {
+test('settings sync-code card swaps the dead sentence for tappable retry and go-bind rows when no code is available', () => {
   const wxml = readPageFile('pages/settings/settings.wxml')
   const cardStart = wxml.indexOf('class="room-code-item')
   const cardEnd = wxml.indexOf('日历显示')
-  assert.ok(cardStart !== -1 && cardEnd > cardStart, 'expected the room-code card')
+  assert.ok(cardStart !== -1 && cardEnd > cardStart, 'expected the sync-code card')
   const card = wxml.slice(cardStart, cardEnd)
 
-  // 首帧无缓存时只显示中性状态；云端完成后才出现操作。
   assert.match(card, /class="room-code-value \{\{roomCode \? '' : 'muted'\}\}"/)
   assert.match(wxssRuleBody(readPageFile('pages/settings/settings.wxss'), '.room-code-value.muted'), /color:\s*var\(--text-secondary\)/)
 
-  // 没有房间码（未绑定 / 同步失败）时：重试 + 去绑定两个可点操作
   assert.match(card, /wx:if="\{\{roomCodeLoaded && !roomCode\}\}" class="room-code-actions"/)
-  assert.match(card, /bindtap="retryRoomResolve"[\s\S]*?aria-role="button"[\s\S]*?aria-label="重试获取房间码"/)
+  assert.match(card, /bindtap="retryRoomResolve"[\s\S]*?aria-role="button"[\s\S]*?aria-label="重试获取同步码"/)
   assert.match(card, />重试<\//)
-  assert.match(card, /bindtap="goBind"[\s\S]*?aria-role="button"[\s\S]*?aria-label="去绑定房间"/)
+  assert.match(card, /bindtap="goBind"[\s\S]*?aria-role="button"[\s\S]*?aria-label="去绑定同步空间"/)
   assert.match(card, />去绑定<\//)
 
-  // 有房间码时仍只有复制控件；操作行与复制互斥
   assert.match(card, /wx:if="\{\{roomCode\}\}" class="copy-btn button-primary"/)
 })
 
@@ -1080,44 +912,40 @@ test('settings room actions are rose tappable rows with the shared small-action 
   const active = wxssRuleBody(wxss, '.room-action-btn:active')
   assert.match(active, /transform:\s*scale\(0\.9[458]\)/)
 
-  // 减弱动效走既有即时按压缩放名单
   const reduced = wxss.slice(wxss.indexOf('@media (prefers-reduced-motion: reduce)'))
   assert.match(reduced, /\.room-action-btn/)
 })
 
-// ===== issue #102：「解除绑定」从绑定页已绑定卡移到设置页房间卡 =====
-
-test('settings room group keeps copy and retry, and does not host unbind', () => {
+test('settings cloud-sync group keeps copy and retry, and does not host unbind', () => {
   const wxml = readPageFile('pages/settings/settings.wxml')
   const cardStart = wxml.indexOf('class="room-code-item')
   const cardEnd = wxml.indexOf('日历显示')
-  assert.ok(cardStart !== -1 && cardEnd > cardStart, 'expected the room-code card')
+  assert.ok(cardStart !== -1 && cardEnd > cardStart, 'expected the sync-code card')
   const card = wxml.slice(cardStart, cardEnd)
 
   assert.match(card, /wx:if="\{\{roomCode\}\}" class="copy-btn button-primary"/)
   assert.doesNotMatch(card, /bindtap="unbind"|解除绑定/)
 })
 
-// issue #139：设置页按房间、日历显示、数据、关于分组，解除绑定单独在页底危险区
-test('settings page leads with room info in named groups and keeps unbind in the bottom danger zone', () => {
+test('settings page leads with cloud-sync info in named groups and keeps unbind in the bottom danger zone', () => {
   const wxml = readPageFile('pages/settings/settings.wxml')
 
   assert.doesNotMatch(wxml, /profile-card|profile-avatar|goMemory|查看欢乐时光/)
 
   const titles = [...wxml.matchAll(/class="settings-group-title">([^<]+)</g)].map((match) => match[1])
-  assert.deepEqual(titles, ['房间', '日历显示', '数据', '关于'])
+  assert.deepEqual(titles, ['云端同步', '日历显示', '数据', '关于'])
 
-  const room = wxml.slice(wxml.indexOf('>房间<'), wxml.indexOf('>日历显示<'))
-  assert.doesNotMatch(room, /quiet-card/)
+  const sync = wxml.slice(wxml.indexOf('>云端同步<'), wxml.indexOf('>日历显示<'))
+  assert.doesNotMatch(sync, /quiet-card/)
   const about = wxml.slice(wxml.indexOf('>关于<'), wxml.indexOf('settings-danger-zone'))
   assert.deepEqual(wxmlOpeningTags(about).filter(tag => tag.attrs.bindtap).map(tag => tag.attrs.bindtap), ['openHelp'],
     'help is the only action in About; version is not a button')
   assert.ok(about.indexOf('bindtap="openHelp"') < about.indexOf('class="settings-version"'),
     'the read-only version separates the help action from the danger zone')
-  assert.match(room, /class="room-code-item/)
-  assert.match(room, /bindtap="copyRoomCode"/)
-  assert.doesNotMatch(room, /bindtap="clearData"/)
-  assert.doesNotMatch(room, /bindtap="unbind"/)
+  assert.match(sync, /class="room-code-item/)
+  assert.match(sync, /bindtap="copyRoomCode"/)
+  assert.doesNotMatch(sync, /bindtap="clearData"/)
+  assert.doesNotMatch(sync, /bindtap="unbind"/)
 
   const calendar = wxml.slice(wxml.indexOf('>日历显示<'), wxml.indexOf('>数据<'))
   assert.ok(wxmlOpeningTags(calendar).some(tag => tag.classes.includes('density-control') && tag.attrs['aria-role'] === 'radiogroup'))
@@ -1148,45 +976,35 @@ test('settings page leads with room info in named groups and keeps unbind in the
   assert.doesNotMatch(density, /box-shadow\s*:/)
 })
 
-// issue #141：成员状态留在 #139 的房间组里，解除绑定仍在页底危险区
-test('settings room group keeps member status separate from the danger zone', () => {
+test('settings cloud-sync group keeps status badge separate from the danger zone', () => {
   const wxml = readPageFile('pages/settings/settings.wxml')
-  const room = wxml.slice(wxml.indexOf('>房间<'), wxml.indexOf('>日历显示<'))
-  assert.match(room, /roomMemberLabel/)
-  assert.doesNotMatch(room, /bindtap="unbind"/)
+  const sync = wxml.slice(wxml.indexOf('>云端同步<'), wxml.indexOf('>日历显示<'))
+  assert.match(sync, /roomMemberLabel/)
+  assert.doesNotMatch(sync, /bindtap="unbind"/)
   assert.doesNotMatch(wxml.slice(0, wxml.indexOf('settings-danger-zone')), /bindtap="unbind"/)
 })
 
-test('settings room card left-clusters its membership badge and keeps only invitation in the bottom actions', () => {
+test('settings sync card left-clusters its status badge and removes all native share buttons', () => {
   const wxml = readPageFile('pages/settings/settings.wxml')
-  const room = wxml.slice(wxml.indexOf('>房间<'), wxml.indexOf('>日历显示<'))
-  const heading = /<view class="room-code-heading">([\s\S]*?)<\/view>/.exec(room)
-  assert.ok(heading, 'the room label and membership badge share one heading row')
-  assert.match(heading[1], /class="room-code-label">我的房间码/)
+  const sync = wxml.slice(wxml.indexOf('>云端同步<'), wxml.indexOf('>日历显示<'))
+  const heading = /<view class="room-code-heading">([\s\S]*?)<\/view>/.exec(sync)
+  assert.ok(heading, 'the sync-code label and status badge share one heading row')
+  assert.match(heading[1], /class="room-code-label">我的同步码/)
   assert.match(heading[1], /class="room-member-badge \{\{roomStatus === 'paired' \? 'paired' : 'waiting'\}\}"/)
   assert.match(heading[1], /\{\{roomMemberLabel\}\}/)
-  assert.doesNotMatch(room, /class="menu-item non-interactive">\s*<text class="menu-text">\{\{roomMemberLabel\}\}/)
+  assert.doesNotMatch(sync, /class="menu-item non-interactive">\s*<text class="menu-text">\{\{roomMemberLabel\}\}/)
 
-  const invites = wxmlOpeningTags(room).filter(tag => tag.attrs['open-type'] === 'share')
-  assert.equal(invites.length, 1)
-  assert.equal(invites[0].tag, 'button')
-  assert.equal(invites[0].attrs['aria-label'], '再发邀请')
-  assert.match(room, />再发邀请<\/button>/)
-  assert.doesNotMatch(room, /bindtap="clearData"|重新同步房间/)
-  const condition = invites[0].attrs['wx:if'].slice(2, -2)
-  for (const [roomStatus, roomCode, expected] of [
-    ['waiting', 'ROOM01', true], ['waiting', '', false], ['paired', 'ROOM01', false], ['', 'ROOM01', false]
-  ]) {
-    assert.equal(Boolean(evaluateWxmlExpression(condition, { roomStatus, roomCode })), expected)
-  }
+  const invites = wxmlOpeningTags(wxml).filter(tag => tag.attrs['open-type'] === 'share')
+  assert.deepEqual(invites, [], 'settings must not render any open-type="share" button')
+  assert.doesNotMatch(wxml, /再发邀请|settings-share-invite/)
+  assert.doesNotMatch(sync, /bindtap="clearData"|重新同步数据/)
 
   const wxss = readPageFile('pages/settings/settings.wxss')
   assert.doesNotMatch(wxssRuleBody(wxss, '.room-credential-ticket .room-code-value'), /text-indent/)
   assert.match(wxssRuleBody(wxss, '.room-code-heading'), /display:\s*flex/)
   assert.match(wxssRuleBody(wxss, '.room-code-heading'), /justify-content:\s*flex-start/)
   assert.match(wxssRuleBody(wxss, '.room-code-heading'), /gap:\s*12rpx/)
-  assert.match(wxssRuleBody(wxss, 'button.settings-share-invite'), /width:\s*100%/)
-  assert.match(wxssRuleBody(wxss, 'button.settings-share-invite'), /margin:\s*0/)
+  assert.doesNotMatch(wxss, /settings-share-invite/)
   assert.match(wxssRuleBody(wxss, '.room-member-badge'), /border-radius:\s*var\(--radius-full\)/)
 })
 
@@ -1200,8 +1018,6 @@ test('settings calendar display says compact keeps holidays and adjusted workday
   assert.match(calendar, /aria-label="完整显示农历"/)
   assert.match(wxssRuleBody(readPageFile('pages/settings/settings.wxss'), '.density-menu-desc-full'), /white-space:\s*nowrap/)
 })
-
-// ===== issue #103：「查看欢乐时光」→ 记录 tab 的欢乐时光分段 =====
 
 test('settings page no longer offers a second happy-time entry', () => {
   const wxml = readPageFile('pages/settings/settings.wxml')
@@ -1218,18 +1034,8 @@ function wxssRuleBody(wxss, selector) {
 }
 
 function createFakeSettingsEnv(options = {}) {
-  const fs = {
-    writes: [],
-    writeFileSync(filePath, data, encoding) {
-      if (options.writeError) {
-        throw options.writeError
-      }
-      fs.writes.push({ path: filePath, data, encoding })
-    }
-  }
-
   const wx = {
-    env: { USER_DATA_PATH: '/wx-user-data' },
+    fsRequested: false,
     clipboardCalls: [],
     shareCalls: [],
     toasts: [],
@@ -1261,19 +1067,12 @@ function createFakeSettingsEnv(options = {}) {
       wx.hideLoadingCalls += 1
     },
     getFileSystemManager() {
-      return fs
+      wx.fsRequested = true
+      throw new Error('getFileSystemManager must not be called by clipboard export')
     },
-    shareFileMessage({ filePath, success, fail }) {
+    shareFileMessage({ filePath }) {
       wx.shareCalls.push(filePath)
-      // shareError 可以是固定错误，也可以按第几次分享返回错误（null 表示这次成功）
-      const shareError = typeof options.shareError === 'function'
-        ? options.shareError(wx.shareCalls.length)
-        : options.shareError
-      if (shareError) {
-        fail(shareError)
-        return
-      }
-      if (success) success()
+      throw new Error('shareFileMessage must not be called by clipboard export')
     },
     confirm(panel) {
       wx.confirmations.push(panel)
@@ -1286,18 +1085,6 @@ function createFakeSettingsEnv(options = {}) {
     showActionSheet(options) {
       wx.actionSheets.push(options)
     },
-    // 按可见文字点最近一次弹出的操作菜单；「取消」走系统取消键的 fail 回调
-    tapActionSheet(label) {
-      const sheet = wx.actionSheets[wx.actionSheets.length - 1]
-      assert.ok(sheet, 'expected a pending action sheet')
-      if (label === '取消') {
-        sheet.fail({ errMsg: 'showActionSheet:fail cancel' })
-        return
-      }
-      const tapIndex = sheet.itemList.indexOf(label)
-      assert.ok(tapIndex !== -1, `expected an action sheet item named ${label}`)
-      sheet.success({ tapIndex, errMsg: 'showActionSheet:ok' })
-    },
     navigateTo(options) {
       wx.navigateToCalls.push(options)
     },
@@ -1309,7 +1096,7 @@ function createFakeSettingsEnv(options = {}) {
     }
   }
 
-  return { fs, wx }
+  return { wx }
 }
 
 function createFakeRoomDataClient(results = {}) {
@@ -1342,7 +1129,6 @@ function waitForAsyncTurn() {
 test('copyTextToClipboard guards re-entrant fail callback and synchronous throw after success against double toasts', async () => {
   const { copyTextToClipboard } = require('../utils/wxPlatform')
 
-  // 1. success followed by re-entrant fail must only show successToast once.
   const toastsAfterReentrantFail = []
   const reentrantResult = await copyTextToClipboard({
     text: 'ROOM01',
@@ -1359,7 +1145,6 @@ test('copyTextToClipboard guards re-entrant fail callback and synchronous throw 
   assert.deepEqual(reentrantResult, { ok: true })
   assert.deepEqual(toastsAfterReentrantFail, [{ title: '已复制' }])
 
-  // 2. success followed by synchronous throw must only show successToast once.
   const toastsAfterPostSuccessThrow = []
   const throwResult = await copyTextToClipboard({
     text: 'ROOM01',
@@ -1376,7 +1161,6 @@ test('copyTextToClipboard guards re-entrant fail callback and synchronous throw 
   assert.deepEqual(throwResult, { ok: true })
   assert.deepEqual(toastsAfterPostSuccessThrow, [{ title: '已复制' }])
 
-  // 3. fail followed by re-entrant success must only show failToast once.
   const toastsAfterReentrantSuccess = []
   const err = new Error('clipboard denied')
   const failFirstResult = await copyTextToClipboard({

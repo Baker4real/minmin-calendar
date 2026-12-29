@@ -701,7 +701,7 @@ test('an unbound homepage offers binding without requesting record collections',
   const home = app.launch('/pages/index/index')
   await app.settle()
   assert.equal(app.rendered(home).noRoom, true)
-  assert.equal(app.rendered(home).roomStatusTitle, '还没绑定房间')
+  assert.equal(app.rendered(home).roomStatusTitle, '还没连接同步空间')
   assert.equal(app.rendered(home).roomStatusActionText, '去绑定')
   assert.equal(app.rendered(home).roomStatusAction, 'bind')
   assert.equal(listCalls(app).length, 0)
@@ -711,9 +711,9 @@ test('an unbound homepage offers binding without requesting record collections',
 })
 
 for (const [repair, title, actionText] of [
-  [ROOM, '已重新连上房间', '重新加载'],
-  [{ code: 0, room: null }, '已不在这个房间', '去绑定'],
-  [{ code: -1, msg: 'network down' }, '房间同步失败', '重试']
+  [ROOM, '已重新连上同步空间', '重新加载'],
+  [{ code: 0, room: null }, '已不在该同步空间', '去绑定'],
+  [{ code: -1, msg: 'network down' }, '同步空间核对失败', '重试']
 ]) {
   test(`background Room repair shows ${title} until its visible action is taken`, async t => {
     const app = homeApp(t)
@@ -760,7 +760,7 @@ test('each home show reads the two lists and makes no Room lookup', async t => {
   assert.equal(app.cloud.calls.filter(call => call.name === 'getMyRoom').length, 0)
 })
 
-test('home invitation and sharing follow unknown, waiting and paired status', async t => {
+test('home hides share menu across unknown, waiting and paired status with zero share handlers or waiting invite bar', async t => {
   for (const [label, roomStatus] of [['unknown', null], ['waiting', 'waiting'], ['paired', 'paired']]) {
     await t.test(label, async t => {
       const app = homeApp(t)
@@ -770,57 +770,27 @@ test('home invitation and sharing follow unknown, waiting and paired status', as
       await app.settle()
 
       assert.equal(app.rendered(home).roomStatus, roomStatus || '')
-      assert.equal(app.rendered(home).partnerInvite, roomStatus === 'waiting')
-      assert.ok(app.platformCalls.hideShareMenu.length >= 1)
-      assert.equal((app.platformCalls.showShareMenu || []).length, roomStatus === 'waiting' ? 1 : 0)
-      const card = app.share(home)
-      if (roomStatus === 'waiting') {
-        assert.deepEqual(card, {
-          title: '邀请你加入我的日历',
-          path: '/pages/bind/bind?roomCode=ROOM01',
-          imageUrl: '/images/invite-card.png'
-        })
-      } else {
-        assert.deepEqual(card, {
-          title: '美少女的日历',
-          path: '/pages/bind/bind',
-          imageUrl: '/images/invite-card.png'
-        })
-        assert.equal(JSON.stringify(card).includes('ROOM01'), false)
-      }
+      assert.equal(app.rendered(home).partnerInvite, undefined)
+      assert.equal(home.onShareAppMessage, undefined)
+      assert.equal(home.onShareTimeline, undefined)
+      assert.ok((app.platformCalls.hideShareMenu || []).length >= 1)
+      assert.equal((app.platformCalls.showShareMenu || []).length, 0)
     })
   }
 })
 
-test('Home never shares a different or malformed code under an earlier waiting answer', async t => {
-  const app = homeApp(t)
-  listRoute(app, 'periods').reply(listed([], 'waiting'))
-  const home = app.launch('/pages/index/index')
-  await app.settle()
-  assert.equal(app.share(home).path, '/pages/bind/bind?roomCode=ROOM01')
-  app.wx.setStorageSync('roomCode', 'ROOM02')
-  assert.equal(app.share(home).path, '/pages/bind/bind')
-  app.wx.setStorageSync('roomCode', 'BAD')
-  await showAgain(app)
-  assert.equal(app.rendered(home).partnerInvite, false)
-  assert.equal(app.share(home).path, '/pages/bind/bind')
-  assert.equal(app.platformCalls.showShareMenu.length, 1)
-  assert.deepEqual(app.clipboard, [])
-})
-
-test('waiting-to-paired replaces the invitation with one welcome and no Home toast', async t => {
+test('waiting-to-paired shows one connected notice and no Home toast', async t => {
   const app = homeApp(t)
   const p = listRoute(app, 'periods').reply(listed([], 'waiting'))
   const m = listRoute(app, 'memories').reply(listed([], 'waiting'))
   const home = app.launch('/pages/index/index')
   await app.settle()
-  assert.equal(app.rendered(home).partnerInvite, true)
+  assert.equal(app.rendered(home).partnerInvite, undefined)
   assert.equal(app.rendered(home).partnerWelcome, false)
   assert.deepEqual(app.wx.toasts, [])
   p.reply(listed([], 'paired'))
   m.reply(listed([], 'paired'))
   await showAgain(app)
-  assert.equal(app.rendered(home).partnerInvite, false)
   assert.equal(app.rendered(home).partnerWelcome, true)
   assert.equal(app.storage.partnerWelcome, 'seen')
   assert.deepEqual(app.wx.toasts, [])
@@ -842,12 +812,11 @@ test('waiting and pending welcomes never carry into a different already paired R
   const p = listRoute(app, 'periods').reply(listed([], 'waiting'))
   const home = app.launch('/pages/index/index')
   await app.settle()
-  assert.equal(app.rendered(home).partnerInvite, true)
+  assert.equal(app.rendered(home).roomStatus, 'waiting')
   app.wx.setStorageSync('roomCode', 'ROOM02')
   p.reply(listed([], 'paired'))
   await showAgain(app)
   assert.equal(app.rendered(home).partnerWelcome, false)
-  assert.equal(app.rendered(home).partnerInvite, false)
   assert.equal(app.rendered(home).roomPaired, true)
 
   const lookup = app.cloud.when('getMyRoom').reply(ROOM)
@@ -876,34 +845,30 @@ test('a fresh waiting answer supersedes a pending welcome before Home can show i
   await app.settle()
   const home = app.currentPage
   assert.equal(app.rendered(home).partnerWelcome, false)
-  assert.equal(app.rendered(home).partnerInvite, true)
-  assert.equal(app.share(home).path, '/pages/bind/bind?roomCode=ROOM01')
+  assert.equal(app.rendered(home).roomStatus, 'waiting')
   assert.notEqual(app.storage.partnerWelcome, 'pending')
 })
 
-test('pairing on return from Settings share keeps one Home welcome for the same Room', async t => {
+test('pairing confirmed on Settings keeps one Home connected notice for the same sync space', async t => {
   const app = homeApp(t)
   const lookup = app.cloud.when('getMyRoom').reply(ROOM)
-  const settings = app.launch('/pages/settings/settings')
+  app.launch('/pages/settings/settings')
   await app.settle()
-  assert.equal(app.share(settings).path, '/pages/bind/bind?roomCode=ROOM01')
   lookup.reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
   await showAgain(app)
-  assert.equal(app.share(settings).path, '/pages/bind/bind')
   assert.deepEqual(app.clipboard, [])
   for (const collection of ['periods', 'memories']) listRoute(app, collection).reply(listed([], 'paired'))
   app.wx.switchTab({ url: '/pages/index/index' })
   await app.settle()
   const home = app.currentPage
   assert.equal(app.rendered(home).partnerWelcome, true)
-  assert.equal(app.rendered(home).partnerInvite, false)
   assert.deepEqual(listCalls(app).map(call => call.data.roomCode), ['ROOM01', 'ROOM01'])
   await showAgain(app)
   assert.equal(app.rendered(home).partnerWelcome, false)
-  assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['TA 已加入'])
+  assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['另一端已连接'])
 })
 
-test('after Settings announces TA, a Home load that brings back no status does not set up a second announcement', async t => {
+test('after Settings announces connection, a Home load that brings back no status does not set up a second announcement', async t => {
   const app = homeApp(t)
   const p = listRoute(app, 'periods').reply(listed([], 'waiting'))
   const m = listRoute(app, 'memories').reply(listed([], 'waiting'))
@@ -912,17 +877,16 @@ test('after Settings announces TA, a Home load that brings back no status does n
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01', status: 'paired' } })
   app.wx.switchTab({ url: '/pages/settings/settings' })
   await app.settle()
-  assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['TA 已加入'])
+  assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['另一端已连接'])
   p.reject(new Error('network down'))
   m.reject(new Error('network down'))
   app.wx.switchTab({ url: '/pages/index/index' })
   await app.settle()
-  assert.equal(app.rendered(app.currentPage).partnerInvite, false, 'old lists cannot reopen an invitation after Settings confirms pairing')
-  assert.equal(app.share(app.currentPage).path, '/pages/bind/bind')
+  assert.equal(app.rendered(app.currentPage).roomStatus, '')
   p.reply(listed([], 'paired'))
   m.reply(listed([], 'paired'))
   await showAgain(app)
-  assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['TA 已加入'])
+  assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['另一端已连接'])
   assert.equal(app.cloud.calls.filter(call => call.name === 'getMyRoom').length, 1, 'only Settings looks the Room up')
 })
 

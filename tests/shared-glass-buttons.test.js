@@ -118,9 +118,6 @@ test('rose primary buttons pair a 1px top highlight with quiet resting and press
   const pressed = appRules.find(rule => rule.selectors.includes('.btn-premium:active::before') && rule.selectors.includes('.copy-recap.copy-recap-hover::before'))
   assert.ok(pressed, 'the shared pressed glow layer exists')
   assert.equal(pressed.decls.opacity, '0.15')
-  const sharePressed = appRules.find(rule => rule.selectors.includes('.share-invite.share-invite-hover::before'))
-  assert.ok(sharePressed, 'native rose share buttons use the same pressed glow')
-  assert.equal(sharePressed.decls.opacity, '0.15')
 })
 
 test('warning buttons share one overlay structure while button and menu modifiers keep their red values', () => {
@@ -169,7 +166,6 @@ test('secondary outline buttons share one flex base while ghost, confirmation an
   })
 
   const modifiers = [
-    ['pages/bind/bind.wxss', '.btn-ghost', 'transparent', 'var(--aurora-pink)', '1.5px solid var(--aurora-pink)', 'var(--radius-md)'],
     ['pages/index/index.wxss', '.quick-btn.btn-ghost', 'var(--aurora-bg)', 'var(--color-memory)', '1.5px solid var(--color-memory)', 'var(--radius-card)'],
     ['pages/shared/confirmation-sheet.wxss', '.confirmation-secondary', 'transparent', 'var(--aurora-pink)', '1px solid rgba(255,171,159,0.45)', 'var(--radius-md)'],
     ['pages/settings/settings.wxss', '.room-action-btn', 'rgba(255,171,159,0.08)', 'var(--aurora-pink)', '1px solid rgba(255,171,159,0.45)', 'var(--radius-sm)']

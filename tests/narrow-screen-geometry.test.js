@@ -1009,7 +1009,7 @@ test('the clickable partner welcome copy fits two rpx lines and its box matches 
   assert.equal(CALENDAR_LEDGER.firstScreenRpx.partnerWelcome, boxRpx + 2 * narrowLengthRpx(margin[0]), 'ledger entry includes the welcome box and its vertical margins')
 })
 
-test('waiting invitation and creator welcome use the same calendar ledger slot without overlapping', async () => {
+test('home reserves the 119.2rpx ledger slot only for the one-time connected banner and not while waiting', async () => {
   const { computeCalendarRowHeight, CALENDAR_LEDGER } = require('../utils/calendarRowHeight')
   const app = createMiniProgram({
     storage: { roomCode: 'ROOM01', roomStatusSeen: 'waiting' },
@@ -1022,18 +1022,18 @@ test('waiting invitation and creator welcome use the same calendar ledger slot w
     const home = app.launch('/pages/index/index')
     await app.settle()
     const waiting = app.rendered(home)
-    assert.equal(waiting.partnerInvite, true)
+    assert.equal(waiting.partnerInvite, undefined)
     assert.equal(waiting.partnerWelcome, false)
-    const expected = computeCalendarRowHeight({
+    const waitingExpected = computeCalendarRowHeight({
       viewportWidth: 375,
       viewportHeight: 619,
       navBarHeightPx: waiting.navBarHeight,
       density: waiting.calendarDensity,
       days: waiting.days,
-      showPartnerWelcome: true,
+      showPartnerWelcome: false,
       showRefreshRetry: waiting.refreshRetryVisible
     })
-    assert.equal(waiting.calendarRowHeightPx, expected.heightPx)
+    assert.equal(waiting.calendarRowHeightPx, waitingExpected.heightPx)
 
     periods.reply({ code: 0, data: [], roomStatus: 'paired' })
     memories.reply({ code: 0, data: [], roomStatus: 'paired' })
@@ -1041,72 +1041,21 @@ test('waiting invitation and creator welcome use the same calendar ledger slot w
     app.show()
     await app.settle()
     const welcomed = app.rendered(home)
-    assert.equal(welcomed.partnerInvite, false)
+    assert.equal(welcomed.partnerInvite, undefined)
     assert.equal(welcomed.partnerWelcome, true)
-    assert.equal(welcomed.calendarRowHeightPx, waiting.calendarRowHeightPx)
-    assert.equal(home.setDataCalls.some(patch => patch.partnerInvite && patch.partnerWelcome), false)
-    assert.equal(CALENDAR_LEDGER.firstScreenRpx.partnerInvite, undefined, 'the invitation reuses partnerWelcome instead of adding a second ledger item')
-
-    const rules = parseWxssRules(readRepo('pages/index/index.wxss'))
-    const invite = findDecls(rules, '.partner-invite')
-    const welcome = findDecls(rules, '.partner-welcome')
-    for (const prop of ['box-sizing', 'margin', 'padding', 'font-size', 'line-height']) {
-      assert.equal(invite[prop], welcome[prop], `shared slot ${prop}`)
-    }
-    const share = findDecls(rules, 'button.home-share-invite')
-    const shareHeight = rpxNumber(share, 'min-height')
-    assert.equal(shareHeight, 88, 'the invite action keeps the ticket-required 88rpx touch height')
-    assert.equal(invite['align-items'], 'center')
-    assert.equal(share['border-radius'], 'var(--radius-full)')
-    assert.equal(share.background, 'rgba(255,171,159,0.1)')
-    const appTokens = readAppTokens()
-    const fontRpx = fontSizeRpx(invite, appTokens)
-    const lineHeight = Number(appTokens['--line-height-assist'])
-    const invitePadding = splitCssTokens(invite.padding)
-    const shareMargin = splitCssTokens(share.margin).map(narrowLengthRpx)
-    const inviteBorderRpx = borderPx(invite) * 750 / 320
-    const slotHeight = narrowLengthRpx(invitePadding[0]) + narrowLengthRpx(invitePadding[2]) + Math.max(
-      2 * fontRpx * lineHeight,
-      shareHeight + shareMargin[0] + shareMargin[2]
-    ) + 2 * inviteBorderRpx + 2 * narrowLengthRpx(splitCssTokens(invite.margin)[0])
-    assert.ok(Math.abs(slotHeight - CALENDAR_LEDGER.firstScreenRpx.partnerWelcome) < 1e-9,
-      `padding, 88rpx button, negative margins and borders must absorb into ${CALENDAR_LEDGER.firstScreenRpx.partnerWelcome}rpx`)
-
-    for (const selector of ['.partner-invite-title', '.partner-invite-desc']) {
-      const copyRules = findDecls(rules, selector)
-      assert.equal(copyRules['white-space'], 'nowrap')
-      assert.equal(copyRules.overflow, 'hidden')
-      assert.equal(copyRules['text-overflow'], 'ellipsis')
-    }
-    const contentPadRpx = horizontalPaddingRpx(findDecls(rules, '.content'))[0]
-    const shareTextWidth = 3 * fontRpx + 2 * parseFloat(horizontalPaddingTokens(share)[0]) + 2 * borderPx(share) * 750 / 320
-    const shareWidth = Math.max(rpxNumber(share, 'min-width'), shareTextWidth)
-    const copyWidth = 750 - 2 * contentPadRpx - 2 * narrowLengthRpx(invitePadding[1]) - 2 * inviteBorderRpx - shareWidth - shareMargin[3]
-    for (const copy of ['TA 还没加入', '发个邀请，TA 加入后你们看的是同一本日历']) {
-      let maxEm = 0
-      for (const ch of copy) {
-        if (/[　-鿿＀-￯]/.test(ch)) maxEm += 1
-        else if (ch === ' ') maxEm += 0.5
-        else if (/[A-Za-z]/.test(ch)) maxEm += 0.7
-        else maxEm += 1
-      }
-      assert.ok(maxEm * fontRpx <= copyWidth, `「${copy}」 exceeds its single-line copy column at 320px`)
-    }
+    const welcomedExpected = computeCalendarRowHeight({
+      viewportWidth: 375,
+      viewportHeight: 619,
+      navBarHeightPx: welcomed.navBarHeight,
+      density: welcomed.calendarDensity,
+      days: welcomed.days,
+      showPartnerWelcome: true,
+      showRefreshRetry: welcomed.refreshRetryVisible
+    })
+    assert.equal(welcomed.calendarRowHeightPx, welcomedExpected.heightPx)
+    assert.equal(CALENDAR_LEDGER.firstScreenRpx.partnerWelcome, 119.2)
+    assert.equal(CALENDAR_LEDGER.firstScreenRpx.partnerInvite, undefined)
   } finally { app.teardown() }
-})
-
-// issue #149：绑定页幽灵「进入应用」是内容宽胶囊，高度 = 上下 px 内边距 + 一行字 + 描边，320px 宽下仍 ≥44px
-test('bind ghost enter-app button keeps a 44px touch height at 320px', () => {
-  const appTokens = readAppTokens()
-  const ghost = findDecls(parseWxssRules(readRepo('pages/bind/bind.wxss')), '.btn-ghost')
-  const verticalPadPx = /^(\d+(?:\.\d+)?)px$/.exec(splitCssTokens(ghost.padding)[0])
-  assert.ok(verticalPadPx, 'ghost vertical padding stays in px so it does not shrink with the viewport')
-  const lineHeightToken = /^var\((--line-height-[a-z]+)\)$/.exec(ghost['line-height'])
-  assert.ok(lineHeightToken, 'ghost line-height uses a line-height token')
-  const fontPx = fontSizeRpx(ghost, appTokens) * 320 / 750
-  const borderPx = parseFloat(ghost.border)
-  const heightPx = 2 * Number(verticalPadPx[1]) + fontPx * Number(appTokens[lineHeightToken[1]]) + 2 * borderPx
-  assert.ok(heightPx >= 44, `ghost button is ${heightPx.toFixed(2)}px tall at 320px`)
 })
 
 test('leftmost and rightmost calendar columns keep their content off the grid border', () => {

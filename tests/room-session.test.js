@@ -304,8 +304,8 @@ test('RoomSession createRoom hides an empty room code and asks the user to retry
   const result = await session.createRoom()
 
   assert.deepEqual(result, { code: -1, reason: 'other-failure', msg: '这次没有完成，请重试' })
-  assert.equal(JSON.stringify(result).includes('房间码为空'), false)
-  assert.match(logs.join('\n'), /房间码为空/)
+  assert.equal(JSON.stringify(result).includes('同步码为空'), false)
+  assert.match(logs.join('\n'), /同步码为空/)
 })
 
 test('RoomSession createRoom caches the created room code', async () => {
@@ -443,7 +443,7 @@ test('RoomSession joinRoom rejects invalid room codes before cloud calls', async
 
   const result = await session.joinRoom('ABC')
 
-  assert.deepEqual(result, { code: -1, reason: 'other-failure', msg: '请输入 6 位房间码' })
+  assert.deepEqual(result, { code: -1, reason: 'other-failure', msg: '请输入 6 位同步码' })
   assert.deepEqual(cloud.calls, [])
 })
 

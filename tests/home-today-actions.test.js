@@ -785,7 +785,7 @@ test('quick-memory reconciles timeouts on synced memories via knownIds snapshot,
   assert.equal(lostApp.rendered(lostHome).dayActionsMounted, false, 'access loss immediately closes day panel')
   assert.equal(lostApp.rendered(lostHome).selectedDayDetail, null, 'access loss immediately wipes private detail')
   assert.doesNotMatch(JSON.stringify(lostApp.rendered(lostHome)), /失权前私密正文/)
-  assert.equal(lostApp.wx.modals.at(-1).title, '已不在这个房间')
+  assert.equal(lostApp.wx.modals.at(-1).title, '已不在该同步空间')
   assert.equal(lostApp.wx.modals.at(-1).confirmText, '去绑定')
   lostApp.respond('showModal', lostApp.wx.modals.length - 1, { confirm: false })
   await lostPending
@@ -1295,7 +1295,7 @@ test('home confirmation open during onHide, onUnload, room switch, or room acces
     assert.equal(app.rendered(home).selectedDayDetail, null)
     assert.equal(app.tabBar.visible, true)
     assert.doesNotMatch(JSON.stringify(app.rendered(home)), /失权删除私密正文/)
-    assert.equal(app.wx.modals.at(-1).title, '已不在这个房间')
+    assert.equal(app.wx.modals.at(-1).title, '已不在该同步空间')
     assert.equal(app.wx.modals.at(-1).confirmText, '去绑定')
     app.respond('showModal', app.wx.modals.length - 1, { confirm: false })
     await pending

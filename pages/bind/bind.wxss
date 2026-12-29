@@ -247,31 +247,8 @@
   margin-bottom: var(--space-xs);
   color: var(--aurora-pink);
 }
-/* #271：房间码、深海凭证票根与 88/60 复制胶囊全部共用 shared/room-code.wxss。 */
-/* 原生分享按钮的玫瑰主操作与按压样式在 app.wxss，由绑定和设置共用（issue #218）。 */
-/* 刚创建房间时的次操作「进入应用」（issue #149、#271）：透明底、玫瑰描边和玫瑰字，
-   与主按钮同为整宽和 --radius-md，视觉权重仍低于实底「发给 TA」。上下 12px 内边距让 320px 宽下触控高度仍 ≥44px */
-.btn-ghost {
-  width: 100%;
-  min-height: 88rpx;
-  margin: 0;
-  padding: 12px 28px;
-  box-sizing: border-box;
-  background: transparent;
-  color: var(--aurora-pink);
-  border: 1.5px solid var(--aurora-pink);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-control);
-  line-height: var(--line-height-assist);
-  transition: transform var(--duration-press) var(--ease-out);
-}
-.btn-ghost:active,
-.btn-ghost.btn-ghost-hover {
-  transform: scale(0.95);
-  transition: transform var(--duration-press-in) var(--ease-out);
-}
-/* 创建/加入被「请先解除绑定」拒绝时，当前屏直接给出的解除绑定入口（needUnbind 中间态，
+/* #271：同步码、深海凭证票根与 88/60 复制胶囊全部共用 shared/room-code.wxss。 */
+/* 创建/连接被「请先解除绑定」拒绝时，当前屏直接给出的解除绑定入口（needUnbind 中间态，
    错误恢复路径；样式跟随 app 级 .btn-danger 警示红族） */
 .unbind-inline {
   margin-top: 32rpx;
@@ -304,10 +281,9 @@
 }
 
 /* 减弱动效：本页声明的动画和过渡都在这里覆盖，写在文件末尾才压得住它们（app.wxss 的同名覆盖会被本页规则盖过）。
-   幽灵「进入应用」、创建/加入 tab 按下为立即缩放、无过渡；♥ 不播 heroIn，直接出现；复制键由共享样式覆盖。
+   创建/连接 tab 按下为立即缩放、无过渡；♥ 不播 heroIn，直接出现；复制键由共享样式覆盖。
    政策见 DESIGN.md「动效与性能边界」——按压 = 即时 scale + 既有底色变化 */
 @media (prefers-reduced-motion: reduce) {
-  .btn-ghost,
   .disclosure-grid,
   .bind-form-panel,
   .bind-reveal,
@@ -315,12 +291,8 @@
     animation: none;
     transition: none;
   }
-  /* 刚建好房间：已绑定卡直接出现；副心与外圈回声的静止透明覆盖在共享品牌样式中。 */
+  /* 刚建好同步空间：已连接卡直接出现；副心与外圈回声的静止透明覆盖在共享品牌样式中。 */
   .premium-card.bound-reveal {
     animation: none;
-  }
-  .btn-ghost:active,
-  .btn-ghost.btn-ghost-hover {
-    transition: none;
   }
 }

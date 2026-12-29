@@ -37,35 +37,35 @@ const scenarios = [
   },
   {
     failure: 'rebind',
-    list: modal('已不在这个房间', '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续', 'bind'),
-    save: modal('已不在这个房间', '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续', 'bind'),
-    delete: modal('已不在这个房间', '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续', 'bind'),
-    export: modal('已不在这个房间', '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续', 'bind'),
-    home: inline('已不在这个房间', '你已经不在这个房间里了，记录没有删除。重新绑定后再看日历', '去绑定', 'bind')
+    list: modal('已不在该同步空间', '当前设备已不在该同步空间中，记录没有删除。请重新连接或新建同步空间后再继续', 'bind'),
+    save: modal('已不在该同步空间', '当前设备已不在该同步空间中，记录没有删除。请重新连接或新建同步空间后再继续', 'bind'),
+    delete: modal('已不在该同步空间', '当前设备已不在该同步空间中，记录没有删除。请重新连接或新建同步空间后再继续', 'bind'),
+    export: modal('已不在该同步空间', '当前设备已不在该同步空间中，记录没有删除。请重新连接或新建同步空间后再继续', 'bind'),
+    home: inline('已不在该同步空间', '当前设备已不在该同步空间中，记录没有删除。重新绑定后再看日历', '去绑定', 'bind')
   },
   {
     failure: 'no-room',
-    list: modal('请先绑定房间', '当前操作需要先绑定房间', 'bind'),
-    save: modal('请先绑定房间', '当前操作需要先绑定房间', 'bind'),
-    delete: modal('请先绑定房间', '当前操作需要先绑定房间', 'bind'),
-    export: modal('请先绑定房间', '导出前需要先绑定房间', 'bind'),
-    home: inline('还没绑定房间', '需要先创建或加入一个共享房间\n才能和对方一起使用', '去绑定', 'bind')
+    list: modal('请先连接同步空间', '当前操作需要先连接同步空间', 'bind'),
+    save: modal('请先连接同步空间', '当前操作需要先连接同步空间', 'bind'),
+    delete: modal('请先连接同步空间', '当前操作需要先连接同步空间', 'bind'),
+    export: modal('请先连接同步空间', '导出前需要先连接同步空间', 'bind'),
+    home: inline('还没连接同步空间', '需要先新建同步空间或输入同步码\n即可开始记录与同步日历', '去绑定', 'bind')
   },
   {
     failure: 'repaired',
     list: segment('retry'),
-    save: modal('已重新连上房间', `已重新连上房间\n\n${saveAdvice}`, 'check'),
-    delete: modal('已重新连上房间', `已重新连上房间\n\n${deleteAdvice}`, 'check'),
-    export: modal('已重新连上房间', '房间状态已更新，请重试导出', 'retry'),
-    home: inline('已重新连上房间', '房间状态已同步，请重新加载日历', '重新加载', 'retry')
+    save: modal('已重新连上同步空间', `已重新连上同步空间\n\n${saveAdvice}`, 'check'),
+    delete: modal('已重新连上同步空间', `已重新连上同步空间\n\n${deleteAdvice}`, 'check'),
+    export: modal('已重新连上同步空间', '同步状态已更新，请重试导出', 'retry'),
+    home: inline('已重新连上同步空间', '同步状态已更新，请重新加载日历', '重新加载', 'retry')
   },
   {
     failure: 'repair-failed',
     list: segment('retry'),
     save: modal('保存失败', `网络不太稳定\n\n${saveAdvice}`, 'check'),
     delete: modal('删除失败', `网络不太稳定\n\n${deleteAdvice}`, 'check'),
-    export: modal('房间同步失败', '网络不太稳定，请重试', 'retry'),
-    home: inline('房间同步失败', '网络不太稳定，请重试', '重试', 'retry')
+    export: modal('同步空间核对失败', '网络不太稳定，请重试', 'retry'),
+    home: inline('同步空间核对失败', '网络不太稳定，请重试', '重试', 'retry')
   }
 ]
 
@@ -232,7 +232,10 @@ for (const scenario of scenarios) {
         assert.equal(app.currentPage, page)
         if (spec.operation === 'home') assert.equal(app.rendered(page).hasLoadedHomeData, true)
         if (spec.operation === 'list') assert.equal(app.rendered(page)[spec.record.kind === 'period' ? 'loadFailed' : 'memoryLoadFailed'], false)
-        if (spec.operation === 'export') assert.equal(app.files.length, 1)
+        if (spec.operation === 'export') {
+          assert.equal(app.files.length, 0)
+          assert.equal(app.clipboard.length, 1)
+        }
       } else {
         assert.equal(writes(app).length, beforeWrites, 'acknowledgement cannot replay a mutation')
         assert.equal(dataCalls(app).length, beforeCalls, 'checking instructions cannot silently retry')

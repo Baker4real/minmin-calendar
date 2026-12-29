@@ -10,7 +10,7 @@ test('buildRoomRepairAction maps repaired membership to retry and rebind actions
   }), {
     kind: 'room-repair',
     action: 'retry',
-    message: '已重新连上房间，再试一次',
+    message: '已重新连上同步空间，再试一次',
     roomCode: 'ROOM01'
   })
 
@@ -21,7 +21,7 @@ test('buildRoomRepairAction maps repaired membership to retry and rebind actions
   }), {
     kind: 'room-repair',
     action: 'rebind',
-    message: '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续',
+    message: '当前设备已不在该同步空间中，记录没有删除。请重新连接或新建同步空间后再继续',
     roomCode: 'STALE1'
   })
 
@@ -34,7 +34,7 @@ test('buildRoomRepairAction maps repaired membership to retry and rebind actions
     assert.deepEqual(roomAccess.buildRoomRepairAction({
       kind: 'room-repair',
       repair: { kind: 'retryable-failure', message: '云函数超时' }
-    }, { rebindMessage: '房间状态已变化，请重新绑定' }), {
+    }, { rebindMessage: '同步状态已变化，请重新绑定' }), {
       kind: 'room-repair',
       action: 'repair-retry',
       message: '网络不太稳定，请重试',
@@ -46,7 +46,7 @@ test('buildRoomRepairAction maps repaired membership to retry and rebind actions
   }
 })
 
-test('presentUserFailure keeps failure classification and old or new product copy stable', () => {
+test('presentUserFailure keeps legacy cloud error classification and neutral sync copy stable', () => {
   assert.equal(typeof roomAccess.presentUserFailure, 'function')
   const errors = []
   const originalError = console.error
@@ -62,17 +62,21 @@ test('presentUserFailure keeps failure classification and old or new product cop
       roomAccess.presentUserFailure('同步房间状态失败：network down'),
       '网络不太稳定，请重试'
     )
+    assert.equal(
+      roomAccess.presentUserFailure('同步状态获取失败：network down'),
+      '网络不太稳定，请重试'
+    )
     for (const message of ['无权访问该房间', '未加入任何房间', '未加入该房间', '房间不存在']) {
       assert.equal(
         roomAccess.presentUserFailure(message),
-        '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续'
+        '当前设备已不在该同步空间中，记录没有删除。请重新连接或新建同步空间后再继续'
       )
     }
     for (const copy of [
-      '房间状态已变化，请重新绑定',
-      '房间状态已同步，请重试',
-      '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续',
-      '已重新连上房间，再试一次'
+      '同步状态已变化，请重新绑定',
+      '同步状态已更新，请重试',
+      '当前设备已不在该同步空间中，记录没有删除。请重新连接或新建同步空间后再继续',
+      '已重新连上同步空间，再试一次'
     ]) {
       assert.equal(roomAccess.presentUserFailure(copy), copy)
     }
@@ -97,6 +101,25 @@ test('presentUserFailure keeps failure classification and old or new product cop
   } finally {
     console.error = originalError
   }
+})
+
+test('presentRoomAccessFailure emits neutral multi-device sync copy without shared-room wording', () => {
+  const outcomes = [
+    { kind: 'no-room' },
+    { kind: 'room-repair', repair: { kind: 'success', bound: false, roomCode: '' } },
+    { kind: 'room-repair', repair: { kind: 'success', bound: true, roomCode: 'ROOM01' } },
+    { kind: 'room-repair', repair: { kind: 'retryable-failure', message: 'network down' } }
+  ]
+  for (const operation of ['home', 'list', 'save', 'delete', 'export']) {
+    for (const outcome of outcomes) {
+      const presentation = roomAccess.presentRoomAccessFailure(outcome, operation)
+      const userCopy = `${presentation.title}\n${presentation.content}\n${presentation.actionText}`
+      assert.doesNotMatch(userCopy, /共享房间|对方|TA|房间/, `${operation} ${outcome.kind}: ${userCopy}`)
+    }
+  }
+  const homeNoRoom = roomAccess.presentRoomAccessFailure({ kind: 'no-room' }, 'home')
+  assert.equal(homeNoRoom.title, '还没连接同步空间')
+  assert.equal(homeNoRoom.content, '需要先新建同步空间或输入同步码\n即可开始记录与同步日历')
 })
 
 // Room failure presentation is covered through real pages in room-failure-presentation.test.js.

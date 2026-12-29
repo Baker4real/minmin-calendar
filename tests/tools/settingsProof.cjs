@@ -32,7 +32,7 @@ function inspect(state) {
   check(document.documentElement.scrollWidth <= innerWidth, 'horizontal overflow')
   const display = { waiting: 'WW8M2W', paired: 'WW8M2W', unbound: '未绑定', failure: '同步失败，请重试', resyncing: '正在重新同步…' }
   check(el('.room-code-value').textContent === display[state], 'wrong credential')
-  check(!!el('[open-type=share]') === (state === 'waiting'), 'wrong invite state')
+  check(!el('[open-type=share]'), 'settings must not render any open-type="share" button')
   check(!!el('[bindtap=copyRoomCode]') === bound && !!el('[bindtap=unbind]') === bound, 'wrong room actions')
   check(!!el('[bindtap=goBind]') === (!bound && !busy) && !!el('[bindtap=retryRoomResolve]') === (!bound && !busy), 'wrong recovery actions')
   const checked = el('[aria-checked=true]')

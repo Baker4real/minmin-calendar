@@ -122,7 +122,7 @@ for (const rebound of [null, B]) {
     } else {
       assert.deepEqual(marked(app, home, 'isPeriod'), [])
       assert.equal(app.rendered(home).noRoom, true)
-      assert.equal(app.rendered(home).roomStatusTitle, '还没绑定房间')
+      assert.equal(app.rendered(home).roomStatusTitle, '还没连接同步空间')
     }
   })
 }
@@ -469,8 +469,8 @@ test('records Home read after its own Room lookup belong to the Room the lookup 
 })
 
 for (const [repair, rebound, title] of [
-  [{ code: 0, room: { roomCode: B, status: 'waiting' } }, B, '已重新连上房间'],
-  [{ code: 0, room: null }, undefined, '已不在这个房间']
+  [{ code: 0, room: { roomCode: B, status: 'waiting' } }, B, '已重新连上同步空间'],
+  [{ code: 0, room: null }, undefined, '已不在该同步空间']
 ]) {
   test(`a Room repair that leaves the device ${rebound ? 'in another Room' : 'without a Room'} keeps nothing of the previous Room behind the Room status`, async t => {
     const app = homeApp(t)

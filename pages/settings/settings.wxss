@@ -79,10 +79,6 @@
 .settings-group-title.danger-title {
   color: var(--text-secondary);
 }
-button.settings-share-invite {
-  width: 100%;
-  margin: 0;
-}
 
 /* 行首图标沿用同一笔宽。危险操作的背景层仍由共享 button-danger 承担。 */
 .menu-icon {
@@ -276,9 +272,6 @@ button.settings-share-invite {
   width: 24rpx;
   height: 28rpx;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239DE2CF' stroke-width='1.7'%3E%3Crect x='8' y='8' width='13' height='14' rx='2'/%3E%3Cpath d='M5 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-.room-code-item .settings-share-invite {
-  margin-top: var(--space-sm);
 }
 .room-code-heading {
   display: flex;

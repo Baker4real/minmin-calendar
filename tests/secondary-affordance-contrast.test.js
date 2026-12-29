@@ -183,11 +183,8 @@ const CASES = [
   // 勾号与文字同色，选中时文字按更严格的 4.5:1 一起守住。
   { file: 'pages/settings/settings.wxss', selector: '.density-option.active', surfaces: [['pages/settings/settings.wxss', '.density-control'], ['pages/settings/settings.wxss', '.segment-thumb']], note: '设置当前密度及勾号' },
   { file: 'pages/bind/bind.wxss', selector: '.tab', surfaces: [['app.wxss', '.premium-card'], ['pages/bind/bind.wxss', '.tab-bar']], note: '绑定页未选中 tab' },
-  // issue #149：刚创建房间时的幽灵「进入应用」，玫瑰字落在卡片合成面上
-  { file: 'pages/bind/bind.wxss', selector: '.btn-ghost', surfaces: [['app.wxss', '.premium-card']], note: '绑定页次操作进入应用' },
   { file: 'pages/index/index.wxss', selector: '.quick-btn.btn-ghost .quick-text', surfaces: [['pages/index/index.wxss', '.quick-btn.btn-ghost']], note: '首页次操作记欢乐时光（海军底随按钮缩放）' },
   { file: 'pages/index/index.wxss', selector: '.month-summary-arrow', surfaces: [['pages/index/index.wxss', '.month-summary']], note: '本月小结横幅右箭头' },
-  { file: 'pages/index/index.wxss', selector: 'button.home-share-invite', surfaces: [['pages/index/index.wxss', '.partner-invite']], note: '等待邀请横幅发邀请胶囊钮' },
   { file: 'app.wxss', selector: '.btn-danger', surfaces: [], note: '危险操作（删除记录/解除绑定）' },
   // issue #269：深海内凹槽里的实际输入与日期文字同样在两处背景上验收。
   { file: 'pages/bind/bind.wxss', selector: '.code-input', surfaces: [['app.wxss', '.premium-card']], note: '绑定页房间码输入文字' },

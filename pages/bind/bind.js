@@ -1,6 +1,5 @@
 const util = require('../../utils/util')
 const roomSession = require('../../utils/room')
-const { buildRoomShareCard, canInviteToRoom } = require('../../utils/roomShare')
 const roomPresence = require('../../utils/roomPresence')
 const settingsFlow = require('../../utils/settingsFlow')
 const roomRecordsSnapshot = require('../../utils/roomRecordsSnapshot')
@@ -16,22 +15,15 @@ const ROOM_CODE_LENGTH = 6
 // 原生 cursor-spacing 接收 px。提交行、输入下间距和键盘上留白共 140rpx。
 const JOIN_ACTION_SPACE_RPX = 140
 const ROOM_CODE_PLACEHOLDER = '输入\xA06\xA0位码'
-const ROOM_CODE_INPUT_ARIA_LABEL = '输入\xA06\xA0位房间码'
-const ROOM_CODE_REQUIRED_TEXT = '请输入\xA06\xA0位房间码'
+const ROOM_CODE_INPUT_ARIA_LABEL = '输入\xA06\xA0位同步码'
+const ROOM_CODE_REQUIRED_TEXT = '请输入\xA06\xA0位同步码'
 const OPENING_CALENDAR_HINT_DELAY = 800
-
-function inviteCodeFromLaunchQuery(options) {
-  const raw = options && options.roomCode
-  if (typeof raw !== 'string') return ''
-  const code = normalizeRoomCode(raw, { stripAllSpaces: true })
-  return isValidRoomCode(code) ? code : ''
-}
 
 async function restoredRoomNotice() {
   try {
     const count = await roomRecordsSnapshot.loadRestoredRoomRecordCount()
     if (!count || count <= 0) return ''
-    return `已恢复原来的房间和 ${util.formatQuantity(count, '条')}记录`
+    return `已恢复原来的同步空间和 ${util.formatQuantity(count, '条')}记录`
   } catch (error) {
     return ''
   }
@@ -77,8 +69,8 @@ Page(withPageVisibility({
     ...confirmationSheetData()
   },
 
-  onLoad(options) {
-    this.pendingInviteCode = inviteCodeFromLaunchQuery(options)
+  onLoad() {
+    wx.hideShareMenu()
   },
 
   onReady() {
@@ -94,16 +86,14 @@ Page(withPageVisibility({
   },
 
   onShow() {
+    wx.hideShareMenu()
     consumeRoomLeaveOutcome(this)
-    const returningFromShare = this.inviteSharePending === true
-    this.inviteSharePending = false
-    return this.checkRoom({ returningFromShare })
+    return this.checkRoom()
   },
 
-  async checkRoom(options = {}) {
+  async checkRoom() {
     if (this.data.checkingRoom || this.data.loading || this.data.unbinding) return
     this.setData({ checkingRoom: true })
-    const returningFromShare = options.returningFromShare === true
     const firstCheck = this.data.verifying
     if (firstCheck && !this._openingCalendarHintTimer && !this.data.openingCalendarHint) {
       this._openingCalendarHintTimer = setTimeout(() => {
@@ -120,29 +110,33 @@ Page(withPageVisibility({
       this._openingCalendarHintTimer = null
     }
     if (cachedRoom && firstCheck && !room.bound) roomRecordsSync.discard()
-    const inviteCode = this.pendingInviteCode || ''
-    this.pendingInviteCode = ''
     if (room.bound) {
       const accepted = confirmLaunch && confirmLaunch(room)
-      // 同房已重新等候，撤销上一次加入留下的欢迎。邀请仍要等列表确认。
+      // 同同步空间已回到单端等待态，撤销上一次连接留下的欢迎。
       if (accepted && room.status === 'waiting' && roomPresence.isPartnerWelcomePending()) {
         roomPresence.rememberRoomStatus('waiting')
       }
-      // issue #102：已绑定冷启动直达首页，不再停在绑定页多点一次「进入应用」
-      // 分享返回不自动跳走；原房间仍在等待时才保留邀请与恢复提示。
-      const justCreated = returningFromShare && this.data.justCreated &&
-        this.data.roomCode === room.roomCode && room.status === 'waiting'
+      // issue #102：已绑定冷启动直达首页，不再停在启动首屏多点一次「进入应用」
       this.setData({
-        bound: true, roomCode: room.roomCode, roomStatus: room.status || '',
-        justCreated, restoredNotice: justCreated ? this.data.restoredNotice : '',
-        errorMsg: '', needUnbind: false, checkingRoom: false, checkFailed: false,
-        homeJumpFailed: false, leaveRecoveryNotice: '', verifying: false, openingCalendarHint: false
+        bound: true,
+        roomCode: room.roomCode,
+        roomStatus: room.status || '',
+        justCreated: false,
+        restoredNotice: '',
+        errorMsg: '',
+        needUnbind: false,
+        checkingRoom: false,
+        checkFailed: false,
+        homeJumpFailed: false,
+        leaveRecoveryNotice: '',
+        verifying: false,
+        openingCalendarHint: false
       })
-      if (!returningFromShare) this.goHome()
+      this.goHome()
       return
     }
 
-    const data = {
+    this.setData({
       bound: false,
       roomCode: '',
       roomStatus: '',
@@ -157,12 +151,7 @@ Page(withPageVisibility({
       verifying: false,
       revealed: true,
       openingCalendarHint: false
-    }
-    if (inviteCode) {
-      data.tab = 'join'
-      data.joinCode = inviteCode
-    }
-    this.setData(data)
+    })
   },
 
   // issue #102：校验失败的可点重试——重跑 onShow 同款校验，停留在本页，不导向重新绑定
@@ -200,9 +189,9 @@ Page(withPageVisibility({
     this.setData({ loading: true, errorMsg: '', checkFailed: false, needUnbind: false })
     const res = await roomSession.createRoom()
     if (res.code === 0) {
-      // 创建也可能返回已有房间。只有确认仍在等待时才显示建房邀请卡。
+      // 创建也可能返回已有同步空间。只有确认仍在单端等待态时才展示建好提示与恢复计数。
       const roomStatus = roomPresence.acceptedPairingStatus(res.room.status)
-      const justCreated = canInviteToRoom({ roomStatus, roomCode: res.roomCode })
+      const justCreated = roomStatus === 'waiting' && isValidRoomCode(res.roomCode)
       this.setData({ bound: true, roomCode: res.roomCode, roomStatus, needUnbind: false, justCreated, leaveRecoveryNotice: '', loading: false })
       if (roomStatus === 'paired') return this.goHome()
       if (!justCreated) return
@@ -237,20 +226,12 @@ Page(withPageVisibility({
     })
   },
 
-  // issue #140 / #218：静态邀请图不含页面内容；只有等待中的有效 Room 在路径里带房间码
-  onShareAppMessage() {
-    // R8：分享返回后的那次 onShow 仍校验房间，但保留建房卡，不自动离开；下一次显示恢复正常。
-    if (this.data.checkingRoom || !this.data.justCreated || !canInviteToRoom(this.data)) return buildRoomShareCard()
-    this.inviteSharePending = true
-    return buildRoomShareCard(this.data)
-  },
-
   goHome() {
     wx.switchTab({
       url: '/pages/index/index',
       fail: () => {
         roomRecordsSync.cancelLaunchHandoff()
-        // 跳转失败时停留在已绑定卡，竖起旗标让「进入应用」成为用户可见的最小兜底
+        // 跳转失败时停留在已连接卡，竖起旗标让「进入应用」成为用户可见的最小兜底
         this.setData({ bound: true, homeJumpFailed: true, revealed: true, verifying: false })
       }
     })

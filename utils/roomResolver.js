@@ -2,7 +2,7 @@ const roomSession = require('./room')
 const roomAccessOutcome = require('./roomAccessOutcome')
 const { normalizeRoomCode } = require('./roomCode')
 
-const DEFAULT_RETRYABLE_MESSAGE = '同步房间状态失败，请稍后重试'
+const DEFAULT_RETRYABLE_MESSAGE = '同步状态获取失败，请稍后重试'
 
 function createRoomResolver(options = {}) {
   const session = Object.prototype.hasOwnProperty.call(options, 'session')

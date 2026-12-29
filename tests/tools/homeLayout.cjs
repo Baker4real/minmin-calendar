@@ -42,8 +42,11 @@ async function homeFixture({ width, height, density, rows, state }) {
   const now = browsing
     ? (rows === 5 ? '2026-06-22' : '2026-08-22')
     : (rows === 5 ? '2026-06-30' : '2026-08-31')
-  const app = createMiniProgram({ now: now + 'T12:00:00+08:00', storage: { roomCode: 'ROOM01', calendarDensity: density },
-    windowInfo: { windowWidth: width, screenWidth: width, windowHeight: height, screenHeight: height + 83, safeArea: { top: 44, bottom: height + 49 } } })
+  const app = createMiniProgram({
+    now: now + 'T12:00:00+08:00',
+    storage: { roomCode: 'ROOM01', calendarDensity: density, ...(state === 'welcome' ? { partnerWelcome: 'pending' } : {}) },
+    windowInfo: { windowWidth: width, screenWidth: width, windowHeight: height, screenHeight: height + 83, safeArea: { top: 44, bottom: height + 49 } }
+  })
   try {
     const periods = browsing
       ? (rows === 5
@@ -55,7 +58,7 @@ async function homeFixture({ width, height, density, rows, state }) {
         ? [{ date: '2026-06-03' }, { date: '2026-06-12' }, { date: '2026-06-12' }, { date: '2026-06-20' }]
         : [{ date: '2026-08-12' }])
       : []
-    const roomStatus = state === 'invite' ? 'waiting' : 'paired'
+    const roomStatus = 'paired'
     const list = collection => app.cloud.when({ name: 'dataOp', data: { action: 'list', collection } })
     list('periods').reply({ code: 0, roomStatus, data: state === 'empty' ? [] : periods })
     if (state === 'retry') list('memories').reject(new Error('synthetic offline'))
@@ -69,7 +72,8 @@ async function homeFixture({ width, height, density, rows, state }) {
     const data = app.rendered(home)
     assert.equal(data.calendarDensity, density)
     assert.equal(Math.ceil(data.days.length / 7), rows)
-    assert.equal(data.partnerInvite, state === 'invite')
+    assert.equal(data.partnerInvite, undefined)
+    assert.equal(data.partnerWelcome, state === 'welcome')
     assert.equal(data.refreshRetryVisible, state === 'retry')
     if (browsing) {
       assert.equal(data.showBackToToday, true)
@@ -150,7 +154,7 @@ function measureHome({ state, rows, density, merged, monthEnd, nav, rowHeight })
     const s = surface.getBoundingClientRect()
     check(Math.abs(s.width - s.height) < 0.25, `nav-btn-surface must stay circular (${s.width}x${s.height})`)
   }
-  const notice = state === 'invite' ? ['.partner-invite'] : state === 'retry' ? ['.refresh-retry'] : []
+  const notice = state === 'welcome' ? ['.partner-welcome'] : state === 'retry' ? ['.refresh-retry'] : []
   const footer = state === 'empty' ? '.empty-guide' : '.month-summary'
   const sequence = ['.nav-bar', '.month-nav', '.date-dial', '.day-summary', '.home-status', ...notice, '.week-header', '.calendar-grid', '.quick-actions', footer]
   const boxes = sequence.map(rect)
@@ -205,7 +209,13 @@ function measureHome({ state, rows, density, merged, monthEnd, nav, rowHeight })
   center('.date-dial', 'openSelectedDay')
   center('.day-summary', 'openSelectedDay')
   if (state === 'retry') center('.refresh-retry', 'retryRefresh')
-  if (state === 'invite') center('.home-share-invite')
+  if (state === 'welcome') {
+    const welcomeRect = rect('.partner-welcome')
+    check(welcomeRect.height >= 44 - 1 / 64, `partner-welcome height ${welcomeRect.height} below 44px`)
+    check(welcomeRect.height <= 103.2 * rpx + 0.5, `partner-welcome height ${welcomeRect.height.toFixed(2)}px exceeded 2-line ledger slot ${(103.2 * rpx).toFixed(2)}px`)
+    check(find('.partner-welcome').scrollWidth <= find('.partner-welcome').clientWidth + 0.25, 'partner-welcome overflowed horizontally')
+    center('.partner-welcome', 'openLegendSheet')
+  }
   const edge = nav + 42 * rpx + 2 * touchHeight + 1
   scrollTo(0, rect(first).top - edge - 2)
   center(first, 'onDayTap')
@@ -286,7 +296,7 @@ async function checkHomeLayout(page, width, css) {
   await page.setViewportSize({ width, height })
   for (const density of ['compact', 'full']) {
     for (const rows of [5, 6]) {
-      for (const state of ['browsing', 'invite', 'retry', 'empty']) {
+      for (const state of ['browsing', 'welcome', 'retry', 'empty']) {
         const { data, monthEnd, html, skeletonHtml } = await homeFixture({ width, height, density, rows, state })
         let skeletonLayout = null
         if (state === 'empty') {

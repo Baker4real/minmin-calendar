@@ -102,7 +102,7 @@ async function longConfirmationFixture() {
     confirmationContent: [
       'https://example.com/minmin-calendar/very-long-unbroken-token-for-320px-narrow-screen-check',
       '这是一段用于验证窄屏和长内容下标题、把手、关闭键固定且正文可独立滚动到底部的确认说明文字。'.repeat(6),
-      '这条是 TA 记的；删除后，你和 TA 都将看不到这条记录'
+      '删除后，本同步空间下将移除这条记录'
     ].join(' '),
     confirmationActions: [
       { id: 'confirm', text: '删除', kind: 'danger' },

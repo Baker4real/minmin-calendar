@@ -54,7 +54,7 @@ function getErrorCode(result) {
 
 const USER_FAILURE_COPY = {
   network: '网络不太稳定，请重试',
-  room: '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续',
+  room: '当前设备已不在该同步空间中，记录没有删除。请重新连接或新建同步空间后再继续',
   missing: '这条记录已经不在了，请返回列表查看',
   unknown: '这次没有完成，请重试'
 }
@@ -74,7 +74,7 @@ function presentUserFailure(raw, logger) {
 
 function classifyUserFailure(text) {
   if (isSafeProductCopy(text)) return null
-  const body = text.replace(/^(加入失败|创建失败|解除绑定失败|同步房间状态失败)：/, '')
+  const body = text.replace(/^(加入失败|创建失败|解除绑定失败|同步房间状态失败|同步状态获取失败)：/, '')
   const prefixed = body !== text
   if (isNetworkFailure(text) || isNetworkFailure(body)) return 'network'
   if (text.indexOf('记录不存在') !== -1 || body.indexOf('记录不存在') !== -1) return 'missing'
@@ -110,7 +110,7 @@ function buildRoomRepairAction(outcome, options = {}) {
     return {
       kind: 'room-repair',
       action: 'retry',
-      message: options.retryMessage || '已重新连上房间，再试一次',
+      message: options.retryMessage || '已重新连上同步空间，再试一次',
       roomCode
     }
   }
@@ -119,7 +119,7 @@ function buildRoomRepairAction(outcome, options = {}) {
     return {
       kind: 'room-repair',
       action: 'rebind',
-      message: options.rebindMessage || '你已经不在这个房间里了，记录没有删除。重新加入或建房间后再继续',
+      message: options.rebindMessage || USER_FAILURE_COPY.room,
       roomCode
     }
   }
@@ -127,25 +127,25 @@ function buildRoomRepairAction(outcome, options = {}) {
   return {
     kind: 'room-repair',
     action: 'repair-retry',
-    message: presentUserFailure(repair.message || '同步房间状态失败，请稍后重试'),
+    message: presentUserFailure(repair.message || '同步状态获取失败，请稍后重试'),
     roomCode
   }
 }
 
 const OPERATION_COPY = {
-  list: { title: '加载失败', retry: '加载失败，请检查网络', repairedTitle: '已重新连上房间', repaired: '已重新连上房间，再试一次' },
+  list: { title: '加载失败', retry: '加载失败，请检查网络', repairedTitle: '已重新连上同步空间', repaired: '已重新连上同步空间，再试一次' },
   save: {
     title: '保存失败',
     check: '还不确定有没有存上。回到列表刷新看看，已经有了就不用再记',
-    repairedTitle: '已重新连上房间'
+    repairedTitle: '已重新连上同步空间'
   },
   delete: {
     title: '删除失败',
     check: '还不确定有没有删掉。回到列表刷新看看',
-    repairedTitle: '已重新连上房间'
+    repairedTitle: '已重新连上同步空间'
   },
-  export: { title: '导出失败', retry: '导出失败，请检查网络', repairedTitle: '已重新连上房间', repaired: '房间状态已更新，请重试导出' },
-  home: { title: '日历加载失败', repairedTitle: '已重新连上房间', repaired: '房间状态已同步，请重新加载日历' }
+  export: { title: '导出失败', retry: '导出失败，请检查网络', repairedTitle: '已重新连上同步空间', repaired: '同步状态已更新，请重试导出' },
+  home: { title: '日历加载失败', repairedTitle: '已重新连上同步空间', repaired: '同步状态已更新，请重新加载日历' }
 }
 
 // The operation, not the caller, decides whether another attempt needs a record check.
@@ -158,20 +158,20 @@ function presentRoomAccessFailure(outcome, operation) {
   if (outcome && outcome.kind === 'no-room') {
     return {
       mode: home ? 'inline' : 'navigate-to-bind',
-      title: home ? '还没绑定房间' : '请先绑定房间',
-      content: home ? '需要先创建或加入一个共享房间\n才能和对方一起使用'
-        : operation === 'export' ? '导出前需要先绑定房间' : '当前操作需要先绑定房间',
+      title: home ? '还没连接同步空间' : '请先连接同步空间',
+      content: home ? '需要先新建同步空间或输入同步码\n即可开始记录与同步日历'
+        : operation === 'export' ? '导出前需要先连接同步空间' : '当前操作需要先连接同步空间',
       action: 'bind',
       actionText: '去绑定',
-      result: { kind: 'no-room', message: '请先绑定房间' }
+      result: { kind: 'no-room', message: '请先连接同步空间' }
     }
   }
 
   if (repair && repair.action === 'rebind') {
     return {
       mode: home ? 'inline' : 'navigate-to-bind',
-      title: '已不在这个房间',
-      content: home ? '你已经不在这个房间里了，记录没有删除。重新绑定后再看日历' : repair.message,
+      title: '已不在该同步空间',
+      content: home ? '当前设备已不在该同步空间中，记录没有删除。重新绑定后再看日历' : repair.message,
       action: 'bind',
       actionText: '去绑定',
       result
@@ -197,12 +197,12 @@ function presentRoomAccessFailure(outcome, operation) {
   if (repair || (outcome && outcome.kind === 'retryable-failure')) {
     const repaired = repair && repair.action === 'retry'
     const title = repaired ? copy.repairedTitle
-      : repair && (home || operation === 'export') ? '房间同步失败' : copy.title
+      : repair && (home || operation === 'export') ? '同步空间核对失败' : copy.title
     const message = repaired ? copy.repaired : repair ? repair.message
       : home ? presentUserFailure(outcome.message || '请检查网络后重试') : copy.retry
     if (copy.check) {
       // Remove a direct-retry suffix before asking the user to check a mutation.
-      const explanation = repaired ? '已重新连上房间' : repair ? message.replace(/，请重试$/, '') : ''
+      const explanation = repaired ? '已重新连上同步空间' : repair ? message.replace(/，请重试$/, '') : ''
       const content = explanation ? `${explanation}\n\n${copy.check}` : copy.check
       return {
         mode: 'acknowledge', title, content, action: 'refresh-check',

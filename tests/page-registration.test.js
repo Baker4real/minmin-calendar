@@ -76,7 +76,7 @@ test('settings verifies cached room codes, exposes sync failure, and displays th
   await app.advance(200)
   await app.settle()
   assert.equal(app.wx.modals.at(-1).confirmText, '重试')
-  assert.equal(app.wx.modals.at(-1).content, '房间状态已更新，请重试导出')
+  assert.equal(app.wx.modals.at(-1).content, '同步状态已更新，请重试导出')
   app.respond('showModal', 0, { confirm: false })
   await app.settle()
   await exporting

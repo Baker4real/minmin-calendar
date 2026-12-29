@@ -402,11 +402,10 @@ test('DESIGN.md frontmatter typography carries the role values, not a second ram
   }
 })
 
-// 首页九组标题 + 说明共用两个结构角色；原有类继续作为颜色、字号、间距等修饰类。
+// 首页八组标题 + 说明共用两个结构角色；原有类继续作为颜色、字号、间距等修饰类。
 const HOME_TEXT_PAIR_ROLES = [
   ['sheet-title', ['sheet-subtitle']],
   ['no-room-title', ['no-room-desc']],
-  ['partner-invite-title', ['partner-invite-desc']],
   ['detail-empty-title', ['detail-empty-desc']],
   ['detail-meaning-title', ['detail-meaning-text']],
   ['detail-title', ['detail-main', 'detail-meta']],
@@ -439,7 +438,7 @@ test('shared text uses the four weight roles and does not invent a fifth weight'
       assert.ok(tag.classes.includes(role), `.${className} must carry .${role}`)
     }
   }
-  assert.equal(HOME_TEXT_PAIR_ROLES.length, 9)
+  assert.equal(HOME_TEXT_PAIR_ROLES.length, 8)
   for (const [title, descriptions] of HOME_TEXT_PAIR_ROLES) {
     assertRole(title, 'text-pair-title')
     for (const description of descriptions) assertRole(description, 'text-pair-desc')

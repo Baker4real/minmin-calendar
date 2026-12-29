@@ -74,14 +74,11 @@ test('only mini program roots go into the upload package', () => {
   assert.deepEqual(unexpected, [], 'Add these paths to packOptions.ignore in project.config.json, or to PACKAGE_ROOTS if the mini program loads them at runtime')
 })
 
-test('privacy-safe invite artwork is included in the upload package within its D1 budget', () => {
-  const invite = packaged.find(file => file.rel === 'images/invite-card.png')
-  assert.ok(invite, 'images/invite-card.png must be packaged, not ignored')
-  const artwork = fs.readFileSync(path.join(repoRoot, invite.rel))
-  const colorType = artwork[25]
-  const limit = colorType === 2 ? 115 * 1024 : colorType === 3 ? 95 * 1024 : 0
-  assert.ok(limit > 0, `invite card PNG color type ${colorType} must be 24-bit RGB or indexed color`)
-  assert.ok(invite.size <= limit, `invite card is ${invite.size} B (D1 limit ${limit} B)`)
+test('retired share module and invite artwork are absent from disk and upload package', () => {
+  assert.equal(fs.existsSync(path.join(repoRoot, 'images/invite-card.png')), false, 'images/invite-card.png must be removed')
+  assert.equal(fs.existsSync(path.join(repoRoot, 'utils/roomShare.js')), false, 'utils/roomShare.js must be removed')
+  assert.equal(packaged.some(file => file.rel === 'images/invite-card.png'), false, 'images/invite-card.png must not be packaged')
+  assert.equal(packaged.some(file => file.rel === 'utils/roomShare.js'), false, 'utils/roomShare.js must not be packaged')
 })
 
 test('unused application icon stays in source control but out of the upload package', () => {
@@ -94,13 +91,19 @@ test('sitemap disallows indexing every mini program page', () => {
   assert.deepEqual(sitemap.rules, [{ action: 'disallow', page: '*' }])
 })
 
-test('images and audio satisfy D1 headroom and the 200 KB code-quality budget', () => {
+test('images and audio satisfy the 200 KB code-quality budget after invite-card retirement', () => {
   const media = packaged.filter(file => MEDIA_EXTS.has(path.extname(file.rel).toLowerCase()))
   const total = media.reduce((sum, file) => sum + file.size, 0)
-  const invite = fs.readFileSync(path.join(repoRoot, 'images/invite-card.png'))
-  if (invite[25] === 2) {
-    assert.ok(total <= 180 * 1024, `24-bit D1 media total ${total} B (limit ${180 * 1024} B)`)
-  }
+  const expectedMedia = [
+    'images/brand-ribbon.png',
+    'images/calendar.png',
+    'images/calendar_active.png',
+    'images/list.png',
+    'images/list_active.png',
+    'images/settings.png',
+    'images/settings_active.png'
+  ]
+  assert.deepEqual(media.map(file => file.rel).sort(), expectedMedia)
   assert.ok(total < MEDIA_LIMIT, `images and audio total ${total} B (limit ${MEDIA_LIMIT} B): ${media.map(file => file.rel).join(', ')}`)
 })
 

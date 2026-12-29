@@ -317,7 +317,7 @@ test('five radio groups expose radiogroup while page and sheet titles avoid unsu
   for (const [file, optionHandler, name] of [
     ['pages/period/period.wxml', 'selectSegment', '记录分类'],
     ['pages/settings/settings.wxml', 'setCalendarDensity', '日历信息密度'],
-    ['pages/bind/bind.wxml', 'switchTab', '绑定方式'],
+    ['pages/bind/bind.wxml', 'switchTab', '同步方式'],
     ['pages/index/index.wxml', 'selectJumpMonth', '月份'],
     ['pages/period/edit/edit.wxml', 'selectStatus', '经期状态']
   ]) {
@@ -402,7 +402,7 @@ test('month navigation, sheet dismiss, quick record and sheet actions are screen
   assert.equal(byHandler('openLegendSheet', 'nav-tool').attrs['aria-role'], 'button')
   assert.equal(byHandler('openLegendSheet', 'nav-tool').attrs['aria-label'], '打开日历图例')
   assert.equal(byHandler('openLegendSheet', 'partner-welcome').attrs['aria-role'], 'button')
-  assert.equal(byHandler('openLegendSheet', 'partner-welcome').attrs['aria-label'], '已和 TA 连上。点按打开日历图例')
+  assert.equal(byHandler('openLegendSheet', 'partner-welcome').attrs['aria-label'], '已连上另一端。点按打开日历图例')
 
 })
 
@@ -795,22 +795,20 @@ test('bind page controls are named, tab switch exposes checked state, inert stat
   assert.equal(createTab.attrs['aria-checked'], "{{tab==='create'}}")
 
   assert.equal(byHandler('copyRoomCode', 'copy-btn').attrs['aria-role'], 'button')
-  assert.equal(byHandler('copyRoomCode', 'copy-btn').attrs['aria-label'], '复制房间码')
+  assert.equal(byHandler('copyRoomCode', 'copy-btn').attrs['aria-label'], '复制同步码')
   assert.equal(byHandler('goHome', 'btn-premium').attrs['aria-role'], 'button')
-  assert.equal(byHandler('goHome', 'btn-ghost').attrs['aria-role'], 'button')
-  assert.equal(byHandler('goHome', 'btn-ghost').attrs['aria-label'], '进入应用')
+  assert.equal(byHandler('goHome', 'btn-premium').attrs['aria-label'], '进入应用')
+  assert.equal(byHandler('goHome', 'btn-ghost'), undefined)
   assert.equal(byHandler('unbind', 'btn-danger').attrs['aria-label'], '解除绑定')
-  assert.equal(byHandler('createRoom', 'btn-premium').attrs['aria-label'], '创建我的房间')
-  assert.equal(byHandler('joinRoom', 'btn-premium').attrs['aria-label'], '加入房间')
+  assert.equal(byHandler('createRoom', 'btn-premium').attrs['aria-label'], '创建同步空间')
+  assert.equal(byHandler('joinRoom', 'btn-premium').attrs['aria-label'], '连接同步')
 })
 
-// issue #140：原生分享按钮没有 bindtap，仍要按按钮朗读，读屏名是「发给 TA」。
-test('bind page share button exposes a button role and the send-to-partner name', () => {
-  const shareButton = elementsOf('pages/bind/bind.wxml').find((element) => element.attrs['open-type'] === 'share')
-  assert.ok(shareButton, 'expected the native share button')
-  assert.equal(shareButton.tag, 'button')
-  assert.equal(shareButton.attrs['aria-role'], 'button')
-  assert.equal(shareButton.attrs['aria-label'], '发给 TA')
+test('bind, home and settings templates expose zero native WeChat share buttons', () => {
+  for (const file of ['pages/bind/bind.wxml', 'pages/index/index.wxml', 'pages/settings/settings.wxml']) {
+    const shareButtons = elementsOf(file).filter((element) => element.attrs['open-type'] === 'share')
+    assert.deepEqual(shareButtons, [], `${file} must not render open-type="share"`)
+  }
 })
 
 test('record list rows, retry affordances and settings menu entries announce their action', () => {
@@ -826,9 +824,9 @@ test('record list rows, retry affordances and settings menu entries announce the
   // issue #157：欢乐时光月份行的读屏名由月份分组按记录拼好（日期、备注摘要、配对后的作者），模板只绑定
   assert.equal(byHandler(period, 'editMemory', 'list-item').attrs['aria-label'], '{{item.ariaLabel}}')
 
-  assert.equal(byHandler(settings, 'copyRoomCode', 'copy-btn').attrs['aria-label'], '复制房间码')
+  assert.equal(byHandler(settings, 'copyRoomCode', 'copy-btn').attrs['aria-label'], '复制同步码')
   assert.equal(byHandler(settings, 'exportData', 'menu-item').attrs['aria-label'], '导出数据')
-  assert.equal(byHandler(settings, 'clearData', 'menu-item').attrs['aria-label'], '重新同步房间')
+  assert.equal(byHandler(settings, 'clearData', 'menu-item').attrs['aria-label'], '重新同步数据')
   assert.equal(byHandler(settings, 'openHelp', 'menu-item').attrs['aria-label'], '使用说明')
 
   // 密度偏好是单选：选中态用 aria-checked 表达（与 active 类同条件，由选中态镜像测试兜底）

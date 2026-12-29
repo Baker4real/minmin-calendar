@@ -1349,7 +1349,7 @@ test('Stories S16-S19, S21, S22, S24: Home inline Memory delete (Period protecte
       })
       await sApp.advance(200)
       await sApp.settle()
-      assert.equal(sApp.wx.modals.at(-1).title, '已不在这个房间')
+      assert.equal(sApp.wx.modals.at(-1).title, '已不在该同步空间')
       sApp.respond('showModal', sApp.wx.modals.length - 1, { confirm: false })
       await pending
     }

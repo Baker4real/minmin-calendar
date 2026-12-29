@@ -63,39 +63,27 @@ test('the unbound heart art is reserved for bind states, not load failures', () 
   assert.match(wxml, /bindtap="handleRoomStatusAction"[^>]*aria-label="\{\{roomStatusActionText\}\}"/)
 })
 
-test('waiting invitation has two copy lines and a native share button beside the partner welcome slot', () => {
+test('homepage removes waiting invitation bar and keeps zero native share buttons', () => {
   const wxml = readIndexWxml()
-  const inviteAt = wxml.indexOf('wx:if="{{partnerInvite}}"')
-  assert.ok(inviteAt !== -1)
-  const invite = wxml.slice(inviteAt, wxml.indexOf('</button>', inviteAt) + '</button>'.length)
-  assert.match(invite, /class="partner-invite"/)
-  assert.match(invite, /class="text-pair-title partner-invite-title">TA 还没加入<\/text>/)
-  assert.match(invite, /class="text-pair-desc partner-invite-desc">发个邀请，TA 加入后你们看的是同一本日历<\/text>/)
-  assert.match(invite, /class="share-invite home-share-invite"/)
-  assert.match(invite, /open-type="share"/)
-  assert.match(invite, /hover-class="home-share-invite-hover"/)
-  assert.match(invite, /aria-role="button"/)
-  assert.match(invite, /aria-label="发邀请"/)
-  assert.match(invite, />发邀请<\/button>/)
+  assert.doesNotMatch(wxml, /partnerInvite|partner-invite|home-share-invite|open-type="share"|TA 还没加入|发邀请/)
   const spacerAt = wxml.indexOf('class="home-sticky-spacer')
   const welcomeAt = wxml.indexOf('wx:if="{{partnerWelcome}}"')
   const retryAt = wxml.indexOf('class="refresh-retry"')
-  assert.ok(spacerAt < inviteAt && inviteAt < retryAt)
   assert.ok(spacerAt < welcomeAt && welcomeAt < retryAt)
 })
 
-test('partner welcome explains the calendar marks and the whole row opens the legend', () => {
+test('partner welcome uses neutral connected copy and the whole row opens the legend', () => {
   const wxml = readIndexWxml()
-  const welcome = /<view wx:if="\{\{partnerWelcome\}\}" class="partner-welcome"[^>]*bindtap="openLegendSheet"[^>]*aria-role="button"[^>]*aria-label="已和 TA 连上。点按打开日历图例"[^>]*>([^<]+)<\/view>/.exec(wxml)
+  const welcome = /<view wx:if="\{\{partnerWelcome\}\}" class="partner-welcome"[^>]*bindtap="openLegendSheet"[^>]*aria-role="button"[^>]*aria-label="已连上另一端。点按打开日历图例"[^>]*>([^<]+)<\/view>/.exec(wxml)
   assert.ok(welcome, 'expected the whole welcome row to open the legend')
-  assert.match(welcome[1], /已和 TA 连上.*色带是经期.*♥ 是欢乐时光.*「预」是可能开始的日子.*左上角.*图例/)
+  assert.equal(welcome[1], '已连上另一端。色带是经期，♥ 是欢乐时光打点，「预」是可能开始的日子。左上角也能看图例。')
   assert.match(welcome[0], /hover-class="partner-welcome-hover"/)
 })
 
 test('homepage stacks navbar legend, sticky month and status, calendar, record actions, summary, then the empty guide', () => {
   const wxml = readIndexWxml()
   const positions = ['class="nav-tool"', 'class="home-sticky"', 'class="month-nav"', 'class="review-track"', 'class="dial-row"',
-    'class="day-summary"', 'class="home-sticky status-dock"', 'class="home-status ', 'class="partner-invite"', 'class="refresh-retry"',
+    'class="day-summary"', 'class="home-sticky status-dock"', 'class="home-status ', 'class="welcome-slot"', 'class="refresh-retry"',
     'class="week-header"', 'class="calendar-grid', 'class="quick-actions"', 'class="month-summary"', 'class="empty-state empty-guide"']
     .map(value => wxml.indexOf(value, value === 'class="nav-tool"' ? 0 : wxml.indexOf('class="content home-content-reveal')))
   assert.ok(positions.every(value => value !== -1))
@@ -146,7 +134,7 @@ test('empty-state guide text meets the secondary-text contrast floor on its comp
 
 test('homepage status line is one named row with countdown and arrow, without reminder rows', () => {
   const wxml = readIndexWxml()
-  const sticky = wxml.slice(wxml.indexOf('class="home-sticky"'), wxml.indexOf('wx:if="{{partnerInvite}}"'))
+  const sticky = wxml.slice(wxml.indexOf('class="home-sticky"'), wxml.indexOf('class="welcome-slot"'))
   assert.equal(sticky.match(/class="home-status /g).length, 1)
   assert.ok(sticky.indexOf('class="day-summary"') < sticky.indexOf('class="home-sticky status-dock"'))
   assert.match(sticky, /class="month-nav"/)
@@ -719,7 +707,7 @@ test('week header and days share one quiet calendar card with breathable banners
   const banner = ruleBody(wxss, '.partner-welcome')
   assert.match(banner, /margin:\s*8rpx 0/)
   assert.match(banner, /line-height:\s*var\(--line-height-assist\)/)
-  assert.equal(ruleBody(wxss, '.partner-invite'), ruleBody(wxss, '.partner-welcome'))
+  assert.doesNotMatch(wxss, /\.partner-invite|home-share-invite/)
   assert.match(ruleBody(wxss, '.quick-actions'), /margin-top:\s*20rpx/)
   assert.match(ruleBody(wxss, '.month-summary'), /border:\s*1px solid rgba\(255,255,255,0\.06\)/)
 })

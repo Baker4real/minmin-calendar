@@ -80,7 +80,7 @@ function createRoomSession(options = {}) {
         roomCode: '',
         errorMsg: repair && repair.message
           ? roomAccessOutcome.presentUserFailure(repair.message, logger)
-          : '同步房间状态失败，请稍后重试'
+          : '同步状态获取失败，请稍后重试'
       }
     },
 
@@ -110,7 +110,7 @@ function createRoomSession(options = {}) {
         return {
           kind: 'retryable-failure',
           message: roomAccessOutcome.presentUserFailure(
-            '同步房间状态失败：' + getFailureMessage(res.result),
+            '同步状态获取失败：' + getFailureMessage(res.result),
             logger
           )
         }
@@ -132,7 +132,7 @@ function createRoomSession(options = {}) {
         const room = res.result.room || {}
         const roomCode = normalizeRoomCode(room.roomCode)
         if (!roomCode) {
-          return roomEntryFailure({ msg: '创建失败：房间码为空' }, logger)
+          return roomEntryFailure({ msg: '创建失败：同步码为空' }, logger)
         }
 
         cacheBinding(roomCode)
@@ -145,7 +145,7 @@ function createRoomSession(options = {}) {
     async joinRoom(rawRoomCode) {
       const roomCode = normalizeRoomCode(rawRoomCode)
       if (roomCode.length !== 6) {
-        return roomEntryFailure({ msg: '请输入\xA06\xA0位房间码' }, logger)
+        return roomEntryFailure({ msg: '请输入\xA06\xA0位同步码' }, logger)
       }
 
       try {

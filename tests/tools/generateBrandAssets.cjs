@@ -1,18 +1,15 @@
 const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { browsersPath, workspaceRequire } = require('./playwrightBrowsers.cjs')
-const { addIndexedBlueNoise, highPass } = require('./indexedBlueNoise.cjs')
+const { highPass } = require('./indexedBlueNoise.cjs')
 const { declarations } = require('../designTokens')
 const { tabBar } = require('../../app.json')
 
 const root = path.resolve(__dirname, '../..')
 const out = path.join(root, '.scratch', 'brand-assets')
 const checkOnly = process.argv.includes('--check')
-const TRUECOLOR_LIMIT = 115 * 1024
-const TRUECOLOR_MEDIA_LIMIT = 180 * 1024
-const QUANTIZED_LIMIT = 95 * 1024
 const PACKAGE_MEDIA_LIMIT = 200 * 1024
 const ICON_FILES = ['calendar', 'calendar_active', 'list', 'list_active', 'settings', 'settings_active']
   .map(name => `images/${name}.png`)
@@ -26,16 +23,9 @@ const { Jimp } = workspaceRequire(root)('jimp-modern')
 const { ribbonSvg } = require('./jadeRibbon.cjs')
 const colors = { coral, mint, pearl }
 
-function artworkSvg(width, height, applicationIcon = false) {
-  const transform = applicationIcon ? '' : 'translate(500 286) scale(.605) translate(-512 -512)'
-  const lettering = applicationIcon ? '' : `
-    <text x="500" y="625" text-anchor="middle" fill="${pearl}"
-      font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="66" font-weight="600">美少女的日历</text>
-    <text x="500" y="709" text-anchor="middle" fill="${mint}"
-      font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="40" font-weight="400">把这一份温柔，留给我们</text>`
+function artworkSvg(width = 1024, height = 1024) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-    <g transform="${transform}">${ribbonSvg(colors, applicationIcon ? 'icon' : 'invite')}</g>
-    ${lettering}
+    <g transform="">${ribbonSvg(colors, 'icon')}</g>
   </svg>`
 }
 
@@ -47,7 +37,7 @@ function hexRgb(hex) {
 
 function createBackground(width, height, seed, withNoise) {
   const image = new Jimp({ width, height })
-  const color = hexRgb(width === height ? '#0C2724' : '#0E2925')
+  const color = hexRgb('#0C2724')
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4
@@ -83,9 +73,9 @@ async function renderSvg(browser, width, height, svg) {
   }
 }
 
-async function renderArtwork(browser, width, height, applicationIcon = false, withNoise = true) {
-  const overlay = await Jimp.read(await renderSvg(browser, width, height, artworkSvg(width, height, applicationIcon)))
-  const image = createBackground(width, height, applicationIcon ? 2651024 : 2651000, withNoise)
+async function renderAppIcon(browser, width, height, withNoise = true) {
+  const overlay = await Jimp.read(await renderSvg(browser, width, height, artworkSvg(width, height)))
+  const image = createBackground(width, height, 2651024, withNoise)
   compositeOver(image, overlay)
   return image.getBuffer('image/png', { colorType: 2, deflateLevel: 9, deflateStrategy: 3 })
 }
@@ -187,20 +177,6 @@ async function renderIcon(kind, selected) {
   return image.getBuffer('image/png', { colorType: 6, deflateLevel: 9, deflateStrategy: 3 })
 }
 
-function quantizeInvite(smoothCandidate) {
-  const input = path.join(out, 'invite-card-smooth.png')
-  const palette = path.join(out, 'invite-palette.png')
-  const baseOutput = path.join(out, 'invite-card-quantized-base.png')
-  const output = path.join(out, 'invite-card-quantized.png')
-  fs.writeFileSync(input, smoothCandidate)
-  const common = ['-hide_banner', '-loglevel', 'error', '-y']
-  execFileSync('ffmpeg', [...common, '-i', input, '-vf', 'palettegen=max_colors=256:stats_mode=full', '-frames:v', '1', palette], { stdio: ['ignore', 'ignore', 'inherit'] })
-  execFileSync('ffmpeg', [...common, '-i', input, '-i', palette, '-lavfi', 'paletteuse=dither=floyd_steinberg:diff_mode=rectangle', '-frames:v', '1', '-compression_level', '9', '-pred', 'mixed', baseOutput], { stdio: ['ignore', 'ignore', 'inherit'] })
-  const result = addIndexedBlueNoise(fs.readFileSync(baseOutput))
-  fs.writeFileSync(output, result.bytes)
-  return result
-}
-
 async function main() {
   fs.mkdirSync(out, { recursive: true })
   process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath(root)
@@ -211,13 +187,9 @@ async function main() {
     generated.set(`images/${name}_active.png`, await renderIcon(name, true))
   }
   const browser = await chromium.launch({ headless: true })
-  let candidate
-  let smoothCandidate
   let appIcon
   try {
-    candidate = await renderArtwork(browser, 1000, 800)
-    smoothCandidate = await renderArtwork(browser, 1000, 800, false, false)
-    appIcon = await renderArtwork(browser, 1024, 1024, true)
+    appIcon = await renderAppIcon(browser, 1024, 1024)
     const ribbon = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="400" viewBox="-32 87 1088 850">${ribbonSvg(colors)}</svg>`
     const mark = await Jimp.read(await renderSvg(browser, 512, 400, ribbon))
     mark.quantize({ colors: 256, imageQuantization: 'nearest' })
@@ -225,40 +197,20 @@ async function main() {
   } finally {
     await browser.close()
   }
-  fs.writeFileSync(path.join(out, 'invite-card-24bit.png'), candidate)
   fs.writeFileSync(path.join(out, 'app-icon-24bit.png'), appIcon)
   generated.set('images/app-icon.png', appIcon)
 
-  const prospectiveMediaTotal = inviteSize => inviteSize + generated.get('images/brand-ribbon.png').length +
+  const packagedMediaTotal = generated.get('images/brand-ribbon.png').length +
     ICON_FILES.reduce((sum, rel) => sum + generated.get(rel).length, 0)
-  const truecolorMediaTotal = prospectiveMediaTotal(candidate.length)
-  let invite = candidate
-  let selection = '24-bit RGB'
-  let noiseStats = null
-  if (candidate.length > TRUECOLOR_LIMIT || truecolorMediaTotal > TRUECOLOR_MEDIA_LIMIT) {
-    const quantized = quantizeInvite(smoothCandidate)
-    invite = quantized.bytes
-    noiseStats = quantized.stats
-    selection = '256-color Floyd-Steinberg error diffusion with indexed blue-noise microdither'
-  }
-  const quantizedMediaTotal = prospectiveMediaTotal(invite.length)
-  assert.ok(invite.length <= (selection === '24-bit RGB' ? TRUECOLOR_LIMIT : QUANTIZED_LIMIT), `selected invite exceeds its D1 limit: ${invite.length} B`)
-  assert.ok(quantizedMediaTotal < PACKAGE_MEDIA_LIMIT, `packaged media exceeds 200 KB: ${quantizedMediaTotal} B`)
-  generated.set('images/invite-card.png', invite)
+  assert.ok(packagedMediaTotal < PACKAGE_MEDIA_LIMIT, `packaged media exceeds 200 KB: ${packagedMediaTotal} B`)
 
   if (!checkOnly) {
     for (const [rel, bytes] of generated) fs.writeFileSync(path.join(root, rel), bytes)
   }
   const report = {
     mode: checkOnly ? 'check' : 'write',
-    selection,
-    truecolorBytes: candidate.length,
-    truecolorMediaTotal,
-    inviteBytes: invite.length,
-    packagedMediaTotal: quantizedMediaTotal,
-    quantizedBytes: selection === '24-bit RGB' ? null : invite.length,
-    indexedBlueNoise: noiseStats,
-    files: [...generated].map(([rel, bytes]) => ({ rel, bytes: bytes.length, sha256: require('node:crypto').createHash('sha256').update(bytes).digest('hex') }))
+    packagedMediaTotal,
+    files: [...generated].map(([rel, bytes]) => ({ rel, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }))
   }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n')
   if (checkOnly) {

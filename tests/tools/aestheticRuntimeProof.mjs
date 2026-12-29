@@ -8,8 +8,7 @@ import { confirmRuntimeProbe, fingerprintRuntimeSources } from './captureEvidenc
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 export function verifySettingsSurface(counts, roomStatus) {
-  const expectedInvites = roomStatus === 'waiting' ? 1 : 0
-  if (counts.preferences !== 1 || counts.groups !== 3 || counts.density !== 1 || counts.invites !== expectedInvites) {
+  if (counts.preferences !== 1 || counts.groups !== 3 || counts.density !== 1 || counts.invites !== 0) {
     throw new Error(`unexpected settings surface (${roomStatus}): ${JSON.stringify(counts)}`)
   }
 }

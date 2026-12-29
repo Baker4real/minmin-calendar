@@ -18,26 +18,23 @@
       <!-- issue #167：大标题和说明跟下面的卡片同一刻、同一个显现进来 -->
       <view wx:if="{{revealed}}" class="bind-reveal">
         <text class="hero-title">美少女的日历</text>
-        <text class="hero-desc">两个人的专属空间\n共享经期与欢乐时光</text>
+        <text class="hero-desc">记录经期与欢乐时光\n支持多端同步同一份日历</text>
       </view>
     </view>
 
     <view wx:if="{{revealed}}" class="bind-reveal">
     <text wx:if="{{leaveRecoveryNotice && !bound}}" class="info-text leave-recovery-notice">{{leaveRecoveryNotice}}</text>
-    <!-- issue #167：刚建好房间时已绑定卡用同一个显现出现，不硬切 -->
+    <!-- issue #167：刚建好同步空间时已连接卡用同一个显现出现，不硬切 -->
     <view wx:if="{{bound}}" class="premium-card glass-surface {{justCreated ? 'bound-reveal' : ''}}">
-      <view class="bound-status">{{justCreated ? '房间建好了' : roomStatus === 'paired' ? '已与 TA 共享' : '已绑定房间'}}</view>
-      <text wx:if="{{justCreated}}" class="info-text">把房间码发给 TA，一起共享这份日历</text>
-      <!-- issue #252：房间码与复制键组成左对齐的深色凭证票根；
-           issue #84：房间码回归纯展示文本，复制键是唯一复制入口 -->
+      <view class="bound-status">{{justCreated ? '同步空间已建好' : roomStatus === 'paired' ? '已多端同步' : '已连接同步空间'}}</view>
+      <text wx:if="{{justCreated}}" class="info-text">复制同步码到另一台设备输入，即可同步这份日历</text>
+      <!-- issue #252：同步码与复制键组成左对齐的深色凭证票根；
+           issue #84：同步码回归纯展示文本，复制键是唯一复制入口 -->
       <view class="room-credential-ticket">
         <text class="room-code-value">{{roomCode}}</text>
-        <view class="copy-btn button-primary" bindtap="copyRoomCode" aria-role="button" aria-label="复制房间码" hover-start-time="20" hover-stay-time="70" hover-class="copy-btn-hover"><text class="copy-btn-surface">复制</text></view>
+        <view class="copy-btn button-primary" bindtap="copyRoomCode" aria-role="button" aria-label="复制同步码" hover-start-time="20" hover-stay-time="70" hover-class="copy-btn-hover"><text class="copy-btn-surface">复制</text></view>
       </view>
-      <button wx:if="{{justCreated}}" class="btn-premium share-invite button-primary" open-type="share" disabled="{{checkingRoom}}" aria-disabled="{{checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="share-invite-hover" aria-role="button" aria-label="发给 TA">发给 TA</button>
-      <!-- 分享返回或跳转失败后仍可进入应用。只有可邀请的建房卡把它作为次操作。 -->
-      <view wx:if="{{justCreated}}" class="btn-ghost button-outline" bindtap="goHome" aria-role="button" aria-label="进入应用" hover-start-time="20" hover-stay-time="70" hover-class="btn-ghost-hover">进入应用</view>
-      <view wx:elif="{{homeJumpFailed || revealed}}" class="btn-premium button-primary" bindtap="goHome" aria-role="button" aria-label="进入应用" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">进入应用</view>
+      <view wx:if="{{justCreated || homeJumpFailed || revealed}}" class="btn-premium button-primary" bindtap="goHome" aria-role="button" aria-label="进入应用" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">进入应用</view>
       <!-- 恢复数量异步返回，追加在按钮下方，不移动可点目标。 -->
       <text wx:if="{{restoredNotice}}" class="info-text restored-notice" aria-role="status">{{restoredNotice}}</text>
     </view>
@@ -47,10 +44,10 @@
         <text wx:if="{{errorMsg}}" class="error-msg" aria-role="alert">{{errorMsg}}</text>
         <view wx:if="{{checkFailed}}" class="error-retry" bindtap="retryCheck" aria-role="button" aria-label="重试" aria-disabled="{{checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="error-retry-hover">{{checkingRoom ? '正在校验…' : '重试'}}</view>
       </view>
-      <view class="tab-bar {{!tab ? 'tab-bar-unselected' : ''}}" aria-role="radiogroup" aria-label="绑定方式">
+      <view class="tab-bar {{!tab ? 'tab-bar-unselected' : ''}}" aria-role="radiogroup" aria-label="同步方式">
         <view wx:if="{{tab}}" class="segment-thumb segment-thumb-index-{{tab === 'join' ? 1 : 0}}" aria-hidden="true"></view>
-        <view class="tab {{tab==='create' ? 'active' : ''}} {{!tab ? 'tab-equal' : ''}}" bindtap="switchTab" data-tab="create" aria-role="radio" aria-label="我来建房间" aria-checked="{{tab==='create'}}" aria-disabled="{{loading}}" hover-start-time="20" hover-stay-time="70" hover-class="tab-hover">我来建房间</view>
-        <view class="tab {{tab==='join' ? 'active' : ''}} {{!tab ? 'tab-equal' : ''}}" bindtap="switchTab" data-tab="join" aria-role="radio" aria-label="我有房间码" aria-checked="{{tab==='join'}}" aria-disabled="{{loading}}" hover-start-time="20" hover-stay-time="70" hover-class="tab-hover">我有房间码</view>
+        <view class="tab {{tab==='create' ? 'active' : ''}} {{!tab ? 'tab-equal' : ''}}" bindtap="switchTab" data-tab="create" aria-role="radio" aria-label="新建同步空间" aria-checked="{{tab==='create'}}" aria-disabled="{{loading}}" hover-start-time="20" hover-stay-time="70" hover-class="tab-hover">新建同步空间</view>
+        <view class="tab {{tab==='join' ? 'active' : ''}} {{!tab ? 'tab-equal' : ''}}" bindtap="switchTab" data-tab="join" aria-role="radio" aria-label="已有同步码" aria-checked="{{tab==='join'}}" aria-disabled="{{loading}}" hover-start-time="20" hover-stay-time="70" hover-class="tab-hover">已有同步码</view>
       </view>
 
       <!-- #271：两个子表单保持挂载，以双层网格 0fr / 1fr 和透明度呼吸展开；
@@ -59,10 +56,10 @@
         <view class="disclosure-inner bind-form-panel-inner">
           <view class="create-code-heading">
             <text wx:if="{{tab === 'create' && errorMsg && !checkFailed}}" class="error-msg" aria-role="alert">{{errorMsg}}</text>
-            <text wx:else class="info-text">生成房间码，把码发给对方加入</text>
+            <text wx:else class="info-text">生成 6 位同步码，用于在另一台设备同步同一份日历</text>
           </view>
           <view wx:if="{{loading}}" class="btn-premium loading button-primary" aria-role="button" aria-disabled="true">创建中…</view>
-          <view wx:else class="btn-premium button-primary" bindtap="createRoom" aria-role="button" aria-label="创建我的房间" aria-disabled="{{tab !== 'create' || checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">创建我的房间</view>
+          <view wx:else class="btn-premium button-primary" bindtap="createRoom" aria-role="button" aria-label="创建同步空间" aria-disabled="{{tab !== 'create' || checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">创建同步空间</view>
         </view>
       </view>
 
@@ -70,13 +67,13 @@
         <view class="disclosure-inner bind-form-panel-inner">
           <view class="join-code-heading">
             <text wx:if="{{tab === 'join' && errorMsg && !checkFailed}}" class="error-msg" aria-role="alert">{{errorMsg}}</text>
-            <text wx:else class="info-text">{{joinCode.length === 6 ? '房间码' : '输入对方给你的房间码'}}</text>
+            <text wx:else class="info-text">{{joinCode.length === 6 ? '同步码' : '输入另一台设备的 6 位同步码'}}</text>
             <text class="code-count {{joinCode.length > 6 ? 'code-count-over' : ''}}" aria-role="status" aria-label="已输入 {{joinCode.length}} 位，共需 6 位">{{joinCode.length}} / 6</text>
           </view>
           <input class="code-input form-control {{joinCode ? 'code-input-filled' : 'code-input-empty'}}{{codeFocused ? ' form-control-focused' : ''}}" placeholder-class="input-placeholder" placeholder="{{roomCodePlaceholder}}" value="{{joinCode}}" bindinput="onCodeInput" bindfocus="onCodeFocus" bindblur="onCodeBlur" bindkeyboardheightchange="onCodeKeyboardHeightChange" confirm-type="done" bindconfirm="joinRoom" aria-label="{{roomCodeInputAriaLabel}}" disabled="{{tab !== 'join' || loading}}" adjust-position="{{true}}" cursor-spacing="{{joinActionSpace}}"/>
           <view wx:if="{{joinCode.length !== 6 && !loading}}" class="btn-premium disabled join-code-inert button-primary" aria-role="button" aria-disabled="true">{{roomCodeRequiredText}}</view>
-          <view wx:elif="{{loading}}" class="btn-premium loading button-primary" aria-role="button" aria-disabled="true">加入中…</view>
-          <view wx:elif="{{joinCode.length === 6}}" class="btn-premium button-primary" bindtap="joinRoom" aria-role="button" aria-label="加入房间" aria-disabled="{{tab !== 'join' || checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">加入房间</view>
+          <view wx:elif="{{loading}}" class="btn-premium loading button-primary" aria-role="button" aria-disabled="true">连接中…</view>
+          <view wx:elif="{{joinCode.length === 6}}" class="btn-premium button-primary" bindtap="joinRoom" aria-role="button" aria-label="连接同步" aria-disabled="{{tab !== 'join' || checkingRoom}}" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">连接同步</view>
         </view>
       </view>
 

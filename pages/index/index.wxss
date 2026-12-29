@@ -290,13 +290,13 @@
   font-weight: var(--font-weight-control);
 }
 
-.partner-welcome,
-.partner-invite {
+.partner-welcome {
   display: block;
   align-items: center;
   margin: 8rpx 0;
   /* 各用 1px padding 吸收描边；1.4 行高释放内边距，上下 8rpx 外边距计入首屏账本。 */
   padding: calc(13.2rpx - 1px) 16rpx calc(17.2rpx - 1px);
+  padding-left: 104rpx;
   box-sizing: border-box;
   border: 1px solid rgba(255,171,159,0.2);
   border-radius: var(--radius-card);
@@ -306,6 +306,7 @@
   font-weight: var(--font-weight-body);
   line-height: var(--line-height-assist);
   color: rgba(255,255,255,0.85);
+  transition: transform var(--duration-press) var(--ease-out);
 }
 .welcome-slot {
   position: relative;
@@ -340,60 +341,10 @@
   from { transform: translateX(12rpx); }
   to { transform: translateX(0); }
 }
-.partner-welcome {
-  padding-left: 104rpx;
-  color: rgba(255,255,255,0.85);
-  transition: transform var(--duration-press) var(--ease-out);
-}
 .partner-welcome:active,
 .partner-welcome.partner-welcome-hover {
   transform: scale(0.98);
   transition: transform var(--duration-press-in) var(--ease-out);
-}
-.partner-invite {
-  display: flex;
-  align-items: center;
-}
-.partner-invite-copy {
-  flex: 1;
-  min-width: 0;
-}
-.partner-invite-title,
-.partner-invite-desc {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.partner-invite-title {
-  font-weight: var(--font-weight-control);
-}
-.home-share-invite {
-  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-press) ease, border-color var(--duration-press) ease;
-}
-button.home-share-invite {
-  flex: 0 0 auto;
-  width: auto;
-  min-width: 112rpx;
-  min-height: 88rpx;
-  /* 88 - 2 × 7.6 = 72.8rpx，与 1.4 行高的两行 caption 同高；热区仍完整落在条内。 */
-  margin: -7.6rpx 0 -7.6rpx 12rpx;
-  padding: 0 16rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(255,171,159,0.32);
-  border-radius: var(--radius-full);
-  background: rgba(255,171,159,0.1);
-  color: var(--aurora-pink);
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-title);
-}
-.home-share-invite:active,
-.home-share-invite.home-share-invite-hover {
-  transform: scale(0.96);
-  background: rgba(255,171,159,0.16);
-  border-color: rgba(255,171,159,0.45);
-  transition: transform var(--duration-press-in) var(--ease-out), background-color var(--duration-press-in) ease, border-color var(--duration-press-in) ease;
 }
 
 /* 刷新失败重试句的位置仍在月份导航与周头之间；整行玫瑰句外观共用 shared/retry-row.wxss（#234）。 */
@@ -2349,7 +2300,6 @@ button.home-share-invite {
   .welcome-heart-rose,
   .welcome-heart-mint,
   .partner-welcome,
-  .home-share-invite,
   .back-today-inline-surface,
   .review-entry,
   .date-dial,
@@ -2368,8 +2318,6 @@ button.home-share-invite {
   }
   .partner-welcome:active,
   .partner-welcome.partner-welcome-hover,
-  .home-share-invite:active,
-  .home-share-invite.home-share-invite-hover,
   .month-title-trigger:active,
   .month-title-trigger.month-title-trigger-hover,
   .nav-btn:active,

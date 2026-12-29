@@ -860,8 +860,7 @@ test('non-key grouping labels use the nearest secondary tier and still clear 4.5
 // 都要 ≥4.5:1。那几条半透明行（刷新重试、记录分段与记录 tab 重试行、绑定页错误条与重试）因此都叠在
 // var(--glass-fallback) 上，淡白或淡红只是上面的一层平涂。上面关键辅助文字表里登记过的不重复。
 const TEXT_ON_CANVAS = [
-  { file: 'pages/index/index.wxss', selector: '.partner-welcome', stacks: [[['pages/index/index.wxss', '.partner-welcome']]], note: '首页配对欢迎轻玻璃横幅' },
-  { file: 'pages/index/index.wxss', selector: '.partner-invite', stacks: [[['pages/index/index.wxss', '.partner-invite']]], note: '首页等待邀请轻玻璃横幅' },
+  { file: 'pages/index/index.wxss', selector: '.partner-welcome', stacks: [[['pages/index/index.wxss', '.partner-welcome']]], note: '首页多端连接提示轻玻璃横幅' },
   { file: 'pages/index/index.wxss', selector: '.month-summary', stacks: [[['pages/index/index.wxss', '.month-summary']]], note: '首页本月小结轻玻璃横幅' },
   { file: 'pages/shared/retry-row.wxss', selector: '.refresh-retry', stacks: [[['pages/index/index.wxss', '.refresh-retry'], ['pages/index/index.wxss', '.refresh-retry::before']]], note: '首页刷新失败重试行' },
   { file: 'pages/index/index.wxss', selector: '.empty-guide-text', stacks: [[['pages/index/index.wxss', '.empty-guide']]], note: '首页空态引导' },

@@ -695,7 +695,6 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     // #255：吸顶海军渐变与首页轻玻璃横幅；均不是 CTA 填充。
     ['pages/index/index.wxss', '.home-sticky'],
     ['pages/index/index.wxss', '.partner-welcome'],
-    ['pages/index/index.wxss', '.partner-invite'],
     ['pages/index/index.wxss', '.month-summary'],
     ['pages/bind/bind.wxss', '.code-input'],
     // #293：仅 Bind 未满六位加入按钮的 5% 白平涂叠玻璃回退；不改变其他 disabled 主按钮。
