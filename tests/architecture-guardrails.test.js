@@ -4,10 +4,14 @@ const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 const util = require('../utils/util')
+const { stripJsComments } = require('./helpers/jsComments')
+const { loadPackagedFiles } = require('./helpers/packageFiles')
+const { scanPersonalCompliance, formatComplianceViolations } = require('./helpers/personalCompliance')
 const { trackedFiles, pickTargets } = require('./tools/verify.cjs')
 
-// 可执行架构护栏棘轮（#355 / Epic #354）：
-// 把页面隔离、共享模板单向依赖、生产零循环依赖、零无主死导出、非周期模块解耦与跨层常量一致性钉进完整门禁。
+// 可执行架构护栏棘轮（#355 / Epic #354）与个人主体合规静态守卫（#369 / ADR-0011）：
+// 把页面隔离、共享模板单向依赖、生产零循环依赖、零无主死导出、非周期模块解耦、跨层常量一致性
+// 以及小程序上传包个人主体合规红线（零多行文本输入、零微信分享转发、零已退役分享模块与邀请图、零高危社交/UGC 文案）钉进完整门禁。
 // Epic #354 已将全部四份棘轮预算（页面隔离、共享方向、死导出、非周期耦合）彻底清零：
 // 任何新增违规立即红灯；日常运行直接扫描磁盘生产文件（含未 git add 的新文件），pre-commit --tracked 时按索引隔离。
 
@@ -96,138 +100,6 @@ const PAGE_ISOLATION_PATTERNS = {
   clipboard: /\bwx\s*\.\s*setClipboardData\b/g,
   viewport: /\bwx\s*\.\s*(?:getWindowInfo|getSystemInfoSync)\b/g,
   cloudApi: /\bwx\s*\.\s*cloud\b/g
-}
-const REGEX_PRECEDING_KEYWORDS = new Set(['return', 'case', 'throw', 'else', 'in', 'of', 'typeof', 'void', 'delete', 'new', 'yield', 'await'])
-
-// 剥离 JS 注释，并可选把字符串、正则与模板静态文本段内容替换为空格（保留行号、引号与模板 ${...} 表达式代码），避免注释或日志字符串误报，同时不制造模板插值盲区。
-function stripJsComments(source, { blankStrings = false } = {}) {
-  let out = ''
-  let state = 'code'
-  let quote = ''
-  let inRegexClass = false
-  let regexAllowed = true
-  const templateBraceDepths = []
-
-  for (let i = 0; i < source.length; i += 1) {
-    const ch = source[i]
-    const next = source[i + 1]
-    if (state === 'code') {
-      if (ch === '/' && next === '/') {
-        state = 'line'
-        out += '  '
-        i += 1
-      } else if (ch === '/' && next === '*') {
-        state = 'block'
-        out += '  '
-        i += 1
-      } else if (ch === '/' && regexAllowed) {
-        state = 'regex'
-        inRegexClass = false
-        out += ch
-      } else if (ch === '\'' || ch === '"') {
-        state = 'string'
-        quote = ch
-        out += ch
-        regexAllowed = false
-      } else if (ch === '`') {
-        state = 'template'
-        out += ch
-        regexAllowed = false
-      } else if (ch === '{') {
-        if (templateBraceDepths.length > 0) templateBraceDepths[templateBraceDepths.length - 1] += 1
-        out += ch
-        regexAllowed = true
-      } else if (ch === '}') {
-        if (templateBraceDepths.length > 0) {
-          if (templateBraceDepths[templateBraceDepths.length - 1] === 0) {
-            templateBraceDepths.pop()
-            state = 'template'
-            out += ch
-            regexAllowed = false
-            continue
-          }
-          templateBraceDepths[templateBraceDepths.length - 1] -= 1
-        }
-        out += ch
-        regexAllowed = true
-      } else {
-        out += ch
-        if (/\s/.test(ch)) continue
-        if (/[A-Za-z_$]/.test(ch)) {
-          let end = i + 1
-          while (end < source.length && /[\w$]/.test(source[end])) end += 1
-          const word = source.slice(i, end)
-          out += source.slice(i + 1, end)
-          i = end - 1
-          regexAllowed = REGEX_PRECEDING_KEYWORDS.has(word)
-        } else if (/\d/.test(ch) || ch === ')' || ch === ']') {
-          regexAllowed = false
-        } else {
-          regexAllowed = true
-        }
-      }
-    } else if (state === 'line') {
-      if (ch === '\n') state = 'code'
-      out += ch === '\n' ? ch : ' '
-    } else if (state === 'block') {
-      if (ch === '*' && next === '/') {
-        state = 'code'
-        out += '  '
-        i += 1
-      } else {
-        out += ch === '\n' ? ch : ' '
-      }
-    } else if (state === 'regex') {
-      if (ch === '\\') {
-        out += blankStrings ? '  ' : ch + (next || '')
-        i += 1
-      } else if (ch === '[') {
-        inRegexClass = true
-        out += blankStrings ? ' ' : ch
-      } else if (ch === ']') {
-        inRegexClass = false
-        out += blankStrings ? ' ' : ch
-      } else if (ch === '/' && !inRegexClass) {
-        state = 'code'
-        regexAllowed = false
-        out += ch
-      } else {
-        out += blankStrings && ch !== '\n' ? ' ' : ch
-      }
-    } else if (state === 'template') {
-      if (ch === '\\') {
-        out += blankStrings ? (' ' + (next === '\n' ? '\n' : ' ')) : (ch + (next || ''))
-        i += 1
-      } else if (ch === '`') {
-        state = 'code'
-        out += ch
-        regexAllowed = false
-      } else if (ch === '$' && next === '{') {
-        templateBraceDepths.push(0)
-        state = 'code'
-        out += '${'
-        regexAllowed = true
-        i += 1
-      } else {
-        out += blankStrings && ch !== '\n' ? ' ' : ch
-      }
-    } else if (ch === '\\') {
-      out += blankStrings ? (' ' + (next === '\n' ? '\n' : ' ')) : (ch + (next || ''))
-      i += 1
-    } else {
-      if (ch === quote) {
-        state = 'code'
-        out += ch
-      } else {
-        out += blankStrings && ch !== '\n' ? ' ' : ch
-      }
-    }
-  }
-  if (state === 'block' || state === 'string' || state === 'template') {
-    const label = state === 'block' ? '块注释' : state === 'template' ? '模板字符串' : '字符串'
-    throw new Error(`源码在${label}中提前结束，无法做静态护栏分析`)
-  }
-  return out
 }
 
 function readRepoFile(relPath) {
@@ -737,6 +609,30 @@ test('guardrail 6: cross-layer month swipe threshold stays aligned', () => {
   assert.equal(swipe.swipePx, 48)
 })
 
+test('guardrail 7: packaged mini program source and assets satisfy personal compliance (zero textarea, WeChat share, retired share assets and social/UGC copy)', () => {
+  const packaged = loadPackagedFiles(repoRoot, { tracked: process.env.MINMIN_VERIFY_TRACKED === '1' })
+  const fileSet = new Set(packaged.map(entry => entry.file))
+  for (const expected of [
+    'app.js',
+    'app.json',
+    'app.wxss',
+    'pages/bind/bind.wxml',
+    'pages/index/index.wxml',
+    'pages/memory/edit/edit.wxml',
+    'pages/period/edit/edit.wxml',
+    'pages/settings/settings.wxml',
+    'utils/roomAccessOutcome.js',
+    'utils/sheetDrag.wxs',
+    'images/brand-ribbon.png'
+  ]) {
+    assert.ok(fileSet.has(expected), `个人主体合规扫描必须覆盖上传包文件 ${expected}`)
+  }
+
+  const result = scanPersonalCompliance(packaged)
+  assert.equal(result.ok, true, formatComplianceViolations(result.violations))
+  assert.deepEqual(result.violations, [])
+})
+
 test('guardrail budgets and exemptions stay clean, tracked, non-overlapping and accurately justified', () => {
   const tracked = trackedFiles(repoRoot)
   const allTracked = new Set(tracked)
@@ -795,7 +691,7 @@ test('guardrail budgets and exemptions stay clean, tracked, non-overlapping and 
 })
 
 // ============================================================================
-// 合成违规样例单元测试（证明六类护栏检测器对坏输入可靠报错，不是空绿断言）
+// 合成违规样例单元测试（证明七类护栏检测器对坏输入可靠报错，不是空绿断言）
 // ============================================================================
 
 test('synthetic violations: page isolation and viewport bypass detectors flag real leaks and ignore comments/strings', () => {
@@ -1011,4 +907,226 @@ test('synthetic violations: default on-disk discovery catches untracked producti
     scanSharedDirection('pages/shared/bad.wxml', fs.readFileSync(path.join(tempRoot, 'pages/shared/bad.wxml'), 'utf8')),
     ['pages/untracked/up.wxml']
   )
+})
+
+test('synthetic violations: personal compliance flags textarea tags in WXML regardless of case and allows single-line input', () => {
+  const lower = scanPersonalCompliance([
+    { file: 'pages/period/edit/edit.wxml', content: '<view><textarea maxlength="500" placeholder="x" /></view>' }
+  ])
+  assert.equal(lower.ok, false)
+  assert.deepEqual(lower.violations, [
+    { file: 'pages/period/edit/edit.wxml', rule: 'no-textarea', match: '<textarea' }
+  ])
+
+  const upper = scanPersonalCompliance([
+    { file: 'pages/memory/edit/edit.wxml', content: '<TEXTAREA\n  value="{{note}}"></TEXTAREA>' }
+  ])
+  assert.equal(upper.ok, false)
+  assert.deepEqual(upper.violations, [
+    { file: 'pages/memory/edit/edit.wxml', rule: 'no-textarea', match: '<TEXTAREA' }
+  ])
+
+  const clean = scanPersonalCompliance([
+    { file: 'pages/bind/bind.wxml', content: '<!-- <textarea /> --><input value="{{joinCode}}" />' }
+  ])
+  assert.equal(clean.ok, true)
+  assert.deepEqual(clean.violations, [])
+})
+
+test('synthetic violations: personal compliance flags WeChat share attributes and APIs while allowing wx.hideShareMenu', () => {
+  const cases = [
+    {
+      file: 'pages/bind/bind.wxml',
+      content: '<button open-type="share">Invite</button>',
+      expectedMatch: 'open-type="share"'
+    },
+    {
+      file: 'pages/settings/settings.wxml',
+      content: "<button open-type='share'>Forward</button>",
+      expectedMatch: "open-type='share'"
+    },
+    {
+      file: 'pages/bind/bind.wxml',
+      content: '<button open-type="{{canShare ? \'share\' : \'\'}}">Invite</button>',
+      expectedMatch: 'open-type="{{canShare ? \'share\' : \'\'}}"'
+    },
+    {
+      file: 'pages/index/index.js',
+      content: 'Page({ onShareAppMessage() { return { title: "x" } } })',
+      expectedMatch: 'onShareAppMessage'
+    },
+    {
+      file: 'pages/index/index.js',
+      content: 'Page({ onShareTimeline() { return { title: "x" } } })',
+      expectedMatch: 'onShareTimeline'
+    },
+    {
+      file: 'pages/settings/settings.js',
+      content: 'Page({ onLoad() { wx.showShareMenu({ withShareTicket: true }) } })',
+      expectedMatch: 'wx.showShareMenu'
+    },
+    {
+      file: 'utils/settingsFlow.js',
+      content: 'function run(wxApi) { return wx.shareFileMessage({ filePath: "/tmp/a.json" }) }',
+      expectedMatch: 'wx.shareFileMessage'
+    }
+  ]
+
+  for (const item of cases) {
+    const result = scanPersonalCompliance([{ file: item.file, content: item.content }])
+    assert.equal(result.ok, false, `expected failure for ${item.expectedMatch}`)
+    assert.deepEqual(result.violations, [
+      { file: item.file, rule: 'no-wechat-share', match: item.expectedMatch }
+    ])
+  }
+
+  const clean = scanPersonalCompliance([
+    { file: 'pages/index/index.js', content: 'Page({ onLoad() { wx.hideShareMenu() } })' },
+    { file: 'pages/settings/settings.wxml', content: '<view class="copy-btn">复制</view>' }
+  ])
+  assert.equal(clean.ok, true)
+  assert.deepEqual(clean.violations, [])
+})
+
+test('synthetic violations: personal compliance flags retired share module, invite artwork paths and their code/template references', () => {
+  const retiredPaths = scanPersonalCompliance([
+    { file: 'utils/roomShare.js', content: 'module.exports = {}' },
+    { file: 'images/invite-card.png', content: null }
+  ])
+  assert.equal(retiredPaths.ok, false)
+  assert.deepEqual(retiredPaths.violations, [
+    { file: 'images/invite-card.png', rule: 'no-retired-share-assets', match: 'images/invite-card.png' },
+    { file: 'utils/roomShare.js', rule: 'no-retired-share-assets', match: 'utils/roomShare.js' }
+  ])
+
+  const retiredRefs = scanPersonalCompliance([
+    { file: 'pages/bind/bind.js', content: "const share = require('../../utils/roomShare')" },
+    { file: 'pages/bind/bind.wxml', content: '<image src="/images/invite-card.png" />' },
+    { file: 'pages/bind/bind.wxss', content: ".hero { background: url('/images/invite-card.png'); }" }
+  ])
+  assert.equal(retiredRefs.ok, false)
+  assert.deepEqual(retiredRefs.violations, [
+    { file: 'pages/bind/bind.js', rule: 'no-retired-share-assets', match: 'roomShare' },
+    { file: 'pages/bind/bind.wxml', rule: 'no-retired-share-assets', match: 'invite-card.png' },
+    { file: 'pages/bind/bind.wxss', rule: 'no-retired-share-assets', match: 'invite-card.png' }
+  ])
+
+  const clean = scanPersonalCompliance([
+    { file: 'images/brand-ribbon.png', content: null },
+    { file: 'utils/roomCode.js', content: 'module.exports = { normalizeRoomCode: x => x }' }
+  ])
+  assert.equal(clean.ok, true)
+  assert.deepEqual(clean.violations, [])
+})
+
+test('synthetic violations: personal compliance flags every retired social and UGC high-risk phrase across packaged text files', () => {
+  const forbiddenCases = [
+    { file: 'pages/bind/bind.wxml', content: '<text>两个人的专属空间</text>', phrase: '两个人的专属空间' },
+    { file: 'pages/bind/bind.wxml', content: '<text>发给 TA</text>', phrase: '发给 TA' },
+    { file: 'pages/bind/bind.wxml', content: '<text>发给TA</text>', phrase: '发给TA' },
+    { file: 'pages/settings/settings.js', content: 'const label = "已与 TA 共享"', phrase: '已与 TA 共享' },
+    { file: 'pages/period/period.wxml', content: '<text>共同点滴</text>', phrase: '共同点滴' },
+    { file: 'utils/recordPresentation.js', content: 'const me = "我记的"', phrase: '我记的' },
+    { file: 'utils/recordPresentation.js', content: 'const partner = "TA 记的"', phrase: 'TA 记的' },
+    { file: 'pages/memory/edit/edit.wxml', content: '<view>记下想留住的小事</view>', phrase: '记下想留住的小事' },
+    { file: 'pages/period/edit/edit.wxml', content: '<view>补充一点实际情况</view>', phrase: '补充一点实际情况' },
+    { file: 'utils/memoryMonthGroups.js', content: 'const empty = "未写正文"', phrase: '未写正文' },
+    { file: 'pages/settings/settings.js', content: 'const status = "TA 还没加入"', phrase: 'TA 还没加入' },
+    { file: 'pages/settings/settings.js', content: 'const status = "TA 已加入"', phrase: 'TA 已加入' },
+    { file: 'pages/bind/bind.wxss', content: '.tag::after { content: "把这一份温柔，留给我们"; }', phrase: '把这一份温柔，留给我们' },
+    { file: 'pages/settings/settings.wxml', content: '<view>再发邀请</view>', phrase: '再发邀请' },
+    { file: 'utils/settingsFlow.js', content: 'const title = "分享没有完成"', phrase: '分享没有完成' },
+    { file: 'utils/settingsFlow.js', content: 'const action = "重试分享"', phrase: '重试分享' },
+    { file: 'pages/bind/bind.json', content: '{"navigationBarTitleText": "共同点滴"}', phrase: '共同点滴' },
+    { file: 'utils/sheetDrag.wxs', content: 'var label = "我记的"', phrase: '我记的' }
+  ]
+
+  for (const item of forbiddenCases) {
+    const result = scanPersonalCompliance([{ file: item.file, content: item.content }])
+    assert.equal(result.ok, false, `expected failure for ${item.phrase} in ${item.file}`)
+    assert.deepEqual(result.violations, [
+      { file: item.file, rule: 'no-retired-social-ugc-copy', match: item.phrase }
+    ])
+  }
+})
+
+test('synthetic positive control: personal compliance allows legacy cloud room error classification strings in roomAccessOutcome', () => {
+  const compatible = scanPersonalCompliance([
+    {
+      file: 'utils/roomAccessOutcome.js',
+      content: [
+        'const STALE_ROOM_MESSAGES = [',
+        "  '无权访问该房间',",
+        "  '未加入任何房间',",
+        "  '未加入该房间',",
+        "  '房间不存在'",
+        ']',
+        'function classify(text) {',
+        "  return text.replace(/^(加入失败|创建失败|解除绑定失败|同步房间状态失败|同步状态获取失败)：/, '')",
+        '}'
+      ].join('\n')
+    },
+    {
+      file: 'pages/bind/bind.wxml',
+      content: '<view><text>新建同步空间</text><text>已有同步码</text><input value="{{joinCode}}" /></view>'
+    },
+    {
+      file: 'pages/settings/settings.js',
+      content: 'Page({ data: { label: "已多端同步" }, onLoad() { wx.hideShareMenu() } })'
+    }
+  ])
+
+  assert.equal(compatible.ok, true)
+  assert.deepEqual(compatible.violations, [])
+})
+
+test('synthetic violations: package-scoped compliance discovery honors packOptions.ignore and catches untracked packaged violations on disk', t => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'minmin-compliance-pkg-'))
+  t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }))
+
+  fs.mkdirSync(path.join(tempRoot, 'docs'), { recursive: true })
+  fs.mkdirSync(path.join(tempRoot, 'tests'), { recursive: true })
+  fs.mkdirSync(path.join(tempRoot, 'cloudfunctions', 'dataOp'), { recursive: true })
+  fs.mkdirSync(path.join(tempRoot, 'pages', 'demo'), { recursive: true })
+  fs.mkdirSync(path.join(tempRoot, 'utils'), { recursive: true })
+  fs.mkdirSync(path.join(tempRoot, 'images'), { recursive: true })
+
+  fs.writeFileSync(path.join(tempRoot, 'project.config.json'), JSON.stringify({
+    cloudfunctionRoot: 'cloudfunctions/',
+    packOptions: {
+      ignore: [
+        { value: 'docs', type: 'folder' },
+        { value: 'tests', type: 'folder' },
+        { value: 'images/app-icon.png', type: 'file' }
+      ]
+    }
+  }))
+  // Ignored directories must not trigger false positives even when containing archived docs or test fixtures.
+  fs.writeFileSync(path.join(tempRoot, 'docs', 'archive.wxml'), '<textarea /> 发给 TA')
+  fs.writeFileSync(path.join(tempRoot, 'tests', 'fixture.js'), 'onShareAppMessage()')
+  fs.writeFileSync(path.join(tempRoot, 'cloudfunctions', 'dataOp', 'index.js'), 'const legacy = "未写正文"')
+  fs.writeFileSync(path.join(tempRoot, 'images', 'app-icon.png'), Buffer.from([137, 80, 78, 71]))
+
+  // Packaged files with violations across WXML, JS, and binary asset paths must all be caught.
+  fs.writeFileSync(path.join(tempRoot, 'pages', 'demo', 'demo.wxml'), '<view><textarea /><button open-type="share">发给 TA</button></view>')
+  fs.writeFileSync(path.join(tempRoot, 'pages', 'demo', 'demo.js'), "const rs = require('../../utils/roomShare'); Page({ onShareAppMessage() {} })")
+  fs.writeFileSync(path.join(tempRoot, 'images', 'invite-card.png'), Buffer.from([137, 80, 78, 71]))
+  fs.writeFileSync(path.join(tempRoot, 'images', 'brand-ribbon.png'), Buffer.from([137, 80, 78, 71]))
+
+  const packaged = loadPackagedFiles(tempRoot, { tracked: false })
+  assert.deepEqual(
+    packaged.map(entry => entry.file),
+    ['images/brand-ribbon.png', 'images/invite-card.png', 'pages/demo/demo.js', 'pages/demo/demo.wxml', 'project.config.json']
+  )
+
+  const result = scanPersonalCompliance(packaged)
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.violations, [
+    { file: 'images/invite-card.png', rule: 'no-retired-share-assets', match: 'images/invite-card.png' },
+    { file: 'pages/demo/demo.js', rule: 'no-retired-share-assets', match: 'roomShare' },
+    { file: 'pages/demo/demo.js', rule: 'no-wechat-share', match: 'onShareAppMessage' },
+    { file: 'pages/demo/demo.wxml', rule: 'no-retired-social-ugc-copy', match: '发给 TA' },
+    { file: 'pages/demo/demo.wxml', rule: 'no-textarea', match: '<textarea' },
+    { file: 'pages/demo/demo.wxml', rule: 'no-wechat-share', match: 'open-type="share"' }
+  ])
 })
