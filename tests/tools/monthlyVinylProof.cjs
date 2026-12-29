@@ -42,7 +42,7 @@ async function show(page, name, options) {
     assert.match(await page.locator('.recap-main').innerText(), options.failure ? /5.天/ : /未同步/)
     assert.equal(await page.locator('.recap-highlight-memory').count(), 4)
     const expectedLabel = options.records?.periods === null ? '复制已知小结' : '复制整月小结'
-    const expectedScope = options.records?.periods === null ? '含欢乐时光正文，经期未同步' : '含经期明细和欢乐时光正文'
+    const expectedScope = options.records?.periods === null ? '含欢乐时光打点，经期未同步' : '含经期明细和欢乐时光打点'
     assert.equal(await page.locator('.recap-copy-scope').textContent(), expectedScope)
     assert.equal(await page.locator('.copy-recap').textContent(), expectedLabel)
     assert.equal(await page.locator('.copy-recap').getAttribute('aria-label'), `${expectedLabel}，${expectedScope}`)
@@ -203,9 +203,9 @@ async function main() {
       const june = await show(page, 'june', { width })
       junePixels(june.sample)
       assert.equal(june.ticks, 30)
-      assert.equal(await page.locator('.recap-copy-scope').textContent(), '含经期明细和欢乐时光正文')
+      assert.equal(await page.locator('.recap-copy-scope').textContent(), '含经期明细和欢乐时光打点')
       assert.equal(await page.locator('.copy-recap').textContent(), '复制整月小结')
-      assert.equal(await page.locator('.copy-recap').getAttribute('aria-label'), '复制整月小结，含经期明细和欢乐时光正文')
+      assert.equal(await page.locator('.copy-recap').getAttribute('aria-label'), '复制整月小结，含经期明细和欢乐时光打点')
       if (width <= 390) {
         const scope = await page.locator('.recap-copy-scope').boundingBox()
         const copy = await page.locator('.copy-recap').boundingBox()

@@ -174,10 +174,10 @@ test('Chinese display copy keeps date and quantity units intact and flowing WXSS
     `3${nbsp}天`,
     'duration capsules keep their numeric unit together'
   )
-  const memories = [{ _id: 'm1', date: '2026-10-19', note: '构造点滴' }]
+  const memories = [{ _id: 'm1', date: '2026-10-19' }]
   assert.equal(
     buildMemoryMonthGroups(memories, { today: '2026-10-20' })[0].title,
-    `2026年10月 · 1${nbsp}条`,
+    `2026年10月 · 1${nbsp}次`,
     'month group counts use the same non-breaking quantity space'
   )
   assert.equal(
@@ -196,10 +196,7 @@ test('Chinese display copy keeps date and quantity units intact and flowing WXSS
     const name = relative(file)
     if (name !== 'app.wxss' && !name.startsWith('pages/')) continue
     for (const rule of parseWxssRules(readRaw(name))) {
-      const noteFallback = rule.selectors.every(selector =>
-        /(?:^|[.\s])(?:item-note|memory-note|detail-note)(?:$|[.\s])/.test(selector) ||
-        selector === '.memory-detail .detail-main' || selector === '.recap-highlight-memory .recap-highlight')
-      if (rule.decls['overflow-wrap'] === 'anywhere' && !noteFallback) {
+      if (rule.decls['overflow-wrap'] === 'anywhere') {
         violations.push(`${name} ${rule.selectors.join(', ')}: overflow-wrap anywhere`)
       }
       if (rule.decls['word-break'] === 'break-all' || rule.decls['word-break'] === 'break-word') {
@@ -207,5 +204,5 @@ test('Chinese display copy keeps date and quantity units intact and flowing WXSS
       }
     }
   }
-  assert.deepEqual(violations, [], 'only long note fallbacks may break inside an otherwise unbroken token')
+  assert.deepEqual(violations, [], 'all flowing WXSS respects word boundaries without mid-token breaks')
 })

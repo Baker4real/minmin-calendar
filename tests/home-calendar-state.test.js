@@ -521,16 +521,21 @@ for (const scenario of firstScreenCases) {
           assert.equal(state.monthSummaryLine, `本月 ${periodsSynced ? `经期 ${scenario.count} 天` : '经期未同步'} · ${memoriesSynced ? `欢乐时光 ${hasMemory ? 1 : 0} 条` : '欢乐时光未同步'}`)
           assert.equal(state.monthlyRecap.periodSummary, !periodsSynced ? '本月经期未同步' : scenario.count ? `本月记录了 1 次经期，共 ${scenario.count} 天` : '本月暂无经期记录')
           assert.equal(state.monthlyRecap.memorySummary, !memoriesSynced ? '本月欢乐时光未同步' : hasMemory ? '留下 1 条欢乐时光' : '本月还没有欢乐时光')
-          assert.deepEqual(state.monthlyRecap.highlights, [scenario.highlight, hasMemory ? '欢乐时光：6月26⁠日，散步' : ''].filter(Boolean))
-          assert.ok(state.monthlyRecap.shareText.includes(state.monthlyRecap.periodSummary))
-          assert.ok(state.monthlyRecap.shareText.includes(state.monthlyRecap.memorySummary))
+          assert.deepEqual(state.monthlyRecap.highlights, [scenario.highlight, hasMemory ? '欢乐时光：6月26⁠日，日期打点' : ''].filter(Boolean))
+          assert.ok(state.monthlyRecap.copyText.includes(state.monthlyRecap.periodSummary))
+          assert.ok(state.monthlyRecap.copyText.includes(state.monthlyRecap.memorySummary))
           const detail = state.dayDetailsByDate['2026-06-26']
           assert.equal(detail.title, '6月26⁠日 周五')
           assert.equal(detail.subtitle, '五月十二')
           assert.equal(detail.isFuture, false)
           assert.deepEqual(detail.meanings, [])
           assert.deepEqual(detail.periods.map(item => item.range), scenario.range ? [scenario.range] : [])
-          assert.deepEqual(detail.memories.map(item => item.note), hasMemory ? ['散步'] : [])
+          assert.equal(detail.memories.length, hasMemory ? 1 : 0)
+          if (hasMemory) {
+            assert.equal(Object.hasOwn(detail.memories[0], 'note'), false)
+            assert.equal(Object.hasOwn(detail.memories[0], 'isEmptyNote'), false)
+            assert.equal(Object.hasOwn(detail.memories[0], 'authorLabel'), false)
+          }
           assert.deepEqual(detail.actions.map(item => item.label), scenario.count ? ['快速记一次', '记欢乐时光'] : ['记经期', '快速记一次', '记欢乐时光'])
           assert.equal(detail.futureNotice, null)
           assert.equal(Object.hasOwn(detail, 'empty'), false)
@@ -804,7 +809,7 @@ test('buildHomeCalendarState returns fallback prediction state and explicit day 
   )
   assert.equal(detail.memories.length, 1)
   assert.match(detail.memories[0].key, /^memory:fallback:/)
-  assert.equal(detail.memories[0].note, '一起散步')
+  assert.equal(Object.hasOwn(detail.memories[0], 'note'), false)
   assert.equal(Object.hasOwn(detail, 'empty'), false)
 })
 
@@ -852,7 +857,7 @@ test('buildHomeCalendarState reuses cycle and insight helpers for predictable re
   assert.deepEqual(detail.meanings.map(item => item.key), ['predict'])
   assert.equal(detail.memories.length, 1)
   assert.match(detail.memories[0].key, /^memory:fallback:/)
-  assert.equal(detail.memories[0].note, '庆祝晚餐')
+  assert.equal(Object.hasOwn(detail.memories[0], 'note'), false)
 })
 
 test('buildHomeCalendarState does not restate today, period, or happy time in the day detail', () => {
@@ -952,7 +957,8 @@ test('buildHomeCalendarState expresses a period day inside the prediction window
   assertPeriodDetailWithoutPrediction(state.dayDetailsByDate['2026-08-09'])
   assertPeriodDetailWithoutPrediction(state.dayDetailsByDate['2026-08-10'])
   assert.deepEqual(state.dayDetailsByDate['2026-08-10'].meanings, [])
-  assert.equal(state.dayDetailsByDate['2026-08-10'].memories[0].note, '庆祝晚餐')
+  assert.equal(state.dayDetailsByDate['2026-08-10'].memories.length, 1)
+  assert.equal(Object.hasOwn(state.dayDetailsByDate['2026-08-10'].memories[0], 'note'), false)
   assert.deepEqual(
     state.dayDetailsByDate['2026-08-11'].meanings.map(item => [item.key, item.title]),
     [['predict', '下次可能开始的日子']]
@@ -1456,9 +1462,8 @@ test('day detail period entries omit legacy multiline notes and paired author fr
   assert.doesNotMatch(JSON.stringify(detail.periods), /有点累|热可可|我记的|TA 记的/)
 })
 
-// issue #157：同一天的多条欢乐时光，读屏名说出日期、非空备注的短摘要，房间已配对时再说出作者；
-// 空白备注不留多余标点，长备注只取开头；可见行仍显示原备注
-test('day detail happy-time entries read out the date, a short note and the paired author', () => {
+// ADR-0010 / ADR-0011：同一天的多条欢乐时光，读屏名只说出日期与同日次序，不含备注、未写正文或作者
+test('day detail happy-time entries read out only date and same-day sequence while omitting note, isEmptyNote and author', () => {
   const memories = [
     { _id: 'm-theirs', date: '2026-08-12', note: '一起散步', createdByMe: false },
     { _id: 'm-blank', date: '2026-08-12', note: '', createdByMe: true },
@@ -1474,52 +1479,45 @@ test('day detail happy-time entries read out the date, a short note and the pair
     roomPaired
   }).dayDetailsByDate['2026-08-12']
 
-  const paired = detailFor(true)
-  assert.deepEqual(paired.memories.map(item => item.sequenceLabel), [
-    '第 1\u00a0次',
-    '第 2\u00a0次',
-    '第 3\u00a0次',
-    '第 4\u00a0次'
-  ])
-  assert.deepEqual(paired.memories.map(item => item.ariaLabel), [
-    '编辑欢乐时光，8月12⁠日，第 1\u00a0次，一起散步，TA 记的',
-    '编辑欢乐时光，8月12⁠日，第 2\u00a0次，我记的',
-    '编辑欢乐时光，8月12⁠日，第 3\u00a0次',
-    '编辑欢乐时光，8月12⁠日，第 4\u00a0次，傍晚沿着河边慢慢走 聊了很多以后想去的地…，我记的'
-  ])
-  assert.equal(paired.memories[0].note, '一起散步')
-  assert.equal(paired.memories[0].isEmptyNote, false)
-  assert.equal(paired.memories[1].note, '未写正文')
-  assert.equal(paired.memories[1].isEmptyNote, true)
-  assert.equal(paired.memories[2].note, '未写正文')
-  assert.equal(paired.memories[2].isEmptyNote, true)
-  assert.equal(paired.memories[3].note, '傍晚沿着河边慢慢走\n聊了很多以后想去的地方还买了两杯热可可')
-  assert.equal(paired.memories[3].isEmptyNote, false)
+  for (const roomPaired of [true, false]) {
+    const detail = detailFor(roomPaired)
+    assert.deepEqual(detail.memories.map(item => item.sequenceLabel), [
+      '第 1\u00a0次',
+      '第 2\u00a0次',
+      '第 3\u00a0次',
+      '第 4\u00a0次'
+    ])
+    assert.deepEqual(detail.memories.map(item => item.ariaLabel), [
+      '编辑欢乐时光，8月12⁠日，第 1\u00a0次',
+      '编辑欢乐时光，8月12⁠日，第 2\u00a0次',
+      '编辑欢乐时光，8月12⁠日，第 3\u00a0次',
+      '编辑欢乐时光，8月12⁠日，第 4\u00a0次'
+    ])
+    for (const item of detail.memories) {
+      assert.equal(Object.hasOwn(item, 'note'), false)
+      assert.equal(Object.hasOwn(item, 'isEmptyNote'), false)
+      assert.equal(Object.hasOwn(item, 'authorLabel'), false)
+    }
+    assert.doesNotMatch(JSON.stringify(detail.memories), /一起散步|热可可|未写正文|我记的|TA 记的/)
+  }
 
-  // 未配对：不新增作者，仍保留同日次序
-  assert.deepEqual(detailFor(false).memories.map(item => item.ariaLabel), [
-    '编辑欢乐时光，8月12⁠日，第 1\u00a0次，一起散步',
-    '编辑欢乐时光，8月12⁠日，第 2\u00a0次',
-    '编辑欢乐时光，8月12⁠日，第 3\u00a0次',
-    '编辑欢乐时光，8月12⁠日，第 4\u00a0次，傍晚沿着河边慢慢走 聊了很多以后想去的地…'
-  ])
-
-  // 单条同日记录不带序号，空白备注仍落为「未写正文」
+  // 单条同日记录不带序号，不带备注或作者
   const solo = buildHomeCalendarState({
     year: 2026,
     month: 7,
     periods: [],
-    memories: [{ _id: 'm-solo', date: '2026-08-12', note: '   ', createdByMe: true }],
+    memories: [{ _id: 'm-solo', date: '2026-08-12', note: '遗留单条正文', createdByMe: true }],
     today: '2026-08-13',
     roomPaired: true
   }).dayDetailsByDate['2026-08-12']
   assert.equal(solo.memories[0].sequenceLabel, undefined)
-  assert.equal(solo.memories[0].note, '未写正文')
-  assert.equal(solo.memories[0].isEmptyNote, true)
-  assert.equal(solo.memories[0].ariaLabel, '编辑欢乐时光，8月12⁠日，我记的')
+  assert.equal(Object.hasOwn(solo.memories[0], 'note'), false)
+  assert.equal(Object.hasOwn(solo.memories[0], 'isEmptyNote'), false)
+  assert.equal(Object.hasOwn(solo.memories[0], 'authorLabel'), false)
+  assert.equal(solo.memories[0].ariaLabel, '编辑欢乐时光，8月12⁠日')
 })
 
-test('day detail happy-time rows expose deleteAriaLabel with date, sequence, note summary or 未写正文 and paired author, while period rows omit it', () => {
+test('day detail happy-time rows expose deleteAriaLabel with only date and sequence (no note, 未写正文 or author), while period rows omit it', () => {
   const memories = [
     { _id: 'm-theirs', date: '2026-08-12', note: '一起散步', createdByMe: false },
     { _id: 'm-blank', date: '2026-08-12', note: '', createdByMe: true },
@@ -1538,22 +1536,16 @@ test('day detail happy-time rows expose deleteAriaLabel with date, sequence, not
     roomPaired
   }).dayDetailsByDate['2026-08-12']
 
-  const paired = detailFor(true)
-  assert.equal(paired.periods[0].deleteAriaLabel, undefined)
-  assert.deepEqual(paired.memories.map(item => item.deleteAriaLabel), [
-    '删除欢乐时光，8月12⁠日，第 1\u00a0次，一起散步，TA 记的',
-    '删除欢乐时光，8月12⁠日，第 2\u00a0次，未写正文，我记的',
-    '删除欢乐时光，8月12⁠日，第 3\u00a0次，未写正文',
-    '删除欢乐时光，8月12⁠日，第 4\u00a0次，傍晚沿着河边慢慢走 聊了很多以后想去的地…，我记的'
-  ])
-
-  const unpaired = detailFor(false)
-  assert.deepEqual(unpaired.memories.map(item => item.deleteAriaLabel), [
-    '删除欢乐时光，8月12⁠日，第 1\u00a0次，一起散步',
-    '删除欢乐时光，8月12⁠日，第 2\u00a0次，未写正文',
-    '删除欢乐时光，8月12⁠日，第 3\u00a0次，未写正文',
-    '删除欢乐时光，8月12⁠日，第 4\u00a0次，傍晚沿着河边慢慢走 聊了很多以后想去的地…'
-  ])
+  for (const roomPaired of [true, false]) {
+    const detail = detailFor(roomPaired)
+    assert.equal(detail.periods[0].deleteAriaLabel, undefined)
+    assert.deepEqual(detail.memories.map(item => item.deleteAriaLabel), [
+      '删除欢乐时光，8月12⁠日，第 1\u00a0次',
+      '删除欢乐时光，8月12⁠日，第 2\u00a0次',
+      '删除欢乐时光，8月12⁠日，第 3\u00a0次',
+      '删除欢乐时光，8月12⁠日，第 4\u00a0次'
+    ])
+  }
 
   const solo = buildHomeCalendarState({
     year: 2026,
@@ -1563,7 +1555,7 @@ test('day detail happy-time rows expose deleteAriaLabel with date, sequence, not
     today: '2026-08-13',
     roomPaired: true
   }).dayDetailsByDate['2026-08-12']
-  assert.equal(solo.memories[0].deleteAriaLabel, '删除欢乐时光，8月12⁠日，未写正文，我记的')
+  assert.equal(solo.memories[0].deleteAriaLabel, '删除欢乐时光，8月12⁠日')
 })
 
 test('buildHomeCalendarState spells out a complete aria label for stacked markers', () => {
@@ -1870,7 +1862,7 @@ test('buildHomeCalendarState ignores impossible dates in markers and details', (
   )
   assert.equal(validDetails.memories.length, 1)
   assert.match(validDetails.memories[0].key, /^memory:fallback:/)
-  assert.equal(validDetails.memories[0].note, 'valid memory')
+  assert.equal(Object.hasOwn(validDetails.memories[0], 'note'), false)
 })
 
 test('buildHomeCalendarState invents no prediction or marks when there is no history', () => {

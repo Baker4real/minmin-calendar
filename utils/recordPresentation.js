@@ -1,24 +1,5 @@
 const util = require('./util')
 
-// 记录作者标签：只在房间已配对且 createdByMe 为布尔值时给出「我记的 / TA 记的」。
-function recordAuthorLabel(record, { paired = false } = {}) {
-  if (paired !== true) return ''
-  if (!record || typeof record.createdByMe !== 'boolean') return ''
-  return record.createdByMe ? '我记的' : 'TA 记的'
-}
-
-// 读屏名里的备注摘要（issue #157）：折成单行，只取开头 20 个字，超出用「…」收尾；
-// 空白备注返回空串，由拼读屏名的一方跳过。
-const NOTE_SUMMARY_MAX_CHARS = 20
-
-function recordNoteSummary(note) {
-  const text = String(note || '').replace(/\s+/g, ' ').trim()
-  const chars = Array.from(text)
-  if (chars.length <= NOTE_SUMMARY_MAX_CHARS) return text
-  return `${chars.slice(0, NOTE_SUMMARY_MAX_CHARS).join('').trim()}…`
-}
-
-const MEMORY_EMPTY_NOTE = '未写正文'
 const EMPTY_SAME_DAY_SEQUENCE = Object.freeze({ sequence: 0, sameDayCount: 0, sequenceLabel: '' })
 
 // 欢乐时光同日计数展示（ADR-0010）：1 条或以下为空，2–9 返回数字，超过 9 返回 '9+'。
@@ -60,18 +41,15 @@ function findMemorySameDaySequence(memories, id) {
   return deriveMemorySameDaySequence(memories)[index]
 }
 
-// 欢乐时光编辑入口的读屏名（issue #157 / ADR-0010）：首页当日详情行和「记录」tab 月份卡行共用这一处。
-// 动作 + 日期 + 同日次序（同日多条时有值） + 非空备注的短摘要 + 作者（只在房间已配对时有值）；空的部分跳过，不留多余标点。
-function memoryEditAriaLabel({ dateText, sequenceLabel, note, authorLabel } = {}) {
-  return ['编辑欢乐时光', dateText, sequenceLabel, recordNoteSummary(note), authorLabel].filter(Boolean).join('，')
+// 欢乐时光编辑入口的读屏名（ADR-0010 / ADR-0011）：首页当日详情行和「记录」tab 月份卡行共用这一处。
+// 动作 + 日期 + 同日次序（同日多条时有值）；空的部分跳过，不留多余标点。
+function memoryEditAriaLabel({ dateText, sequenceLabel } = {}) {
+  return ['编辑欢乐时光', dateText, sequenceLabel].filter(Boolean).join('，')
 }
 
 module.exports = {
-  MEMORY_EMPTY_NOTE,
   formatMemoryCountLabel,
   deriveMemorySameDaySequence,
   findMemorySameDaySequence,
-  recordAuthorLabel,
-  recordNoteSummary,
   memoryEditAriaLabel
 }

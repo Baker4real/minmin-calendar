@@ -524,7 +524,7 @@ test('day sheet exposes quick-memory on today and past empty/detail panels, keep
   assert.equal(app.cloud.calls.filter(call => call.data?.action !== 'list').length, writesBeforeEntries)
 })
 
-test('quick-memory writes in-place on empty and occupied days with busy lock, sequence recomputation, 未写正文, toast, haptic and heart feedback', async t => {
+test('quick-memory writes in-place on empty and occupied days with busy lock, sequence recomputation, toast, haptic and heart feedback', async t => {
   const records = jadeCalendar()
   const { app, home } = await openHome(t, records)
   const addRoute = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
@@ -585,10 +585,12 @@ test('quick-memory writes in-place on empty and occupied days with busy lock, se
   assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, 0, 'never navigates back')
   assert.equal(afterFirst.selectedDayDetail.memories.length, 1)
   assert.equal(afterFirst.selectedDayDetail.memories[0].recordId, 'quick-1')
-  assert.equal(afterFirst.selectedDayDetail.memories[0].note, '未写正文')
-  assert.equal(afterFirst.selectedDayDetail.memories[0].isEmptyNote, true)
+  assert.equal(Object.hasOwn(afterFirst.selectedDayDetail.memories[0], 'note'), false)
+  assert.equal(Object.hasOwn(afterFirst.selectedDayDetail.memories[0], 'isEmptyNote'), false)
+  assert.equal(Object.hasOwn(afterFirst.selectedDayDetail.memories[0], 'authorLabel'), false)
   assert.equal(afterFirst.selectedDayDetail.memories[0].sequenceLabel, undefined)
-  assert.equal(afterFirst.selectedDayDetail.memories[0].authorLabel, '我记的')
+  assert.equal(afterFirst.selectedDayDetail.memories[0].ariaLabel, '编辑欢乐时光，6月16⁠日')
+  assert.equal(afterFirst.selectedDayDetail.memories[0].deleteAriaLabel, '删除欢乐时光，6月16⁠日')
   assert.equal(afterFirst.days.find(day => day.date === '2026-06-16').isMemory, true)
   assert.equal(afterFirst.days.find(day => day.date === '2026-06-16').memoryCountLabel, '')
   assert.equal(afterFirst.recordFeedback['2026-06-16'], 'memory')
@@ -620,12 +622,17 @@ test('quick-memory writes in-place on empty and occupied days with busy lock, se
   assert.deepEqual(afterSecond.selectedDayDetail.memories.map(row => ({
     id: row.recordId,
     seq: row.sequenceLabel,
-    note: row.note,
-    empty: row.isEmptyNote
+    aria: row.ariaLabel,
+    del: row.deleteAriaLabel
   })), [
-    { id: 'quick-1', seq: '第 1\u00a0次', note: '未写正文', empty: true },
-    { id: 'quick-2', seq: '第 2\u00a0次', note: '未写正文', empty: true }
+    { id: 'quick-1', seq: '第 1\u00a0次', aria: '编辑欢乐时光，6月16⁠日，第 1\u00a0次', del: '删除欢乐时光，6月16⁠日，第 1\u00a0次' },
+    { id: 'quick-2', seq: '第 2\u00a0次', aria: '编辑欢乐时光，6月16⁠日，第 2\u00a0次', del: '删除欢乐时光，6月16⁠日，第 2\u00a0次' }
   ])
+  for (const row of afterSecond.selectedDayDetail.memories) {
+    assert.equal(Object.hasOwn(row, 'note'), false)
+    assert.equal(Object.hasOwn(row, 'isEmptyNote'), false)
+    assert.equal(Object.hasOwn(row, 'authorLabel'), false)
+  }
   assert.equal(afterSecond.days.find(day => day.date === '2026-06-16').memoryCountLabel, '2')
   assert.equal(afterSecond.recordFeedback['2026-06-16'], 'memory')
   assert.equal(app.wx.toasts.length, 2)
@@ -731,7 +738,8 @@ test('quick-memory reconciles timeouts on synced memories via knownIds snapshot,
   const { app: switchApp, home: switchHome } = await openHome(t, switchRecords)
   await tap(switchApp, 'onDayTap', { date: '2026-06-12' })
   await tap(switchApp, 'openSelectedDay')
-  assert.match(JSON.stringify(switchApp.rendered(switchHome)), /甲房私密正文/)
+  assert.equal(switchApp.rendered(switchHome).selectedDayDetail.memories[0].recordId, 'secret-a')
+  assert.doesNotMatch(JSON.stringify(switchApp.rendered(switchHome)), /甲房私密正文/)
   const staleAdd = switchApp.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).defer()
   const switchPending = switchApp.dispatch(switchHome, 'onDayActionTap', {
     currentTarget: { dataset: { action: 'quick-memory', revision: switchApp.rendered(switchHome).selectedDayDetail.revision } }
@@ -765,7 +773,8 @@ test('quick-memory reconciles timeouts on synced memories via knownIds snapshot,
   const { app: lostApp, home: lostHome } = await openHome(t, lostRecords)
   await tap(lostApp, 'onDayTap', { date: '2026-06-12' })
   await tap(lostApp, 'openSelectedDay')
-  assert.match(JSON.stringify(lostApp.rendered(lostHome)), /失权前私密正文/)
+  assert.equal(lostApp.rendered(lostHome).selectedDayDetail.memories[0].recordId, 'secret-lost')
+  assert.doesNotMatch(JSON.stringify(lostApp.rendered(lostHome)), /失权前私密正文/)
   lostApp.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
     .reply({ code: -1, errorCode: 'ROOM_ACCESS_DENIED', msg: '无权访问该房间' })
   lostApp.cloud.when('getMyRoom').reply({ code: 0, room: null })
@@ -834,7 +843,7 @@ test('day detail inline memory delete opens confirmation above dayActions, block
   await tap(app, 'openSelectedDay')
   const june3Detail = app.rendered(home).selectedDayDetail
   assert.equal(june3Detail.periods[0].deleteAriaLabel, undefined)
-  assert.equal(june3Detail.memories[0].deleteAriaLabel, '删除欢乐时光，6月3⁠日，经期同日散步，我记的')
+  assert.equal(june3Detail.memories[0].deleteAriaLabel, '删除欢乐时光，6月3⁠日')
   await tap(app, 'onDayMemoryDeleteTap', { id: june3Detail.periods[0].recordId, revision: june3Detail.revision })
   assert.equal(app.rendered(home).confirmationMounted, false)
   assert.deepEqual(writes(), [])
@@ -846,8 +855,8 @@ test('day detail inline memory delete opens confirmation above dayActions, block
   await tap(app, 'openSelectedDay')
   const detail = app.rendered(home).selectedDayDetail
   assert.deepEqual(detail.memories.map(item => item.deleteAriaLabel), [
-    '删除欢乐时光，6月12⁠日，第 1\u00a0次，第一次晚风，我记的',
-    '删除欢乐时光，6月12⁠日，第 2\u00a0次，未写正文，TA 记的'
+    '删除欢乐时光，6月12⁠日，第 1\u00a0次',
+    '删除欢乐时光，6月12⁠日，第 2\u00a0次'
   ])
 
   const dayActionsCall = wxmlOpeningTags(readRaw('pages/index/index.wxml')).find(tag =>
@@ -985,10 +994,14 @@ test('day detail inline memory delete refreshes remaining rows in-place with rec
   const after1 = app.rendered(home)
   assert.equal(after1.dayActionsVisible, true)
   assert.equal(after1.daySheetMode, 'detail')
-  assert.deepEqual(after1.selectedDayDetail.memories.map(r => [r.recordId, r.sequenceLabel, r.note]), [
-    ['m-12-2', '第 1\u00a0次', '未写正文'],
-    ['m-12-3', '第 2\u00a0次', '第三条']
+  assert.deepEqual(after1.selectedDayDetail.memories.map(r => [r.recordId, r.sequenceLabel]), [
+    ['m-12-2', '第 1\u00a0次'],
+    ['m-12-3', '第 2\u00a0次']
   ])
+  for (const row of after1.selectedDayDetail.memories) {
+    assert.equal(Object.hasOwn(row, 'note'), false)
+    assert.equal(Object.hasOwn(row, 'authorLabel'), false)
+  }
   assert.equal(after1.days.find(d => d.date === '2026-06-12').memoryCountLabel, '2')
   assert.equal(app.wx.toasts.at(-1).title, '已删除')
   assert.equal(app.platformCalls.vibrateShort, undefined, 'delete stays silent')

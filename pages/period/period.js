@@ -1,7 +1,6 @@
 const util = require('../../utils/util')
 const cycle = require('../../utils/cycle')
 const { buildPeriodQuickEntry } = require('../../utils/homeCalendarState')
-const recordPresentation = require('../../utils/recordPresentation')
 const periodMonthGroups = require('../../utils/periodMonthGroups')
 const recordPageSync = require('../../utils/recordPageSync')
 const recordEditRoute = require('../../utils/recordEditRoute')
@@ -127,8 +126,7 @@ Page(withPageVisibility({
 
   // 两个分段渲染共享记录：已同步的集合直接显示；未同步的不显示空态，给失败画面与重试，手里已保存的记录照常列出，
   // 经期条数和平均值显示占位；曾同步、最近一次刷新失败的保留列表并给行内重试。
-  // 两类分组独立重画，记录作者随同一次渲染给出；
-  // 点按入口按 id 回读共享记录，不从页面保存另一份记录副本
+  // 两类分组独立重画；点按入口按 id 回读共享记录，不从页面保存另一份记录副本
   renderRecords(state, { recordChange = null } = {}) {
     if (recordChange) {
       const landing = this.landOnRecordChange(recordChange)
@@ -141,7 +139,7 @@ Page(withPageVisibility({
     if (this.data.pageHidden && !cleared) return
     const today = util.formatDate(new Date())
     // 共享记录只在数据变化时替换列表。弱引用识别已画过的数组，不持有记录或副本。
-    const redraw = this._renderedToday !== today || this._renderedPaired !== state.roomPaired
+    const redraw = this._renderedToday !== today
     const drawPeriods = redraw || this._pendingSegment === 'period' || this.data.hasLoaded !== periods.synced || !this._renderedLists.has(periods.records)
     const drawMemories = redraw || this._pendingSegment === 'memory' || !this._renderedLists.has(memories.records)
     const update = {
@@ -167,7 +165,6 @@ Page(withPageVisibility({
     if (Object.keys(patch).length) this.setData(patch)
     if (drawPeriods || drawMemories) {
       this._renderedLists = new WeakSet([periods.records, memories.records])
-      this._renderedPaired = state.roomPaired
       this._renderedToday = today
     }
     if (state.pill) this.showSyncStatus(state.pill.text, state.pill)
@@ -206,7 +203,6 @@ Page(withPageVisibility({
 
   memoryProjection(state, today) {
     const memories = state.collections.memories.records
-      .map(memory => withAuthorLabel(memory, state.roomPaired))
     const groups = memoryMonthGroups.buildMemoryMonthGroups(memories, { today })
     // 删空或移空某月后同步清理页面内存里已不存在月份的旧展开键，避免误将剩余月份全部锁在收起态。
     this.memoryMonthChoices = memoryMonthGroups.pruneMemoryMonthChoices(this.memoryMonthChoices, groups)
@@ -288,7 +284,7 @@ Page(withPageVisibility({
     if (!record) return
     const key = memoryMonthGroups.monthKey(record.date)
     if (!this.data.memoryGroups.some(group => group.key === key && group.expanded)) return
-    wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl(withAuthorLabel(record, roomRecordsSync.getState().roomPaired)) })
+    wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl(record) })
   },
 
   // 点月份卡头：切换该月展开/收起，不跳转；网格过渡由模板类与共享时长驱动。
@@ -372,10 +368,4 @@ function findRecordById(collection, id) {
   if (!id) return null
   return roomRecordsSync.readCurrentRoom().collections[collection].records
     .find(record => (record._id || record.id) === id) || null
-}
-
-// 记录作者随列表的同一次渲染给出：共享记录的配对状态是已配对时带「我记的 / TA 记的」，未配对或状态未知时不带
-function withAuthorLabel(record, paired) {
-  const authorLabel = recordPresentation.recordAuthorLabel(record, { paired })
-  return authorLabel ? { ...record, authorLabel } : record
 }

@@ -202,10 +202,9 @@ test('day sheet record actions and details retain their visible and accessible b
   assert.match(wxml, /\{\{selectedDayDetail\.futureNotice\.text\}\}/)
   const detail = wxml.slice(wxml.indexOf("daySheetMode == 'detail'"), wxml.indexOf('compact-actions'))
   assert.match(detail, /<text class="text-pair-title detail-title">经期<\/text>/)
-  assert.match(detail, /<text class="text-pair-title detail-title">欢乐时光<text wx:if="\{\{item\.sequenceLabel\}\}" class="detail-sequence"> · \{\{item\.sequenceLabel\}\}<\/text><text wx:if="\{\{item\.authorLabel\}\}" class="detail-author"> · \{\{item\.authorLabel\}\}<\/text><\/text>/)
-  assert.match(detail, /class="text-pair-desc detail-main \{\{item\.isEmptyNote \? 'detail-main-empty' : ''\}\}">\{\{item\.note\}\}<\/text>/)
-  assert.equal((detail.match(/class="detail-author"/g) || []).length, 1)
-  assert.doesNotMatch(detail, /<text wx:if="\{\{item\.authorLabel\}\}" class="text-pair-desc detail-meta">/)
+  assert.match(detail, /<text class="text-pair-title detail-title">欢乐时光<text wx:if="\{\{item\.sequenceLabel\}\}" class="detail-sequence"> · \{\{item\.sequenceLabel\}\}<\/text><\/text>/)
+  assert.match(detail, /<text class="text-pair-desc detail-main">日期打点<\/text>/)
+  assert.doesNotMatch(detail, /detail-author|detail-main-empty|item\.authorLabel|item\.note|item\.isEmptyNote|未写正文/)
   assert.equal((detail.match(/ariaLabel/g) || []).length, (detail.match(/aria-label="\{\{item\.ariaLabel\}\}"/g) || []).length)
   const actionsBlock = wxml.slice(wxml.indexOf('compact-actions'), wxml.indexOf('sheet-slide-infoSheet'))
   assert.match(actionsBlock, /item\.key == 'quick-memory' \? 'sheet-action-quick-memory' : ''/)
@@ -220,7 +219,7 @@ test('day sheet record actions and details retain their visible and accessible b
   assert.match(wxml.slice(detailAt, detailAt + 240), /day-detail-fade/)
 })
 
-test('day details omit period author and note while keeping memory wrapping in the native scrolling body', () => {
+test('day details omit period and memory authors/notes while keeping native scrolling and inline memory delete', () => {
   const wxml = readIndexWxml()
   const wxss = readIndexWxss()
   const period = wxml.slice(
@@ -238,11 +237,10 @@ test('day details omit period author and note while keeping memory wrapping in t
   assert.ok(body.includes('day-detail-memory-item'))
   assert.match(body, /class="detail-row-main memory-detail \{\{dayActionBusy \? 'disabled' : ''\}\}"/)
   assert.match(body, /class="detail-delete-btn \{\{dayActionBusy \? 'disabled' : ''\}\}"[\s\S]*?bindtap="onDayMemoryDeleteTap"[\s\S]*?aria-label="\{\{item\.deleteAriaLabel\}\}"/)
-  assert.doesNotMatch(wxss, /\.detail-note\b/)
-  const note = ruleBody(wxss, '.memory-detail .detail-main')
-  assert.match(note, /white-space:\s*pre-wrap/)
-  assert.match(note, /overflow-wrap:\s*anywhere/)
-  assert.doesNotMatch(note, /overflow:\s*hidden|text-overflow:\s*ellipsis|line-clamp/)
+  assert.doesNotMatch(wxss, /\.detail-note\b|\.detail-author\b|\.detail-main-empty\b/)
+  const detailMain = ruleBody(wxss, '.detail-main')
+  assert.match(detailMain, /overflow-wrap:\s*normal/)
+  assert.doesNotMatch(detailMain, /overflow:\s*hidden|text-overflow:\s*ellipsis|line-clamp/)
 })
 
 test('day sheet separates meanings from records or actions and centers compact action content', () => {
@@ -252,7 +250,6 @@ test('day sheet separates meanings from records or actions and centers compact a
   assert.match(ruleBody(wxss, '.sheet-action.compact .sheet-action-copy'), /flex:\s*0 1 auto/)
   assert.match(ruleBody(wxss, '.sheet-action.sheet-action-quick-memory .sheet-action-title'), /color:\s*var\(--color-memory\)/)
   assert.match(ruleBody(wxss, '.sheet-action.disabled'), /opacity:/)
-  assert.match(ruleBody(wxss, '.detail-main-empty'), /color:\s*var\(--text-secondary\)/)
   assert.match(ruleBody(wxss, '.detail-sequence'), /font-variant-numeric:\s*tabular-nums/)
   const deleteBtn = ruleBody(wxss, '.detail-delete-btn')
   assert.match(deleteBtn, /min-width:\s*max\(88rpx,\s*44px\)/)

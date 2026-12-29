@@ -752,7 +752,7 @@ function quickAddMemory({ date, isActive = () => true, onBusyChange = () => {} }
 }
 
 // 无表单行内快捷删除（ADR-0008 / ADR-0009 / ADR-0010）：经应用内确认层核对后原地删除，复用对称删除回读。
-function quickDeleteMemory({ record, authorLabel = '', confirm, isActive = () => true, onBusyChange = () => {} } = {}) {
+function quickDeleteMemory({ record, confirm, isActive = () => true, onBusyChange = () => {} } = {}) {
   const config = EDIT_KINDS.memory
   const targetId = record && (record._id || record.id) ? String(record._id || record.id) : ''
   if (!targetId || typeof confirm !== 'function') return Promise.resolve({ kind: 'invalid' })

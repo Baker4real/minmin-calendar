@@ -450,23 +450,11 @@
   color: var(--text-secondary);
   white-space: nowrap;
 }
-/* 收起卡头的备注摘要：单行，超出截断。读屏名在 aria-label 里，这里不再念一遍 */
-.month-excerpt {
-  display: block;
-  margin-top: var(--space-xs);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-assist);
-  line-height: var(--line-height-assist);
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 /* 月份由分组标题给出；两位日号与星期共用左栏。 */
 .memory-left {
   flex: 1;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-md);
   min-width: 0;
 }
@@ -519,23 +507,16 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-xs);
-  margin-bottom: var(--space-xs);
 }
 .memory-sequence {
-  font-size: var(--font-size-caption);
+  font-size: var(--font-size-body);
   font-weight: var(--font-weight-assist);
   line-height: var(--line-height-assist);
   font-variant-numeric: tabular-nums;
   color: var(--color-memory);
   white-space: nowrap;
 }
-.memory-byline-sep,
-.memory-author,
-.memory-no-note {
-  display: block;
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-assist);
-  line-height: var(--line-height-assist);
+.memory-sequence-single {
   color: var(--text-secondary);
 }
 .memory-segment .list-item {
@@ -556,14 +537,6 @@
 }
 .memory-segment > .btn-premium::before {
   box-shadow: none;
-}
-.memory-note {
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-body);
-  line-height: var(--line-height-body);
-  color: rgba(255,255,255,0.92);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .memory-arrow {
   align-self: flex-start;

@@ -77,8 +77,9 @@ test('the recap ignores the previous month button and never copies the previous 
   await tap(session, 'copyMonthlyRecap')
   assert.equal(copyCount(app), 1)
   assert.match(app.clipboard[0], /^2026年5月小结\n/)
-  assert.match(app.clipboard[0], /五月独有的正文/)
-  assert.doesNotMatch(app.clipboard[0], /原房间六月的长文/)
+  assert.match(app.clipboard[0], /欢乐时光：5月16⁠日，日期打点/)
+  assert.match(app.clipboard[0], /欢乐时光：5月28⁠日，日期打点/)
+  assert.doesNotMatch(app.clipboard[0], /原房间六月的长文|五月独有的正文/)
 })
 
 test('switching rooms invalidates a queued copy before Home shows again', async t => {
@@ -88,7 +89,8 @@ test('switching rooms invalidates a queued copy before Home shows again', async 
   const { app, data } = session
   const oldEntry = button('openMonthlyRecap', data())
   await tap(session, 'openMonthlyRecap', oldEntry)
-  assert.ok(data().monthlyRecap.shareText.includes(oldNote))
+  assert.match(data().monthlyRecap.copyText, /欢乐时光：6月3⁠日，日期打点/)
+  assert.doesNotMatch(data().monthlyRecap.copyText, /原房间六月的长文/)
   const oldCopy = button('copyMonthlyRecap', data())
   app.wx.setStorageSync('roomCode', 'ROOM02')
   await tap(session, 'copyMonthlyRecap', oldCopy)
@@ -104,14 +106,15 @@ test('switching rooms invalidates a queued copy before Home shows again', async 
   await tap(session, 'openMonthlyRecap', oldEntry)
   assertRecapClosed(data())
   await tap(session, 'openMonthlyRecap')
-  assert.match(data().monthlyRecap.shareText, /新房间的正文/)
+  assert.match(data().monthlyRecap.copyText, /欢乐时光：6月4⁠日，日期打点/)
+  assert.doesNotMatch(data().monthlyRecap.copyText, /新房间的正文|6月3⁠日/)
   await tap(session, 'copyMonthlyRecap', oldCopy)
   assert.equal(copyCount(app), 0)
   await tap(session, 'copyMonthlyRecap')
   assert.equal(copyCount(app), 1)
   assert.match(app.clipboard[0], /经期未同步/)
-  assert.match(app.clipboard[0], /新房间的正文/)
-  assert.doesNotMatch(app.clipboard[0], /原房间六月的长文/)
+  assert.match(app.clipboard[0], /欢乐时光：6月4⁠日，日期打点/)
+  assert.doesNotMatch(app.clipboard[0], /原房间六月的长文|新房间的正文/)
 })
 
 test('a first partial sync keeps known rows and says unknown instead of zero through copy, then restores both after retry', async t => {
@@ -129,7 +132,8 @@ test('a first partial sync keeps known rows and says unknown instead of zero thr
   assert.equal(monthlyRecap.periodSummary, '本月经期未同步')
   assert.equal(monthlyRecap.predictionSummary, '经期未同步，暂不预测')
   assert.equal(monthlyRecap.highlightItems.length, 4)
-  assert.ok(monthlyRecap.highlightItems.some(item => item.summary === '先读到的长文'))
+  assert.deepEqual(monthlyRecap.highlightItems.map(item => item.summary), ['日期打点', '第 1\u00a0次', '第 2\u00a0次', '日期打点'])
+  assert.doesNotMatch(JSON.stringify(monthlyRecap), /先读到的长文/)
   await tap(session, 'copyMonthlyRecap')
   assert.match(app.clipboard[0], /本月经期未同步/)
   assert.doesNotMatch(app.clipboard[0], /暂无经期记录|经期 0 天/)
@@ -144,7 +148,7 @@ test('a first partial sync keeps known rows and says unknown instead of zero thr
   await tap(session, 'openMonthlyRecap')
   assert.equal(data().monthlyRecap.periodSummary, '本月记录了 1 次经期，共 5 天')
   assert.match(data().monthlyRecap.predictionSummary, /6月29⁠日/)
-  assert.deepEqual(app.clipboard, [monthlyRecap.shareText], 'neither refresh nor open recopies')
+  assert.deepEqual(app.clipboard, [monthlyRecap.copyText], 'neither refresh nor open recopies')
 })
 
 test('a confirmed memory can be read and copied when neither collection has ever synced', async t => {
@@ -160,12 +164,13 @@ test('a confirmed memory can be read and copied when neither collection has ever
   const requests = app.cloud.calls.length
   await tap(session, 'openMonthlyRecap')
   assert.deepEqual([data().monthlyRecap.periodDays, data().monthlyRecap.memoryCount], [null, null])
-  assert.deepEqual(data().monthlyRecap.highlightItems.map(item => item.summary), [saved.note])
+  assert.deepEqual(data().monthlyRecap.highlightItems.map(item => item.summary), ['日期打点'])
+  assert.doesNotMatch(JSON.stringify(data().monthlyRecap), /雨停后的散步/)
   assert.equal(copyCount(app), 0)
   await tap(session, 'copyMonthlyRecap')
   assert.deepEqual(app.clipboard, [[
     '2026年6月小结', '本月经期未同步', '本月欢乐时光未同步', '经期未同步，暂不预测',
-    '欢乐时光：6月22⁠日，雨停后的散步'
+    '欢乐时光：6月22⁠日，日期打点'
   ].join('\n')])
   assert.equal(app.cloud.calls.length, requests, 'opening and copying the known local row must not retry')
 })
@@ -179,7 +184,8 @@ test('backgrounding an open recap clears its text and blocks its queued copy wit
   await app.settle()
   await tap(session, 'openMonthlyRecap')
   const before = data()
-  assert.match(before.monthlyRecap.shareText, /原房间六月的长文/)
+  assert.match(before.monthlyRecap.copyText, /欢乐时光：6月3⁠日，日期打点/)
+  assert.doesNotMatch(before.monthlyRecap.copyText, /原房间六月的长文/)
   const queuedCopy = button('copyMonthlyRecap', before)
   app.respondNext('setClipboardData', undefined)
   await tap(session, 'copyMonthlyRecap', queuedCopy)
@@ -202,7 +208,8 @@ test('backgrounding an open recap clears its text and blocks its queued copy wit
   await tap(session, 'openMonthlyRecap')
   await tap(session, 'copyMonthlyRecap')
   assert.equal(copyCount(app), 2)
-  assert.match(app.clipboard[0], /原房间六月的长文/)
+  assert.match(app.clipboard[0], /欢乐时光：6月3⁠日，日期打点/)
+  assert.doesNotMatch(app.clipboard[0], /原房间六月的长文/)
 })
 
 function assertRecapClosed(data) {
@@ -231,7 +238,8 @@ test('a failed clipboard API keeps the recap readable and the same copy button r
   const navigation = app.navigation.length
   const readCount = app.cloud.calls.length
   const content = data().monthlyRecap.highlightItems
-  assert.ok(content.some(item => item.summary === oldNote))
+  assert.ok(content.some(item => item.summary === '日期打点'))
+  assert.doesNotMatch(JSON.stringify(content), /原房间六月的长文/)
   const attempt = button('copyMonthlyRecap', data())
   for (const clipboard of [undefined, () => { throw new Error('native clipboard unavailable') }, original]) {
     app.wx.setClipboardData = clipboard
@@ -245,9 +253,10 @@ test('a failed clipboard API keeps the recap readable and the same copy button r
 
   await tap(session, 'copyMonthlyRecap', attempt)
   assert.equal(copyCount(app), 2, 'one rejected native call and one explicit retry')
-  assert.deepEqual(app.clipboard, [data().monthlyRecap.shareText])
+  assert.deepEqual(app.clipboard, [data().monthlyRecap.copyText])
   assert.match(app.clipboard[0], /^2026年6月小结\n/)
-  assert.ok(app.clipboard[0].includes(oldNote))
+  assert.match(app.clipboard[0], /欢乐时光：6月3⁠日，日期打点/)
+  assert.equal(app.clipboard[0].includes(oldNote), false)
   assert.deepEqual(app.wx.toasts.at(-1), { title: '已复制小结', icon: 'none' })
   assert.equal((app.platformCalls.showShareMenu || []).length, shareCalls)
   assert.deepEqual(app.platformCalls.shareFileMessage || [], [])
@@ -285,11 +294,11 @@ test('recap copy disclosure, aria-label and clipboard payload stay aligned acros
 
   const scenarios = [
     {
-      name: 'both synced with period details and off-screen memory notes',
+      name: 'both synced with period details and memory check-ins',
       periods: [richPeriod],
       memories: richMemories,
       expectedLabel: '复制整月小结',
-      expectedScope: '含经期明细和欢乐时光正文',
+      expectedScope: '含经期明细和欢乐时光打点',
       expectPeriod: true,
       expectMemory: true
     },
@@ -303,11 +312,11 @@ test('recap copy disclosure, aria-label and clipboard payload stay aligned acros
       expectMemory: false
     },
     {
-      name: 'both synced with memory notes only',
+      name: 'both synced with memory check-ins only',
       periods: [],
       memories: richMemories,
       expectedLabel: '复制整月小结',
-      expectedScope: '含欢乐时光正文',
+      expectedScope: '含欢乐时光打点',
       expectPeriod: false,
       expectMemory: true
     },
@@ -316,7 +325,7 @@ test('recap copy disclosure, aria-label and clipboard payload stay aligned acros
       periods: null,
       memories: richMemories,
       expectedLabel: '复制已知小结',
-      expectedScope: '含欢乐时光正文，经期未同步',
+      expectedScope: '含欢乐时光打点，经期未同步',
       expectPeriod: false,
       expectMemory: true
     },
@@ -368,7 +377,7 @@ test('recap copy disclosure, aria-label and clipboard payload stay aligned acros
       assert.equal(copyCount(app), 1, 'explicit tap writes clipboard exactly once')
       assert.deepEqual(app.wx.toasts.at(-1), { title: '已复制小结', icon: 'none' })
       const copied = app.clipboard[0]
-      assert.equal(copied, data().monthlyRecap.shareText)
+      assert.equal(copied, data().monthlyRecap.copyText)
       assert.equal(copied.includes('经期：'), item.expectPeriod)
       assert.equal(copied.includes('欢乐时光：'), item.expectMemory)
       if (item.expectPeriod) {
@@ -376,7 +385,12 @@ test('recap copy disclosure, aria-label and clipboard payload stay aligned acros
         assert.match(copied, /痛经、疲惫/)
       }
       if (item.expectMemory) {
-        assert.ok(copied.includes(oldNote), 'clipboard includes full off-screen memory note')
+        assert.ok(copied.includes('欢乐时光：6月20⁠日，日期打点'))
+        assert.ok(copied.includes('欢乐时光：6月12⁠日，第 1\u00a0次'))
+        assert.ok(copied.includes('欢乐时光：6月12⁠日，第 2\u00a0次'))
+        assert.ok(copied.includes('欢乐时光：6月3⁠日，日期打点'))
+        assert.equal(copied.includes(oldNote), false, 'clipboard must not expose legacy memory notes')
+        assert.equal(copied.includes('傍晚一起看了海边的落日'), false)
       }
       if (item.periods === null) {
         assert.match(copied, /本月经期未同步/)
@@ -439,8 +453,9 @@ test('late async clipboard callbacks cannot overwrite newer retry feedback or fi
     await tap(session, 'copyMonthlyRecap')
     assert.equal(copyCount(app), 2)
     assert.deepEqual(app.wx.toasts, [{ title: '已复制小结', icon: 'none' }])
-    assert.match(app.clipboard[0], /五月独有的正文/)
-    assert.doesNotMatch(app.clipboard[0], /原房间六月的长文/)
+    assert.match(app.clipboard[0], /^2026年5月小结\n/)
+    assert.match(app.clipboard[0], /欢乐时光：5月16⁠日，日期打点/)
+    assert.doesNotMatch(app.clipboard[0], /五月独有的正文|原房间六月的长文/)
 
     // Late June failure callback arrives after May copy succeeded
     app.respond('setClipboardData', 0, new Error('late june failure'))

@@ -544,20 +544,6 @@ test('day detail empty text clears 4.5:1 on canvas and jade canvas sheet composi
   }
 })
 
-test('day detail authors use secondary neutral text above 4.5:1 on sheet row composites', () => {
-  const file = 'pages/index/index.wxss'
-  const color = declarationOf(file, '.detail-author', 'color')
-  assert.equal(color, 'var(--text-secondary)')
-  const text = layerPaint(color)
-  for (const surface of stackSurfaces([
-    ['pages/shared/confirmation-sheet.wxss', '.day-action-sheet'],
-    [file, '.day-detail-row']
-  ])) {
-    const ratio = contrastOn(text, surface)
-    assert.ok(ratio >= 4.5, `day detail author on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
-  }
-})
-
 test('day detail inline memory delete icon clears 4.5:1 at rest and 3:1 when pressed on every sheet composite', () => {
   const file = 'pages/index/index.wxss'
   const color = exactDeclaration(file, '.detail-delete-btn', 'color')
@@ -573,7 +559,7 @@ test('day detail inline memory delete icon clears 4.5:1 at rest and 3:1 when pre
   }
 })
 
-test('quick-memory action title, empty detail note, memory sequence and calendar memory count clear 4.5:1 across rest and pressed surfaces', () => {
+test('quick-memory action title, day detail subtitle, memory sequence and calendar memory count clear 4.5:1 across rest and pressed surfaces', () => {
   const indexFile = 'pages/index/index.wxss'
   const periodFile = 'pages/period/period.wxss'
 
@@ -595,10 +581,9 @@ test('quick-memory action title, empty detail note, memory sequence and calendar
     }
   }
 
-  // 2. .detail-main-empty (rest & pressed)
-  const emptyNoteDeclared = exactDeclaration(indexFile, '.detail-main-empty', 'color')
-  assert.equal(emptyNoteDeclared, 'var(--text-secondary)')
-  const emptyNote = layerPaint(emptyNoteDeclared)
+  // 2. .detail-main (rest & pressed)
+  const detailMainDeclared = exactDeclaration(indexFile, '.detail-main', 'color')
+  const detailMain = layerPaint(detailMainDeclared)
   for (const [label, rowSelector] of [
     ['rest', '.detail-row-main'],
     ['active', '.detail-row-main:active'],
@@ -608,23 +593,29 @@ test('quick-memory action title, empty detail note, memory sequence and calendar
       ['pages/shared/confirmation-sheet.wxss', '.day-action-sheet'],
       [indexFile, rowSelector]
     ])) {
-      const ratio = contrastOn(emptyNote, surface)
-      assert.ok(ratio >= 4.5, `.detail-main-empty (${label}) on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+      const ratio = contrastOn(detailMain, surface)
+      assert.ok(ratio >= 4.5, `.detail-main (${label}) on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
     }
   }
 
-  // 3. .memory-sequence in record tab (rest & pressed)
+  // 3. .memory-sequence & .memory-sequence-single in record tab (rest & pressed)
   const seqDeclared = exactDeclaration(periodFile, '.memory-sequence', 'color')
   assert.equal(seqDeclared, LIGHT_HEART)
-  const seqPaint = layerPaint(seqDeclared)
-  for (const [label, stack] of [
-    ['rest', [['app.wxss', '.premium-card']]],
-    ['active', [['app.wxss', '.premium-card'], [periodFile, '.list-item:active']]],
-    ['hover', [['app.wxss', '.premium-card'], [periodFile, '.list-item.list-item-hover']]]
+  const singleSeqDeclared = exactDeclaration(periodFile, '.memory-sequence-single', 'color')
+  assert.equal(singleSeqDeclared, 'var(--text-secondary)')
+  for (const [selectorName, paint] of [
+    ['.memory-sequence', layerPaint(seqDeclared)],
+    ['.memory-sequence-single', layerPaint(singleSeqDeclared)]
   ]) {
-    for (const surface of stackSurfaces(stack)) {
-      const ratio = contrastOn(seqPaint, surface)
-      assert.ok(ratio >= 4.5, `.memory-sequence (${label}) on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+    for (const [label, stack] of [
+      ['rest', [['app.wxss', '.premium-card']]],
+      ['active', [['app.wxss', '.premium-card'], [periodFile, '.list-item:active']]],
+      ['hover', [['app.wxss', '.premium-card'], [periodFile, '.list-item.list-item-hover']]]
+    ]) {
+      for (const surface of stackSurfaces(stack)) {
+        const ratio = contrastOn(paint, surface)
+        assert.ok(ratio >= 4.5, `${selectorName} (${label}) on ${toHex(surface)} is ${ratio.toFixed(2)}:1, below 4.5:1`)
+      }
     }
   }
 
@@ -799,8 +790,7 @@ test('cycle overview labels clear 4.5:1 across the entire jade canvas and actual
 // （墨玉画布各色标各算一次，issue #163），空栈就是背景本身。只登记关键文字，
 // 其余文字同样归并到五档中性文字透明度（DESIGN.md）。
 const KEY_ASSIST_TEXT = [
-  { file: 'pages/period/period.wxss', selector: '.memory-note', stacks: [[['app.wxss', '.premium-card']]], note: '欢乐时光行的作者与备注' },
-  { file: 'pages/period/period.wxss', selector: '.month-excerpt', stacks: [[['app.wxss', '.premium-card']]], note: '收起月份卡的备注摘要' },
+  { file: 'pages/period/period.wxss', selector: '.memory-sequence-single', stacks: [[['app.wxss', '.premium-card']]], note: '欢乐时光单条日期打点文案' },
   { file: 'pages/period/period.wxss', selector: '.record-empty', stacks: [[['pages/period/period.wxss', '.record-empty']]], note: '记录 tab 空态引导与加载失败标题' },
   { file: 'pages/period/edit/edit.wxss', selector: '.form-hint', stacks: [[['app.wxss', '.premium-card']]], note: '经期状态的后果、天数与时长确认' },
   { file: 'pages/period/edit/edit.wxss', selector: '.form-label', stacks: [[['app.wxss', '.premium-card']]], note: '经期编辑页的字段名' },

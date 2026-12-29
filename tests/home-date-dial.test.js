@@ -98,7 +98,8 @@ test('Jade keeps static silk digits, weekday and details on canvas failure, miss
       assert.equal(surface.frames.size, 0)
       if (failure !== 'lost') assert.equal(surface.commands.length, 0)
       await surface.tap('date-dial')
-      assert.equal(surface.data().selectedDayDetail.memories[0].note, '合成私密标记')
+      assert.equal(surface.data().selectedDayDetail.memories[0].recordId, 'example-2')
+      assert.equal(Object.hasOwn(surface.data().selectedDayDetail.memories[0], 'note'), false)
     })
   }
 })
@@ -219,7 +220,8 @@ test('losing the drawing context while clearing a scrolled dial leaves a usable 
   await surface.tap('day-cell', { date: '2026-06-03' })
   assert.equal(surface.data().dateDial.digits, '03')
   await surface.tap('date-dial')
-  assert.equal(surface.data().selectedDayDetail.memories[0].note, '合成私密标记')
+  assert.equal(surface.data().selectedDayDetail.memories[0].recordId, 'example-2')
+  assert.equal(Object.hasOwn(surface.data().selectedDayDetail.memories[0], 'note'), false)
 })
 
 test('Jade freezes on sheet cover and background, rejects late frames and resumes on the selected day', async t => {
@@ -247,7 +249,10 @@ test('Jade freezes on sheet cover and background, rejects late frames and resume
     assert.equal(commands.length, 0)
     if (trigger) {
       assert.ok(data().pageObscured)
-      if (trigger === 'date-dial') assert.equal(data().selectedDayDetail.memories[0].note, '合成私密标记')
+      if (trigger === 'date-dial') {
+        assert.equal(data().selectedDayDetail.memories[0].recordId, 'example-2')
+        assert.equal(Object.hasOwn(data().selectedDayDetail.memories[0], 'note'), false)
+      }
       app.dispatch(home, close)
       await app.advance(199)
       assert.equal(commands.length, 0, 'even while leaving')

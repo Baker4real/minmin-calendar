@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, '../..')
 const read = file => readSource(path.join(root, file), 'utf8')
 const source = read('pages/index/index.wxml')
 const baseWxss = loadProofWxss(['app.wxss', 'pages/index/index.wxss'])
-const lastLine = '行末的踏青故事'
+const nbsp = '\u00a0'
 
 function markup(data) {
   const sheet = /<view wx:if="\{\{infoSheetMounted\}\}"[\s\S]*?<\/scroll-view>\s*<\/view>\s*<\/view>\s*<\/view>/.exec(source)
@@ -36,11 +36,18 @@ function markup(data) {
 
 async function fixture() {
   const app = createMiniProgram({ now: '2026-06-22T12:00:00', storage: { roomCode: 'ROOM01' } })
-  const longNote = '无断点的短句'.repeat(58) + '\n' + '两人一起走到安静的河堤。'.repeat(11) + '\n' + lastLine
+  const memories = [
+    ...Array.from({ length: 12 }, (_, index) => ({
+      _id: `m-12-${index + 1}`,
+      date: '2026-06-12',
+      note: '不应出现的历史正文'
+    })),
+    { _id: 'm-20', date: '2026-06-20', note: '也不应出现' }
+  ]
   try {
     for (const [collection, data] of [
       ['periods', [{ _id: 'cross', startDate: '2026-05-30', endDate: '2026-06-03' }]],
-      ['memories', [{ _id: 'long-note', date: '2026-06-12', note: longNote }]]
+      ['memories', memories]
     ]) {
       app.cloud.when({ name: 'dataOp', data: { action: 'list', collection } }).reply({ code: 0, data, roomStatus: 'paired' })
     }
@@ -61,14 +68,14 @@ async function fixture() {
     assert.equal(after.pageObscured, true)
     assert.equal(app.tabBar.visible, false)
     const pageMeta = wxmlElementTree(source).find(node => node.tag === 'page-meta')
-    return { content: markup(after), lock: renderWxmlAttribute(pageMeta.attrs['page-style'], after), longNote }
+    return { content: markup(after), lock: renderWxmlAttribute(pageMeta.attrs['page-style'], after), memoryCount: memories.length }
   } finally {
     app.teardown()
   }
 }
 
 async function main() {
-  const { content, lock, longNote } = await fixture()
+  const { content, lock, memoryCount } = await fixture()
   await withProofBrowser(async browser => {
     for (const width of [320, 375, 390, 430]) {
       const page = await browser.newPage({ viewport: { width, height: 568 }, reducedMotion: 'reduce' })
@@ -80,26 +87,32 @@ async function main() {
       }))
       await page.evaluate(() => document.fonts.ready)
       const body = page.locator('.sheet-body')
-      const note = page.locator('.recap-highlight-memory .recap-highlight')
-      assert.equal(await note.textContent(), longNote)
+      const memoryTexts = await page.locator('.recap-highlight-memory .recap-highlight').allTextContents()
+      assert.equal(memoryTexts.length, memoryCount)
+      assert.equal(memoryTexts[0], `第 1${nbsp}次`)
+      assert.equal(memoryTexts[11], `第 12${nbsp}次`)
+      assert.equal(memoryTexts[12], '日期打点')
+      assert.equal(memoryTexts.some(text => /历史正文|也不应出现|未写正文/.test(text)), false)
+      const lastMemory = page.locator('.recap-highlight-memory').last()
       const copyScope = page.locator('.recap-copy-scope')
       const copy = page.locator('.copy-recap')
-      assert.equal(await copyScope.textContent(), '含经期明细和欢乐时光正文')
+      assert.equal(await copyScope.textContent(), '含经期明细和欢乐时光打点')
       assert.equal(await copy.textContent(), '复制整月小结')
-      assert.equal(await copy.getAttribute('aria-label'), '复制整月小结，含经期明细和欢乐时光正文')
+      assert.equal(await copy.getAttribute('aria-label'), '复制整月小结，含经期明细和欢乐时光打点')
       const head = page.locator('.sheet-drag-zone')
       const before = await head.boundingBox()
       const { x, y, width: w, height: h } = await body.boundingBox()
       const details = page.locator('.vinyl-details')
       const bounds = await details.boundingBox()
-      assert.ok(bounds.height < (await note.boundingBox()).height, `${width}px: long text requires independent scrolling`)
+      const { scrollHeight, clientHeight } = await details.evaluate(el => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }))
+      assert.ok(scrollHeight > clientHeight, `${width}px: multi-entry recap list requires independent scrolling`)
       await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 12)
       await page.mouse.wheel(0, 2000)
       await page.waitForFunction(() => document.querySelector('.vinyl-details').scrollTop > 0)
       const distance = await details.evaluate(el => el.scrollTop)
-      assert.equal(await body.evaluate(el => el.scrollTop), 0, 'reading the note must not move the summary')
-      const end = await note.boundingBox()
-      assert.ok(end.y + end.height <= bounds.y + bounds.height + 1, `${width}px: the last line fits the inner scroller`)
+      assert.equal(await body.evaluate(el => el.scrollTop), 0, 'scrolling the recap rows must not move the summary')
+      const end = await lastMemory.boundingBox()
+      assert.ok(end.y + end.height <= bounds.y + bounds.height + 1, `${width}px: the last row fits the inner scroller`)
       if ((await copy.boundingBox()).y + (await copy.boundingBox()).height > y + h + 1) {
         await page.mouse.move(x + w / 2, y + 10)
         await page.mouse.wheel(0, 2000)
@@ -109,9 +122,9 @@ async function main() {
       const { scrollTop, scrollWidth, clientWidth } = await body.evaluate(el => ({
         scrollTop: el.scrollTop, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth
       }))
-      assert.equal(scrollWidth, clientWidth, `${width}px: long text wraps without horizontal clipping`)
-      const noteBox = await note.boundingBox()
-      assert.ok(noteBox.y + noteBox.height <= y + h + 1, `${width}px: the final line fits inside the scroller`)
+      assert.equal(scrollWidth, clientWidth, `${width}px: recap list wraps without horizontal clipping`)
+      const lastRowBox = await lastMemory.boundingBox()
+      assert.ok(lastRowBox.y + lastRowBox.height <= y + h + 1, `${width}px: the final row fits inside the scroller`)
       const scopeBox = await copyScope.boundingBox()
       const action = await copy.boundingBox()
       assert.ok(scopeBox.y >= y && scopeBox.y + scopeBox.height <= action.y + 1, `${width}px: copy scope sits above the copy button inside the scroller`)
@@ -121,7 +134,7 @@ async function main() {
         return el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
       }), true, `${width}px: the copy button receives the hit without needing extra scrolling`)
       assert.equal(await page.evaluate(() => window.scrollY), 0, `${width}px: the background does not scroll`)
-      console.log(`${width}px: details scrolled ${distance}px; sheet body ${scrollTop}px; long note and copy reachable; title and background fixed`)
+      console.log(`${width}px: details scrolled ${distance}px; sheet body ${scrollTop}px; multi-entry rows and copy reachable; title and background fixed`)
       await page.close()
     }
   })

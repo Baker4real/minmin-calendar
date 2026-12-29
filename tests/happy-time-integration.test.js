@@ -475,22 +475,22 @@ test('Stories S1-S8: cloud chronological ordering, calendar multi-counts/ARIA/le
   const rev = recap().revision
   await home.seekRecap({ revision: rev, day: 12 })
   await app.settle()
-  assert.match(recap().cursor.label, new RegExp(`第 1${NBSP}次，未写正文`))
+  assert.match(recap().cursor.label, new RegExp(`欢乐时光：6月12${WJ}日，第 1${NBSP}次$`))
   await app.dispatch(home, 'stepRecap', { currentTarget: { dataset: { step: 1, revision: rev } } })
   await app.settle()
   assert.equal(recap().cursor.day, 12)
-  assert.match(recap().cursor.label, new RegExp(`第 2${NBSP}次，未写正文`))
+  assert.match(recap().cursor.label, new RegExp(`欢乐时光：6月12${WJ}日，第 2${NBSP}次$`))
 
   await home.seekRecap({ revision: rev, day: 19 })
   await app.settle()
-  assert.match(recap().cursor.label, new RegExp(`第 1${NBSP}次，未写正文`))
+  assert.match(recap().cursor.label, new RegExp(`欢乐时光：6月19${WJ}日，第 1${NBSP}次$`))
   await app.dispatch(home, 'stepRecap', { currentTarget: { dataset: { step: 1, revision: rev } } })
   await app.settle()
   assert.equal(recap().cursor.day, 19)
-  assert.match(recap().cursor.label, new RegExp(`第 2${NBSP}次，未写正文`))
+  assert.match(recap().cursor.label, new RegExp(`欢乐时光：6月19${WJ}日，第 2${NBSP}次$`))
   await app.dispatch(home, 'stepRecap', { currentTarget: { dataset: { step: -1, revision: rev } } })
   await app.settle()
-  assert.match(recap().cursor.label, new RegExp(`第 1${NBSP}次，未写正文`))
+  assert.match(recap().cursor.label, new RegExp(`欢乐时光：6月19${WJ}日，第 1${NBSP}次$`))
 
   await app.dispatch(home, 'closeInfoSheet')
   await app.advance(200)
@@ -512,30 +512,37 @@ test('Stories S1-S8: cloud chronological ordering, calendar multi-counts/ARIA/le
   const fbRecap = fallbackApp.rendered(fbHome).monthlyRecap
   assert.equal(fbRecap.vinyl, null, 'canvas failure cleanly falls back to text-only recap')
   assert.equal(fbRecap.highlightItems.length, 24, '1 period + 23 June memories remain readable')
-  assert.ok(fbRecap.highlightItems.some(item => item.text.includes(`第 2${NBSP}次，未写正文`)))
+  assert.ok(fbRecap.highlightItems.some(item => item.text === `欢乐时光：6月12${WJ}日，第 2${NBSP}次`))
+  assert.doesNotMatch(JSON.stringify(fbRecap), /未写正文/)
   await fallbackApp.dispatch(fbHome, 'stepRecap', { currentTarget: { dataset: { step: 1, revision: fbRecap.revision } } })
   await fallbackApp.settle()
   assert.equal(fallbackApp.rendered(fbHome).monthlyRecap.cursor.index, 1)
   fallbackApp.teardown()
 
-  // S6, S7, S8: Record tab chronological intra-day order, paired authors, unified 未写正文, local add matching cloud refresh, dynamic sequence recomputation & empty-month choice pruning
+  // S6, S7, S8: Record tab chronological intra-day order without author/note semantics, local add matching cloud refresh, dynamic sequence recomputation & empty-month choice pruning
   app.wx.switchTab({ url: '/pages/period/period' })
   await app.settle()
   const recordTab = app.currentPage
   await app.dispatch(recordTab, 'selectSegment', { currentTarget: { dataset: { segment: 'memory' } } })
   await app.settle()
 
-  assert.match(periodTabWxml, /<view wx:if="\{\{!item\.note\}\}" class="memory-no-note">未写正文<\/view>/)
+  assert.doesNotMatch(periodTabWxml, /memory-no-note|未写正文|memory-author|month-excerpt|共同点滴/)
+  assert.match(periodTabWxml, /欢乐时光统计/)
+  assert.match(periodTabWxml, /memory-sequence/)
   const juneGroup = () => app.rendered(recordTab).memoryGroups.find(g => g.key === '2026-06')
   const june12Rows = () => juneGroup().records.filter(r => r.dayLabel === `6月12${WJ}日`)
   assert.deepEqual(
-    june12Rows().map(r => [r._id, r.sequenceLabel, r.authorLabel, r.note]),
+    june12Rows().map(r => [r._id, r.sequenceLabel]),
     [
-      ['m-d2-z-early', `第 1${NBSP}次`, '我记的', ''],
-      ['m-d2-a-late', `第 2${NBSP}次`, 'TA 记的', '']
+      ['m-d2-z-early', `第 1${NBSP}次`],
+      ['m-d2-a-late', `第 2${NBSP}次`]
     ],
-    'Record tab renders chronological intra-day order with paired authors and note-free cloud projection'
+    'Record tab renders chronological intra-day order with clean sequence and zero author/note fields'
   )
+  for (const row of june12Rows()) {
+    assert.equal(Object.hasOwn(row, 'authorLabel'), false)
+    assert.equal(Object.hasOwn(row, 'note'), false)
+  }
 
   // Local add on 2026-06-12 places new entry as 第 3 次 immediately, matching subsequent cloud dataOp refresh (S7)
   const cloudAdd = await handler({
@@ -590,10 +597,10 @@ test('Stories S1-S8: cloud chronological ordering, calendar multi-counts/ARIA/le
   await delFirst
   await app.settle()
   assert.deepEqual(
-    app.rendered(home).selectedDayDetail.memories.map(m => [m.recordId, m.sequenceLabel, m.authorLabel]),
+    app.rendered(home).selectedDayDetail.memories.map(m => [m.recordId, m.sequenceLabel]),
     [
-      ['m-d2-a-late', `第 1${NBSP}次`, 'TA 记的'],
-      [cloudAdd.id, `第 2${NBSP}次`, '我记的']
+      ['m-d2-a-late', `第 1${NBSP}次`],
+      [cloudAdd.id, `第 2${NBSP}次`]
     ]
   )
   app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } }).replyOnce({ code: 0 })
@@ -607,9 +614,10 @@ test('Stories S1-S8: cloud chronological ordering, calendar multi-counts/ARIA/le
   await delSecond
   await app.settle()
   assert.deepEqual(
-    app.rendered(home).selectedDayDetail.memories.map(m => [m.recordId, m.sequenceLabel, m.authorLabel]),
-    [['m-d2-a-late', undefined, 'TA 记的']]
+    app.rendered(home).selectedDayDetail.memories.map(m => [m.recordId, m.sequenceLabel]),
+    [['m-d2-a-late', undefined]]
   )
+  assert.equal(Object.hasOwn(app.rendered(home).selectedDayDetail.memories[0], 'authorLabel'), false)
   await app.dispatch(home, 'closeDayActions')
   await app.advance(200)
 
@@ -731,9 +739,11 @@ test('Stories S9-S13, S23: empty/populated today & past quick-add, busy lock, em
   assert.equal(afterFirst.dayActionsVisible, true)
   assert.equal(afterFirst.daySheetMode, 'detail', 'empty day transitions in-place to detail')
   assert.equal(afterFirst.dayDetailFade, true)
-  assert.deepEqual(afterFirst.selectedDayDetail.memories.map(m => [m.recordId, m.note, m.sequenceLabel, m.authorLabel]), [
-    ['q16-1', '未写正文', undefined, '我记的']
+  assert.deepEqual(afterFirst.selectedDayDetail.memories.map(m => [m.recordId, m.sequenceLabel]), [
+    ['q16-1', undefined]
   ])
+  assert.equal(Object.hasOwn(afterFirst.selectedDayDetail.memories[0], 'note'), false)
+  assert.equal(Object.hasOwn(afterFirst.selectedDayDetail.memories[0], 'authorLabel'), false)
   assert.equal(dayCell(home, '2026-06-16').isMemory, true)
   assert.equal(dayCell(home, '2026-06-16').memoryCountLabel, '')
   assert.equal(afterFirst.recordFeedback['2026-06-16'], 'memory')
@@ -1148,7 +1158,7 @@ test('Stories S16-S19, S21, S22, S24: Home inline Memory delete (Period protecte
   await app.settle()
   const june3Detail = app.rendered(home).selectedDayDetail
   assert.equal(june3Detail.periods[0].deleteAriaLabel, undefined)
-  assert.equal(june3Detail.memories[0].deleteAriaLabel, `删除欢乐时光，6月3${WJ}日，未写正文，我记的`)
+  assert.equal(june3Detail.memories[0].deleteAriaLabel, `删除欢乐时光，6月3${WJ}日`)
   await app.dispatch(home, 'onDayMemoryDeleteTap', {
     currentTarget: { dataset: { id: 'p-jun', revision: june3Detail.revision } }
   })
@@ -1176,8 +1186,8 @@ test('Stories S16-S19, S21, S22, S24: Home inline Memory delete (Period protecte
   await app.settle()
   const june12 = app.rendered(home).selectedDayDetail
   assert.deepEqual(june12.memories.map(m => m.deleteAriaLabel), [
-    `删除欢乐时光，6月12${WJ}日，第 1${NBSP}次，未写正文，我记的`,
-    `删除欢乐时光，6月12${WJ}日，第 2${NBSP}次，未写正文，TA 记的`
+    `删除欢乐时光，6月12${WJ}日，第 1${NBSP}次`,
+    `删除欢乐时光，6月12${WJ}日，第 2${NBSP}次`
   ])
 
   // Tapping the left split row body opens that memory's editor; navigating back preserves Home selection
@@ -1219,9 +1229,10 @@ test('Stories S16-S19, S21, S22, S24: Home inline Memory delete (Period protecte
   await app.settle()
   assert.equal(app.rendered(home).dayActionsVisible, true)
   assert.deepEqual(
-    app.rendered(home).selectedDayDetail.memories.map(m => [m.recordId, m.sequenceLabel, m.note]),
-    [['m-d2-a-late', undefined, '未写正文']]
+    app.rendered(home).selectedDayDetail.memories.map(m => [m.recordId, m.sequenceLabel]),
+    [['m-d2-a-late', undefined]]
   )
+  assert.equal(Object.hasOwn(app.rendered(home).selectedDayDetail.memories[0], 'note'), false)
   assert.equal(dayCell(home, '2026-06-12').memoryCountLabel, '')
 
   // S21 (Home inline 3-way delete timeout read-back on remaining June 12 entry m-d2-a-late):

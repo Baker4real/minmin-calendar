@@ -599,13 +599,17 @@ test('Jade keeps private text out of home and hidden panels until explicitly ope
   assert.equal(Object.hasOwn(periods[0], 'note'), false)
   assert.equal(Object.hasOwn(periods[0], 'authorLabel'), false)
   assert.match(periods[0].metaText, /经量.*头痛/)
-  assert.match(attr('memory-detail', 'aria-label', { item: memories[0] }), /核验乙散步.*TA 记的/)
-  assert.doesNotMatch(JSON.stringify(data), /核验丙/)
+  assert.equal(Object.hasOwn(memories[0], 'note'), false)
+  assert.equal(Object.hasOwn(memories[0], 'authorLabel'), false)
+  assert.equal(attr('memory-detail', 'aria-label', { item: memories[0] }), '编辑欢乐时光，6月3⁠日')
+  assert.doesNotMatch(JSON.stringify(data), /核验|我记的|TA 记的/)
   await closeSheet(app, home, 'dayActions')
   assertPrivate()
   assert.equal(app.rendered(home).selectedDate, '2026-06-03')
   await tap(app, home, 'openMonthlyRecap')
-  assert.match(app.rendered(home).monthlyRecap.shareText, /核验乙散步/)
+  assert.match(app.rendered(home).monthlyRecap.copyText, /经量 量多.*头痛/)
+  assert.match(app.rendered(home).monthlyRecap.copyText, /欢乐时光：6月3⁠日，日期打点/)
+  assert.doesNotMatch(app.rendered(home).monthlyRecap.copyText, /核验|长备注/)
   await closeSheet(app, home, 'infoSheet')
   assertPrivate()
 })
@@ -621,7 +625,9 @@ test('cloud records render the calendar, summary and the selected day detail', a
   await tap(app, home, 'onDayTap', { date: '2026-06-02' })
   const detail = app.rendered(home).selectedDayDetail
   assert.equal(detail.periods[0].range, '6月1⁠日–6月3⁠日')
-  assert.equal(detail.memories[0].note, '散步')
+  assert.equal(detail.memories[0].recordId, 'm1')
+  assert.equal(Object.hasOwn(detail.memories[0], 'note'), false)
+  assert.equal(Object.hasOwn(detail.memories[0], 'authorLabel'), false)
   assert.equal(app.wx.actionSheets.length, 0)
   assert.equal(app.wx.modals.length, 0)
 })
@@ -822,7 +828,8 @@ test('record notifications refresh the day details and removed rows do not leak 
   const app = homeApp(t, { periods: [period('p1', '2026-06-01', '2026-06-03')], memories: [memory('m1', '2026-06-04', '只有四号的备注')] })
   const home = await launch(app)
   await day(app, home, '2026-06-04')
-  assert.equal(app.rendered(home).selectedDayDetail.memories[0].note, '只有四号的备注')
+  assert.equal(app.rendered(home).selectedDayDetail.memories[0].recordId, 'm1')
+  assert.equal(Object.hasOwn(app.rendered(home).selectedDayDetail.memories[0], 'note'), false)
   await closeSheet(app, home, 'dayActions')
   holdRefresh(app)
   await confirmInEditor(app, { collection: 'memories', mode: 'update', before: memory('m1', '2026-06-04', '只有四号的备注'), record: memory('m1', '2026-06-05', '只有四号的备注') })
@@ -905,9 +912,8 @@ function calendarAnimation(app, home, kind) {
 }
 
 for (const roomStatus of ['paired', 'waiting', null, 'archived']) {
-  const paired = roomStatus === 'paired'
-  const omitted = roomStatus === null ? 'no status' : `status ${roomStatus}`
-  test(`day details distinguish records and ${paired ? 'name paired authors from the first calendar frame' : `omit authors when the lists bring back ${omitted}`}`, async t => {
+  const statusLabel = roomStatus === null ? 'no status' : `status ${roomStatus}`
+  test(`day details distinguish records without author or note semantics when the lists bring back ${statusLabel}`, async t => {
     const app = homeApp(t, {
       roomStatus,
       periods: [
@@ -927,11 +933,12 @@ for (const roomStatus of ['paired', 'waiting', null, 'archived']) {
     assert.deepEqual(names, [
       '编辑这次经期，6月1⁠日–6月3⁠日，已结束',
       '编辑这次经期，6月2⁠日–6月2⁠日，已结束',
-      '编辑欢乐时光，6月2⁠日，第 1\u00a0次，散步' + (paired ? '，TA 记的' : ''),
-      '编辑欢乐时光，6月2⁠日，第 2\u00a0次' + (paired ? '，我记的' : '')
+      '编辑欢乐时光，6月2⁠日，第 1\u00a0次',
+      '编辑欢乐时光，6月2⁠日，第 2\u00a0次'
     ])
     assert.deepEqual(detail.periods.map(item => item.authorLabel || ''), ['', ''])
-    assert.deepEqual(detail.memories.map(item => item.authorLabel || ''), paired ? ['TA 记的', '我记的'] : ['', ''])
+    assert.deepEqual(detail.memories.map(item => item.authorLabel || ''), ['', ''])
+    assert.deepEqual(detail.memories.map(item => Object.hasOwn(item, 'note')), [false, false])
     await closeSheet(app, home, 'dayActions')
     await day(app, home, '2026-06-04')
     assert.equal(app.rendered(home).selectedDayDetail.periods[0].authorLabel, undefined)
@@ -947,8 +954,9 @@ test('without a new status the Room keeps its last pairing, while a Room that ne
   const memories = [{ ...memory('m1', '2026-06-02', '散步'), createdByMe: true }]
   const app = homeApp(t, { roomStatus: 'paired', memories })
   const home = await launch(app)
+  assert.equal(app.rendered(home).roomPaired, true)
   await day(app, home, '2026-06-02')
-  assert.deepEqual(selectedMemoryAuthors(app, home), ['我记的'])
+  assert.deepEqual(selectedMemoryAuthors(app, home), [undefined])
   await closeSheet(app, home, 'dayActions')
   // Lists from a dataOp that returns no status, then a refresh where both lists fail: no new value either time.
   listRoute(app, 'periods').reply(listed([], null))
@@ -957,8 +965,9 @@ test('without a new status the Room keeps its last pairing, while a Room that ne
   listRoute(app, 'periods').reject(new Error('network down'))
   listRoute(app, 'memories').reject(new Error('network down'))
   app.hide(); app.show(); await app.settle()
+  assert.equal(app.rendered(home).roomPaired, true)
   await day(app, home, '2026-06-02')
-  assert.deepEqual(selectedMemoryAuthors(app, home), ['我记的'])
+  assert.deepEqual(selectedMemoryAuthors(app, home), [undefined])
   await closeSheet(app, home, 'dayActions')
   // This device now holds another Room whose lists bring back no status.
   app.wx.setStorageSync('roomCode', 'ROOM02')
@@ -966,26 +975,29 @@ test('without a new status the Room keeps its last pairing, while a Room that ne
   listRoute(app, 'memories').reply(listed(memories, null))
   app.hide(); app.show(); await app.settle()
   assert.deepEqual(app.cloud.calls.slice(-2).map(call => call.data.roomCode), ['ROOM02', 'ROOM02'])
+  assert.equal(app.rendered(home).roomPaired, false)
   await day(app, home, '2026-06-02')
   assert.deepEqual(selectedMemoryAuthors(app, home), [undefined])
   assert.equal(roomLookups(app), 0)
 })
 
-test('a refresh that only changes pairing re-projects an open day detail with record authors', async t => {
+test('a refresh that only changes pairing updates roomPaired while keeping an open day detail free of author labels', async t => {
   const memories = [{ ...memory('m1', '2026-06-02', '散步'), createdByMe: false }]
   const app = homeApp(t, { roomStatus: 'waiting', memories })
   const home = await launch(app)
-  for (const [status, before, after] of [['paired', undefined, 'TA 记的'], ['waiting', 'TA 记的', undefined]]) {
+  for (const [status, before, after] of [['paired', false, true], ['waiting', true, false]]) {
     const pending = listRoute(app, 'periods').defer()
     listRoute(app, 'memories').reply(listed(memories, status))
     const task = home.onPullDownRefresh()
     await day(app, home, '2026-06-02')
-    assert.deepEqual(selectedMemoryAuthors(app, home), [before])
+    assert.equal(app.rendered(home).roomPaired, before)
+    assert.deepEqual(selectedMemoryAuthors(app, home), [undefined])
     pending.resolve(listed([], status))
     await task
     await app.settle()
     assert.equal(sheet(app, home, 'dayActions').pose, 'sheet-open')
-    assert.deepEqual(selectedMemoryAuthors(app, home), [after])
+    assert.equal(app.rendered(home).roomPaired, after)
+    assert.deepEqual(selectedMemoryAuthors(app, home), [undefined])
     await closeSheet(app, home, 'dayActions')
   }
 })
@@ -1084,11 +1096,11 @@ test('empty rooms show the first-record guide and records supply status, recap a
   await tap(app, home, 'openMonthlyRecap')
   assert.equal(sheet(app, home, 'infoSheet').name, '本月小结')
   assert.match(app.rendered(home).monthlyRecap.periodSummary, /8 天/)
-  const shareText = app.rendered(home).monthlyRecap.shareText
+  const copyText = app.rendered(home).monthlyRecap.copyText
   await tap(app, home, 'copyMonthlyRecap')
   assert.match(app.clipboard[0], /经期/)
   assert.match(app.clipboard[0], /欢乐时光/)
-  assert.equal(app.clipboard[0], shareText)
+  assert.equal(app.clipboard[0], copyText)
   assert.equal(app.wx.toasts.at(-1).title, '已复制小结')
   app.respondNext('setClipboardData', new Error('setClipboardData:fail system error'))
   await tap(app, home, 'copyMonthlyRecap')
@@ -1263,15 +1275,15 @@ test('same-day rows edit only their own identity and reject deleted, moved or mi
   const app = homeApp(t, { periods, memories, roomStatus: 'paired' })
   const home = await launch(app)
   await tap(app, home, 'onDayTap', { date })
-  for (const [kind, id, author] of [
-    ['period', 'first', undefined], ['period', 'second', undefined],
-    ['memory', 'first', undefined], ['memory', 'second', 'TA 记的']
+  for (const [kind, id] of [
+    ['period', 'first'], ['period', 'second'],
+    ['memory', 'first'], ['memory', 'second']
   ]) {
     await tap(app, home, 'openSelectedDay')
     const data = app.rendered(home)
     const rows = kind === 'period' ? data.selectedDayDetail.periods : data.selectedDayDetail.memories
     const item = rows.find(row => row.recordId === id)
-    assert.equal(item.authorLabel, author)
+    assert.equal(item.authorLabel, undefined)
     const row = kind + '-detail'
     await tap(app, home, attr(row, 'bindtap', data), {
       kind: attr(row, 'data-kind', data), id: attr(row, 'data-id', { ...data, item })
@@ -1746,7 +1758,8 @@ test('day and recap redact on close, mask, drag and system back before any late 
     for (const exit of ['close', 'mask', 'drag', 'back']) {
       await tap(app, home, open)
       const frame = { ...app.rendered(home) }
-      assert.match(JSON.stringify(frame), /私密乙/)
+      assert.match(JSON.stringify(frame), /经量 量多.*头痛/)
+      assert.doesNotMatch(JSON.stringify(frame), /私密|我记的|TA 记的/)
       for (const node of [mask, slide]) assert.equal(hidden(node, frame), false)
       const start = home.setDataCalls.length
       await leavePanel(app, home, id, exit)
@@ -1835,7 +1848,7 @@ test('only the open panel accepts edits, dated actions and copies, never a tap q
     if (id === 'infoSheet') {
       sendTaps(app.rendered(home))
       await app.settle()
-      assert.deepEqual(app.clipboard, [app.rendered(home).monthlyRecap.shareText])
+      assert.deepEqual(app.clipboard, [app.rendered(home).monthlyRecap.copyText])
     }
     await closeSheet(app, home, id)
   }
@@ -1847,7 +1860,7 @@ test('a refresh during leave cannot republish private rows; reopening shows only
   await tap(app, home, 'onDayTap', { date: '2026-06-03' })
   for (const [id, open] of Object.entries(privatePanels)) {
     const pending = listRoute(app, 'memories').defer()
-    listRoute(app, 'periods').reply(listed([], 'paired'))
+    listRoute(app, 'periods').reply(listed([{ ...period('p-new', '2026-06-03', '2026-06-03'), flow: 'light', symptoms: ['cramps'] }], 'paired'))
     const task = home.onPullDownRefresh()
     await tap(app, home, open)
     await tap(app, home, closers[id])
@@ -1857,14 +1870,20 @@ test('a refresh during leave cannot republish private rows; reopening shows only
     await task
     await app.settle()
     assertRedacted(app.rendered(home))
-    assert.doesNotMatch(JSON.stringify(home.setDataCalls.slice(start)), /私密/)
+    assert.doesNotMatch(JSON.stringify(home.setDataCalls.slice(start)), /私密|量少|痛经/)
     await tap(app, home, open)
     await app.advance(200)
     assert.equal(sheet(app, home, id).pose, 'sheet-open')
     const data = app.rendered(home)
-    if (id === 'dayActions') assert.equal(data.selectedDayDetail.memories[0].note, note)
-    else assert.ok(data.monthlyRecap.shareText.includes(note))
-    assert.doesNotMatch(JSON.stringify(data), /私密乙/)
+    if (id === 'dayActions') {
+      assert.equal(data.selectedDayDetail.memories[0].recordId, 'new')
+      assert.equal(Object.hasOwn(data.selectedDayDetail.memories[0], 'note'), false)
+      assert.match(data.selectedDayDetail.periods[0].metaText, /量少.*痛经/)
+    } else {
+      assert.match(data.monthlyRecap.copyText, /经量 量少.*痛经/)
+      assert.match(data.monthlyRecap.copyText, /欢乐时光：6月3⁠日，日期打点/)
+    }
+    assert.doesNotMatch(JSON.stringify(data), /私密/)
     await closeSheet(app, home, id)
   }
 })
@@ -1878,7 +1897,8 @@ test('background and tab switches discard private panels before hiding and retai
     for (const switchTab of [false, true]) {
       await tap(app, home, open)
       const frame = { ...app.rendered(home) }
-      assert.match(JSON.stringify(frame), /私密乙/)
+      assert.match(JSON.stringify(frame), /经量 量多.*头痛/)
+      assert.doesNotMatch(JSON.stringify(frame), /私密|我记的|TA 记的/)
       const start = home.setDataCalls.length
       if (switchTab) app.wx.switchTab({ url: '/pages/settings/settings' })
       else app.hide()
@@ -1923,7 +1943,8 @@ test('loss of Room access while reading dismisses private panels and prevents la
     const task = home.onPullDownRefresh()
     await tap(app, home, 'onDayTap', { date: '2026-06-03' })
     await tap(app, home, open)
-    assert.match(JSON.stringify(app.rendered(home)), /私密乙/)
+    assert.match(JSON.stringify(app.rendered(home)), /经量 量多.*头痛/)
+    assert.doesNotMatch(JSON.stringify(app.rendered(home)), /私密|我记的|TA 记的/)
     periods.resolve(denied)
     memories.resolve(denied)
     await task

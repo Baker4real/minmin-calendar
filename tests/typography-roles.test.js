@@ -237,7 +237,7 @@ const TEXT_WEIGHT_ROLES = [
   ['pages/period/period.wxss', '.item-date', 'control'],
   ['pages/period/period.wxss', '.item-tag', 'assist'],
   ['pages/period/period.wxss', '.item-duration', 'assist'],
-  ['pages/period/period.wxss', '.memory-note', 'body'],
+  ['pages/period/period.wxss', '.memory-sequence', 'assist'],
   ['pages/period/period.wxss', '.memory-date', 'assist'],
   ['pages/period/period.wxss', '.record-empty', 'body'],
   ['pages/period/edit/edit.wxss', '.form-label', 'assist'],
@@ -278,6 +278,7 @@ const TABULAR_NUMERIC = [
   ['pages/period/period.wxss', '.month-header-text'],
   ['pages/period/period.wxss', '.period-year-title'],
   ['pages/period/period.wxss', '.memory-date'],
+  ['pages/period/period.wxss', '.memory-sequence'],
   ['pages/settings/settings.wxss', '.settings-version'],
   ['pages/settings/settings.wxss', '.room-code-value'],
   ['pages/bind/bind.wxss', '.room-code-value'],
@@ -313,8 +314,7 @@ const BODY_LINE_HEIGHT = [
   ['pages/index/index.wxss', '.recap-main'],
   ['pages/index/index.wxss', '.recap-highlight'],
   ['pages/index/index.wxss', '.detail-main'],
-  ['pages/period/period.wxss', '.record-empty'],
-  ['pages/period/period.wxss', '.memory-note']
+  ['pages/period/period.wxss', '.record-empty']
 ]
 
 function ruleMap(relative) {

@@ -23,7 +23,7 @@ const SELECTORS = new Set([
   '.detail-delete-btn', '.detail-delete-btn:active', '.detail-delete-btn.detail-delete-btn-hover',
   '.detail-delete-icon', '.detail-marker', '.memory-facet', '.detail-copy', '.detail-arrow',
   '.detail-title', '.period-detail .detail-title', '.memory-detail .detail-title',
-  '.detail-sequence', '.detail-author', '.detail-main', '.detail-main-empty', '.memory-detail .detail-main',
+  '.detail-sequence', '.detail-main',
   '.text-pair-title', '.text-pair-desc'
 ])
 
@@ -59,18 +59,21 @@ function dayDetailFragment(root) {
   assert.match(memoryWxml, /class="detail-row-main memory-detail/)
   assert.match(memoryWxml, /class="detail-delete-btn/)
 
-  const renderMemoryRow = ({ recordId, sequenceLabel, authorLabel, note, isEmptyNote }) => htmlFragment(memoryWxml)
-    .replace(/\s+wx:(?:for|key|if)="[^"]*"/g, '')
-    .replaceAll("{{dayActionBusy ? 'disabled' : ''}}", '')
-    .replaceAll("{{item.isEmptyNote ? 'detail-main-empty' : ''}}", isEmptyNote ? 'detail-main-empty' : '')
-    .replaceAll('{{selectedDayDetail.revision}}', '1')
-    .replaceAll('{{item.recordId}}', recordId)
-    .replaceAll('{{item.ariaLabel}}', `编辑欢乐时光，${sequenceLabel}`)
-    .replaceAll('{{item.deleteAriaLabel}}', `删除欢乐时光，${sequenceLabel}`)
-    .replaceAll('{{dayActionBusy}}', 'false')
-    .replaceAll('{{item.sequenceLabel}}', sequenceLabel)
-    .replaceAll('{{item.authorLabel}}', authorLabel)
-    .replaceAll('{{item.note}}', note)
+  const renderMemoryRow = ({ recordId, sequenceLabel }) => {
+    let row = htmlFragment(memoryWxml)
+    if (!sequenceLabel) {
+      row = row.replace(/<span wx:if="\{\{item\.sequenceLabel\}\}" class="detail-sequence">[^<]*<\/span>/, '')
+    }
+    return row
+      .replace(/\s+wx:(?:for|key|if)="[^"]*"/g, '')
+      .replaceAll("{{dayActionBusy ? 'disabled' : ''}}", '')
+      .replaceAll('{{selectedDayDetail.revision}}', '1')
+      .replaceAll('{{item.recordId}}', recordId)
+      .replaceAll('{{item.ariaLabel}}', sequenceLabel ? `编辑欢乐时光，6月12日，${sequenceLabel}` : '编辑欢乐时光，6月12日')
+      .replaceAll('{{item.deleteAriaLabel}}', sequenceLabel ? `删除欢乐时光，6月12日，${sequenceLabel}` : '删除欢乐时光，6月12日')
+      .replaceAll('{{dayActionBusy}}', 'false')
+      .replaceAll('{{item.sequenceLabel}}', sequenceLabel)
+  }
 
   const periodHtml = htmlFragment(periodWxml)
     .replace(/\s+wx:(?:for|key|if)="[^"]*"/g, '')
@@ -79,22 +82,14 @@ function dayDetailFragment(root) {
     .replaceAll('{{selectedDayDetail.revision}}', '1')
     .replaceAll('{{item.recordId}}', 'p1')
     .replaceAll('{{item.ariaLabel}}', '编辑这次经期')
-    .replaceAll('{{item.authorLabel}}', '我记的')
     .replaceAll('{{item.range}}', '6月1日–6月5日')
-    .replaceAll('{{item.note}}', '')
     .replaceAll('{{item.metaText}}', '')
 
   return [
     '<div class="sheet-host"><div class="sheet-slide sheet-open"><div class="day-action-sheet"><div class="sheet-body"><div class="day-detail-list">',
     periodHtml,
-    renderMemoryRow({ recordId: 'm1', sequenceLabel: '第 1\u00a0次', authorLabel: '我记的', note: '未写正文', isEmptyNote: true }),
-    renderMemoryRow({
-      recordId: 'm2',
-      sequenceLabel: '第 2\u00a0次',
-      authorLabel: 'TA 记的',
-      note: '这是一段很长且没有空格的欢乐时光正文测试用于验证窄屏下编辑主区不会挤压或覆盖右侧快捷删除按钮',
-      isEmptyNote: false
-    }),
+    renderMemoryRow({ recordId: 'm1', sequenceLabel: '' }),
+    renderMemoryRow({ recordId: 'm2', sequenceLabel: '第 2\u00a0次' }),
     '</div></div></div></div></div>'
   ].join('')
 }

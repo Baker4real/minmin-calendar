@@ -90,7 +90,8 @@ test('returning to a different Room never shows the old sync status, dial or ope
   const [lateFrame] = frames.values()
   assert.ok(lateFrame && data().dialPainted, 'Room A actually painted the historical dial')
   await surface.tap('date-dial')
-  assert.equal(data().selectedDayDetail.memories[0].note, '合成私密标记')
+  assert.equal(data().selectedDayDetail.memories[0].recordId, 'example-2')
+  assert.equal(Object.hasOwn(data().selectedDayDetail.memories[0], 'note'), false)
 
   const newPeriods = list(app, ROOM_B, 'periods').defer()
   const newMemories = list(app, ROOM_B, 'memories').defer()
@@ -140,8 +141,8 @@ test('returning to a different Room never shows the old sync status, dial or ope
   assert.match(data().selectedDaySummary, /经期未同步/)
   assert.ok(data().dialPainted && commands.length > 0, 'Room B can paint its own dial')
   await surface.tap('date-dial')
-  assert.deepEqual(data().selectedDayDetail.memories.map(row => row.note), ['合成新房正文'])
-  assert.doesNotMatch(JSON.stringify(home.setDataCalls.slice(firstNewPatch)), /合成私密标记|合成旧房迟到正文/)
+  assert.deepEqual(data().selectedDayDetail.memories.map(row => row.recordId), ['new-b'])
+  assert.doesNotMatch(JSON.stringify(home.setDataCalls.slice(firstNewPatch)), /合成私密标记|合成旧房迟到正文|合成新房正文|example-2|late-a/)
   assert.deepEqual(oldStatus, [null, null], 'no previous-room sync pill while the new Room is still loading')
 })
 
@@ -162,7 +163,7 @@ test('two failed first reads keep confirmed local records with inline retry, but
   app.wx.switchTab({ url: recordsTab })
   await app.settle()
   const records = app.currentPage
-  const recordNotes = () => app.rendered(records).memoryGroups.flatMap(group => group.records.map(record => record.note))
+  const recordIds = () => app.rendered(records).memoryGroups.flatMap(group => group.records.map(record => record._id))
   await app.dispatch(records, 'selectSegment', { currentTarget: { dataset: { segment: 'memory' } } })
   await app.dispatch(records, 'addMemory')
   const saved = { _id: 'saved-a', date: '2026-06-22', note: '合成仅本机已确认记录' }
@@ -171,7 +172,8 @@ test('two failed first reads keep confirmed local records with inline retry, but
   const editor = app.currentPage
   await app.dispatch(editor, 'save')
   await app.advance(1000)
-  assert.deepEqual(recordNotes(), [saved.note], 'the write was confirmed and is readable before access loss')
+  assert.deepEqual(recordIds(), [saved._id], 'the write was confirmed and is readable before access loss')
+  assert.doesNotMatch(JSON.stringify(app.rendered(records).memoryGroups), /合成仅本机已确认记录/)
   app.wx.switchTab({ url: HOME })
   await app.settle()
   assert.equal(app.currentPage, home)
@@ -180,7 +182,7 @@ test('two failed first reads keep confirmed local records with inline retry, but
   const local = [data().noRoom, data().refreshRetryVisible, showsSaved(), data().selectedDaySummary]
   await app.dispatch(home, 'openSelectedDay')
   await app.settle()
-  const notes = data().selectedDayDetail?.memories.map(row => row.note)
+  const detailIds = data().selectedDayDetail?.memories.map(row => row.recordId)
   await app.dispatch(home, 'closeDayActions')
   await app.advance(200)
 
@@ -204,12 +206,12 @@ test('two failed first reads keep confirmed local records with inline retry, but
   assert.equal(showsSaved(), false)
   app.wx.switchTab({ url: recordsTab })
   await app.settle()
-  assert.deepEqual(recordNotes(), [], 'offline retry must not revive the old record on the record tab either')
+  assert.deepEqual(recordIds(), [], 'offline retry must not revive the old record on the record tab either')
 
   periods.reply(listed([{ _id: 'fresh-p', startDate: saved.date, endDate: saved.date, status: 'known-end' }], 'waiting'))
   await app.dispatch(records, 'loadMemoryData')
   await app.settle()
-  assert.deepEqual(recordNotes(), [], 'one successful list cannot revive the failed collection on the record tab')
+  assert.deepEqual(recordIds(), [], 'one successful list cannot revive the failed collection on the record tab')
   app.wx.switchTab({ url: HOME })
   await app.settle()
   assert.equal(data().noRoom, false)
@@ -229,7 +231,7 @@ test('two failed first reads keep confirmed local records with inline retry, but
   assert.equal(showsSaved(), false)
 
   assert.deepEqual(local, [false, true, true, '经期未同步 · 欢乐时光未同步'])
-  assert.deepEqual(notes, [saved.note])
+  assert.deepEqual(detailIds, [saved._id])
 })
 
 test('loading, partial sync and failure never infer an empty day or show the first-record guide until both collections sync empty', async t => {

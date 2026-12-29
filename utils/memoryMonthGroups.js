@@ -9,15 +9,6 @@ function monthKey(date) {
   return date.slice(0, 7)
 }
 
-// 卡头摘要：该月按从新到旧排列后的第一条写下的备注，折成单行。空白备注跳过
-function firstNoteExcerpt(records) {
-  for (const record of records) {
-    const excerpt = recordPresentation.recordNoteSummary(record.note)
-    if (excerpt) return excerpt
-  }
-  return ''
-}
-
 // 展开选择的两个取值（issue #109）：页面内存按月份键记「用户点过卡头」的月份，
 // 值只有这两个；收敛为模块常量，页面写选择与这里的展开推导共用同一对值。
 // 尚未产生任何手动选择时，只默认展开最近一个有记录的月份；一旦有点按或保存落点，
@@ -26,14 +17,14 @@ const EXPANDED = 'expanded'
 const COLLAPSED = 'collapsed'
 
 /**
- * 欢乐时光月份分组（Memory month group，issue #108/#107）：
+ * 欢乐时光月份分组（Memory month group，ADR-0010 / ADR-0011）：
  * 「记录」tab 欢乐时光分段的显示结构——同一公历月份的 Memory record 放进一张月份卡。
  * 这只是显示归组，不是一种新记录：每条记录保留自己的日期，每月不存任何数据。
- * 条数口径 = 日期落在该月的记录条数，与首页 Monthly recap / 小结的同月计数一致。
+ * 次数口径 = 日期落在该月的记录条数，与首页 Monthly recap / 小结的同月计数一致。
  * 分组前提与列表一致：日期都是云端写入时校验过的合法 YYYY-MM-DD。
  * 卡头读屏名（group.ariaLabel）带展开状态，由 applyMemoryMonthExpansion 独家产出；build 不写死。
- * 行读屏名（row.ariaLabel，issue #157）由 build 产出：与首页当日详情共用 recordPresentation.memoryEditAriaLabel
- * （页面只在房间已配对时给行加作者标签）。可见行仍只显示原有字段。
+ * 行读屏名（row.ariaLabel）由 build 产出：与首页当日详情共用 recordPresentation.memoryEditAriaLabel，
+ * 仅含编辑动作、日期与同日次序，不含作者或备注。
  */
 function buildMemoryMonthGroups(memories, options = {}) {
   const today = options.today
@@ -69,8 +60,7 @@ function buildMemoryMonthGroups(memories, options = {}) {
       return {
         ...group,
         records,
-        excerpt: firstNoteExcerpt(records),
-        title: `${group.year}年${group.month}月 · ${util.formatQuantity(group.count, '条')}`
+        title: `${group.year}年${group.month}月 · ${util.formatQuantity(group.count, '次')}`
       }
     })
 }
@@ -78,13 +68,13 @@ function buildMemoryMonthGroups(memories, options = {}) {
 // 原始日期只用于排序，编辑按 id 回读共享记录。日期和星期共用一次格式化。
 function memoryRow(memory, today, sequenceLabel = '') {
   const [dayLabel, weekday] = util.formatDisplayDate(memory.date, { today, withWeekday: true }).split(' ')
-  const { _id, authorLabel } = memory
-  const note = memory.note && memory.note.trim() ? memory.note : ''
+  const { _id } = memory
   return {
-    _id, dayLabel, weekday, note,
+    _id,
+    dayLabel,
+    weekday,
     ...(sequenceLabel ? { sequenceLabel } : {}),
-    ...(authorLabel ? { authorLabel } : {}),
-    ariaLabel: recordPresentation.memoryEditAriaLabel({ dateText: dayLabel, sequenceLabel, note, authorLabel })
+    ariaLabel: recordPresentation.memoryEditAriaLabel({ dateText: dayLabel, sequenceLabel })
   }
 }
 
@@ -100,12 +90,12 @@ function pruneMemoryMonthChoices(choices, groups) {
 }
 
 /**
- * 展开推导（issue #109 / #274）：月份卡的展开/收起是显示状态，
- * 不进数据、不落本地存储。没有任何手动选择时，排序后的首月展开，其余月份收起并露出条数与摘要；
+ * 展开推导（issue #109 / #274 / ADR-0011）：月份卡的展开/收起是显示状态，
+ * 不进数据、不落本地存储。没有任何手动选择时，排序后的首月展开，其余月份收起仅展示年月与次数；
  * 一旦用户点过卡头，未选择的月份收起，选择按月份键覆盖（页面内存持有 choices，见 period.js）。
  * 保存成功后页面把保存结果所在月份记为展开，也因此进入手动模式；之后新出现的月份同样收起。
  * 幂等：对已装饰的分组重复应用结果不变（toggle 只翻转目标月份的选择）。
- * 卡头读屏名「YYYY年M月，N 条欢乐时光，已展开/已收起」由本函数独家产出——
+ * 卡头读屏名「YYYY年M月，N 次欢乐时光，已展开/已收起」由本函数独家产出——
  * 展开态只有这里有，build 不写死一版再被覆写。
  */
 function applyMemoryMonthExpansion(groups, choices) {
@@ -115,11 +105,10 @@ function applyMemoryMonthExpansion(groups, choices) {
   return list.map((group, index) => {
     const expanded = hasManualChoices ? manual[group.key] === EXPANDED : index === 0
     const status = expanded ? '已展开' : '已收起'
-    const detail = !expanded && group.excerpt ? `${group.excerpt}，${status}` : status
     return {
       ...group,
       expanded,
-      ariaLabel: `${group.year}年${group.month}月，${util.formatQuantity(group.count, '条')}欢乐时光，${detail}`
+      ariaLabel: `${group.year}年${group.month}月，${util.formatQuantity(group.count, '次')}欢乐时光，${status}`
     }
   })
 }

@@ -164,8 +164,12 @@ async function replay(browser, width, height) {
       }
       if (segment === 'memory') {
         assert.deepEqual(await panel.locator('.memory-date').allInnerTexts().then(rows => rows.map(text => text.trim().split(/\s+/)[0])), ['20', '03'])
-        const body = await panel.locator('.memory-note').first().boundingBox()
-        assert.ok(body.x < width / 4 && body.width > width * 0.62, 'narrow date and wide journal columns')
+        assert.equal((await panel.locator('.overview-heading .card-label').first().textContent()).trim(), '欢乐时光统计')
+        const body = await panel.locator('.memory-info').first().boundingBox()
+        assert.ok(body.x < width / 4 && body.width > width * 0.62, 'narrow date and wide info columns')
+        assert.equal((await panel.locator('.memory-sequence').first().textContent()).trim(), '日期打点')
+        assert.equal(await panel.locator('.month-excerpt, .memory-author, .memory-note, .memory-no-note').count(), 0)
+        await checkTextContrast(panel.locator('.memory-sequence').first())
         await checkTextContrast(panel.locator('[bindtap=addMemory]'))
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

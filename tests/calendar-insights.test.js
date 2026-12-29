@@ -132,13 +132,16 @@ test('buildMonthlyRecap with unsynced periods keeps known details and omits the 
   assert.equal(recap.summaryLine, '本月 经期未同步 · 欢乐时光 1 条')
   assert.equal(recap.periodSummary, '本月经期未同步')
   assert.equal(recap.predictionSummary, '经期未同步，暂不预测')
-  assert.equal(recap.shareText, [
+  assert.equal(recap.copyText, [
     '2026年6月小结', '本月经期未同步', '留下 1 条欢乐时光', '经期未同步，暂不预测',
-    '经期：6月1⁠日–6月5⁠日，5 天', '欢乐时光：6月12⁠日，散步'
+    '经期：6月1⁠日–6月5⁠日，5 天', '欢乐时光：6月12⁠日，日期打点'
   ].join('\n'))
+  assert.equal('shareText' in recap, false)
+  assert.equal('shareTitle' in recap, false)
+  assert.doesNotMatch(recap.copyText, /散步|未写正文/)
 })
 
-test('buildMonthlyRecap with unsynced memories keeps the period union and local notes without a memory total', () => {
+test('buildMonthlyRecap with unsynced memories keeps the period union and local date markers without a memory total', () => {
   const recap = insights.buildMonthlyRecap({
     year: 2026, month: 5, today: '2026-06-05', memoriesSynced: false,
     periods: [
@@ -153,13 +156,14 @@ test('buildMonthlyRecap with unsynced memories keeps the period union and local 
   assert.equal(recap.periodDays, 5)
   assert.equal(recap.summaryLine, '本月 经期 5 天 · 欢乐时光未同步')
   assert.equal(recap.memorySummary, '本月欢乐时光未同步')
-  assert.equal(recap.shareText, [
+  assert.equal(recap.copyText, [
     '2026年6月小结', '本月 5 天', '本月欢乐时光未同步', '下次预测暂无，记录更多后会更稳',
     '经期：6月4⁠日–6月5⁠日，进行中，本月 2 天',
     '经期：5月30⁠日–6月4⁠日，整段 6 天，本月 4 天',
     '经期：6月3⁠日，结束日期不详',
-    '欢乐时光：6月2⁠日，本地记录'
+    '欢乐时光：6月2⁠日，日期打点'
   ].join('\n'))
+  assert.doesNotMatch(recap.copyText, /本地记录|未写正文/)
 })
 
 test('buildMonthlyRecap distinguishes an unsynced empty snapshot from a synced empty month', () => {
@@ -170,13 +174,13 @@ test('buildMonthlyRecap distinguishes an unsynced empty snapshot from a synced e
   assert.deepEqual([partial.periodDays, partial.memoryCount], [null, null])
   assert.equal(partial.summaryLine, '本月 经期未同步 · 欢乐时光未同步')
   assert.deepEqual(partial.highlightItems, [])
-  assert.equal(partial.shareText, '2026年6月小结\n本月经期未同步\n本月欢乐时光未同步\n经期未同步，暂不预测')
+  assert.equal(partial.copyText, '2026年6月小结\n本月经期未同步\n本月欢乐时光未同步\n经期未同步，暂不预测')
   assert.deepEqual([synced.periodDays, synced.memoryCount], [0, 0])
   assert.equal(synced.summaryLine, '本月 经期 0 天 · 欢乐时光 0 条')
-  assert.equal(synced.shareText, '2026年6月小结\n本月暂无经期记录\n本月还没有欢乐时光\n下次预测暂无，记录更多后会更稳')
+  assert.equal(synced.copyText, '2026年6月小结\n本月暂无经期记录\n本月还没有欢乐时光\n下次预测暂无，记录更多后会更稳')
 })
 
-test('Jade June recap text covers five days and preserves four notes on three dates in input order without identities', () => {
+test('Jade June recap text covers five days and projects four memory markers on three dates without notes or identities', () => {
   const { today, periods, memories } = jadeCalendar()
   const identity = { createdBy: 'private-openid', roomCode: 'private-room', createdByMe: true }
   const notes = ['五月一条', '五月另一条', '六月初', '先写的十二日', '后写的十二日\n保留换行', '二十日']
@@ -193,29 +197,29 @@ test('Jade June recap text covers five days and preserves four notes on three da
   assert.equal(recap.memoryCaption, '欢乐时光 4 条')
   assert.equal(recap.summaryLine, '本月 经期 5 天 · 欢乐时光 4 条')
   assert.equal(recap.copyLabel, '复制整月小结')
-  assert.equal(recap.copyScopeHint, '含经期明细和欢乐时光正文')
-  assert.equal(recap.copyAriaLabel, '复制整月小结，含经期明细和欢乐时光正文')
+  assert.equal(recap.copyScopeHint, '含经期明细和欢乐时光打点')
+  assert.equal(recap.copyAriaLabel, '复制整月小结，含经期明细和欢乐时光打点')
   const nbsp = String.fromCharCode(0x00a0)
   assert.deepEqual(recap.highlightItems.map(({ kind, dateBadge, summary }) => [kind, dateBadge, summary]), [
     ['period', '6月1⁠日–6月5⁠日', `5${nbsp}天`],
-    ['memory', '6月20⁠日', '二十日'],
-    ['memory', '6月12⁠日', `第 1${nbsp}次，后写的十二日\n保留换行`],
-    ['memory', '6月12⁠日', `第 2${nbsp}次，先写的十二日`],
-    ['memory', '6月3⁠日', '六月初']
+    ['memory', '6月20⁠日', '日期打点'],
+    ['memory', '6月12⁠日', `第 1${nbsp}次`],
+    ['memory', '6月12⁠日', `第 2${nbsp}次`],
+    ['memory', '6月3⁠日', '日期打点']
   ])
-  assert.equal(recap.shareText, [
+  assert.equal(recap.copyText, [
     '2026年6月小结', '本月记录了 1 次经期，共 5 天', '留下 4 条欢乐时光',
     '下次预测 6月29⁠日，区间 6月26⁠日–7月2⁠日，记录还不多，仅供参考',
     '经期：6月1⁠日–6月5⁠日，5 天',
-    '欢乐时光：6月20⁠日，二十日',
-    `欢乐时光：6月12⁠日，第 1${nbsp}次，后写的十二日\n保留换行`,
-    `欢乐时光：6月12⁠日，第 2${nbsp}次，先写的十二日`,
-    '欢乐时光：6月3⁠日，六月初'
+    '欢乐时光：6月20⁠日，日期打点',
+    `欢乐时光：6月12⁠日，第 1${nbsp}次`,
+    `欢乐时光：6月12⁠日，第 2${nbsp}次`,
+    '欢乐时光：6月3⁠日，日期打点'
   ].join('\n'))
-  assert.doesNotMatch(JSON.stringify(recap), /private-openid|private-room|example-\d|june|createdByMe|我记的|TA 记的|经期备注/)
+  assert.doesNotMatch(JSON.stringify(recap), /private-openid|private-room|example-\d|june|createdByMe|我记的|TA 记的|经期备注|六月初|先写的|后写的|二十日|未写正文|正文/)
 })
 
-test('buildMonthlyRecap creates a gentle shareable recap with projected highlight kinds', () => {
+test('buildMonthlyRecap creates a structured copyable recap with projected highlight kinds', () => {
   const prediction = cycle.predictNextPeriod([
     period('2026-04-18', '2026-04-22'),
     period('2026-05-16', '2026-05-20'),
@@ -245,7 +249,9 @@ test('buildMonthlyRecap creates a gentle shareable recap with projected highligh
 
   assert.equal(recap.title, '本月小结')
   assert.equal(recap.subtitle, '2026年8月')
-  assert.equal(recap.shareTitle, '2026年8月小结')
+  assert.equal(recap.copyTitle, '2026年8月小结')
+  assert.equal('shareTitle' in recap, false)
+  assert.equal('shareText' in recap, false)
   assert.equal(recap.periodSummary, '本月记录了 1 次经期，共 5 天')
   assert.equal(recap.memorySummary, '留下 2 条欢乐时光')
   assert.equal(recap.periodCaption, '经期 1 次，共 5 天')
@@ -253,8 +259,8 @@ test('buildMonthlyRecap creates a gentle shareable recap with projected highligh
   assert.equal(recap.predictionSummary, '下次预测 8月8⁠日，区间 8月7⁠日–8月9⁠日，已经有几次记录，大致可以参考')
   assert.deepEqual(recap.highlights, [
     '经期：8月9⁠日–8月13⁠日，5 天，经量 量多，痛经',
-    '欢乐时光：8月7⁠日，七夕晚餐',
-    '欢乐时光：8月22⁠日，一起看电影'
+    '欢乐时光：8月7⁠日，日期打点',
+    '欢乐时光：8月22⁠日，日期打点'
   ])
   assert.deepEqual(recap.highlightItems, [
     {
@@ -267,25 +273,25 @@ test('buildMonthlyRecap creates a gentle shareable recap with projected highligh
     {
       key: 'recap:1',
       kind: 'memory',
-      text: '欢乐时光：8月7⁠日，七夕晚餐',
+      text: '欢乐时光：8月7⁠日，日期打点',
       dateBadge: '8月7⁠日',
-      summary: '七夕晚餐'
+      summary: '日期打点'
     },
     {
       key: 'recap:2',
       kind: 'memory',
-      text: '欢乐时光：8月22⁠日，一起看电影',
+      text: '欢乐时光：8月22⁠日，日期打点',
       dateBadge: '8月22⁠日',
-      summary: '一起看电影'
+      summary: '日期打点'
     }
   ])
-  assert.equal(recap.shareText.split('\n')[0], '2026年8月小结')
-  assert.match(recap.shareText, /本月记录了 1 次经期，共 5 天/)
-  assert.match(recap.shareText, /留下 2 条欢乐时光/)
-  assert.match(recap.shareText, /下次预测 8月8⁠日，区间 8月7⁠日–8月9⁠日，已经有几次记录，大致可以参考/)
-  assert.equal(recap.shareText.includes('（中）'), false)
-  assert.deepEqual(recap.shareText.split('\n').slice(-recap.highlights.length), recap.highlights)
-  assert.doesNotMatch(JSON.stringify(recap), /置信度/)
+  assert.equal(recap.copyText.split('\n')[0], '2026年8月小结')
+  assert.match(recap.copyText, /本月记录了 1 次经期，共 5 天/)
+  assert.match(recap.copyText, /留下 2 条欢乐时光/)
+  assert.match(recap.copyText, /下次预测 8月8⁠日，区间 8月7⁠日–8月9⁠日，已经有几次记录，大致可以参考/)
+  assert.equal(recap.copyText.includes('（中）'), false)
+  assert.deepEqual(recap.copyText.split('\n').slice(-recap.highlights.length), recap.highlights)
+  assert.doesNotMatch(JSON.stringify(recap), /置信度|七夕晚餐|一起看电影/)
 })
 
 test('buildMonthlyRecap keeps period duration and days in viewed month as two numbers when stored duration conflicts', () => {
@@ -305,8 +311,8 @@ test('buildMonthlyRecap keeps period duration and days in viewed month as two nu
     '经期：8月28⁠日–9月1⁠日，整段 5 天，本月 4 天'
   ])
   assert.equal(august.periodSummary, '本月 4 天')
-  assert.equal(august.shareText.includes('本月开始'), false)
-  assert.equal(august.shareText.includes('从上月延续'), false)
+  assert.equal(august.copyText.includes('本月开始'), false)
+  assert.equal(august.copyText.includes('从上月延续'), false)
 })
 
 test('buildMonthlyRecap states period duration and days in viewed month separately when a period spans months', () => {
@@ -331,12 +337,12 @@ test('buildMonthlyRecap states period duration and days in viewed month separate
   assert.deepEqual(september.highlights, [
     '经期：8月28⁠日–9月1⁠日，整段 5 天，本月 1 天'
   ])
-  assert.match(august.shareText, /本月 4 天/)
-  assert.match(august.shareText, /经期：8月28⁠日–9月1⁠日，整段 5 天，本月 4 天/)
-  assert.match(september.shareText, /本月 1 天/)
-  assert.equal(september.shareText.includes('从上月延续'), false)
-  assert.equal(august.shareText.includes('本月开始'), false)
-  assert.doesNotMatch(september.shareText, /本月记录了 1 次经期，共 1 天/)
+  assert.match(august.copyText, /本月 4 天/)
+  assert.match(august.copyText, /经期：8月28⁠日–9月1⁠日，整段 5 天，本月 4 天/)
+  assert.match(september.copyText, /本月 1 天/)
+  assert.equal(september.copyText.includes('从上月延续'), false)
+  assert.equal(august.copyText.includes('本月开始'), false)
+  assert.doesNotMatch(september.copyText, /本月记录了 1 次经期，共 1 天/)
 })
 
 test('buildMonthlyRecap counts two periods continued from the previous month', () => {
@@ -351,7 +357,7 @@ test('buildMonthlyRecap counts two periods continued from the previous month', (
 
   // #177：9月1⁠日同时被两条覆盖，总数只算一次；各条本月天数仍为 1 与 3。
   assert.equal(recap.periodSummary, '本月 3 天')
-  assert.equal(recap.shareText.includes('从上月延续'), false)
+  assert.equal(recap.copyText.includes('从上月延续'), false)
   assert.deepEqual(recap.highlights, [
     '经期：8月28⁠日–9月1⁠日，整段 5 天，本月 1 天',
     '经期：8月30⁠日–9月3⁠日，整段 5 天，本月 3 天'
@@ -369,8 +375,8 @@ test('buildMonthlyRecap splits started and continued counts when a month has bot
   })
 
   assert.equal(recap.periodSummary, '本月 6 天')
-  assert.equal(recap.shareText.includes('从上月延续'), false)
-  assert.equal(recap.shareText.includes('本月开始'), false)
+  assert.equal(recap.copyText.includes('从上月延续'), false)
+  assert.equal(recap.copyText.includes('本月开始'), false)
   assert.deepEqual(recap.highlights, [
     '经期：8月28⁠日–9月1⁠日，整段 5 天，本月 1 天',
     '经期：9月20⁠日–9月24⁠日，5 天'
@@ -398,7 +404,7 @@ test('buildMonthlyRecap uses the same started and continued copy across a year b
     '经期：12月28⁠日–2027年1月1⁠日，整段 5 天，本月 4 天'
   ])
   assert.equal(january.periodSummary, '本月 1 天')
-  assert.equal(january.shareText.includes('从上月延续'), false)
+  assert.equal(january.copyText.includes('从上月延续'), false)
   assert.deepEqual(january.highlights, [
     '经期：12月28⁠日–2027年1月1⁠日，整段 5 天，本月 1 天'
   ])
@@ -431,7 +437,7 @@ test('buildMonthlyRecap treats a middle month of a three-month period as continu
   })
 
   assert.equal(september.periodSummary, '本月 30 天')
-  assert.equal(september.shareText.includes('从上月延续'), false)
+  assert.equal(september.copyText.includes('从上月延续'), false)
   assert.deepEqual(september.highlights, [
     '经期：8月28⁠日–10月2⁠日，整段 36 天，本月 30 天'
   ])
@@ -466,12 +472,12 @@ test('buildMonthlyRecap ignores impossible dates before deriving counts and high
   assert.equal(recap.memorySummary, '留下 1 条欢乐时光')
   assert.deepEqual(recap.highlights, [
     '经期：8月20⁠日–8月22⁠日，3 天',
-    '欢乐时光：8月21⁠日，有效记忆'
+    '欢乐时光：8月21⁠日，日期打点'
   ])
-  assert.doesNotMatch(recap.shareText, /错误日期/)
+  assert.doesNotMatch(recap.copyText, /错误日期|有效记忆|未写正文/)
 })
 
-test('buildMonthlyRecap lists every blank or whitespace-only memory as 未写正文 without repeating 欢乐时光', () => {
+test('buildMonthlyRecap lists every single-day memory as 日期打点 without repeating 欢乐时光 or showing 未写正文', () => {
   const recap = insights.buildMonthlyRecap({
     year: 2026,
     month: 5,
@@ -480,7 +486,7 @@ test('buildMonthlyRecap lists every blank or whitespace-only memory as 未写正
       { date: '2026-06-01' },
       { date: '2026-06-07', note: '' },
       { date: '2026-06-13', note: '   ' },
-      { date: '2026-06-20' },
+      { date: '2026-06-20', note: '遗留旧正文' },
       { date: '2026-06-28' }
     ]
   })
@@ -488,18 +494,20 @@ test('buildMonthlyRecap lists every blank or whitespace-only memory as 未写正
   assert.equal(recap.periodSummary, '本月暂无经期记录')
   assert.equal(recap.memorySummary, '留下 5 条欢乐时光')
   assert.deepEqual(recap.highlights, [
-    '欢乐时光：6月1⁠日，未写正文',
-    '欢乐时光：6月7⁠日，未写正文',
-    '欢乐时光：6月13⁠日，未写正文',
-    '欢乐时光：6月20⁠日，未写正文',
-    '欢乐时光：6月28⁠日，未写正文'
+    '欢乐时光：6月1⁠日，日期打点',
+    '欢乐时光：6月7⁠日，日期打点',
+    '欢乐时光：6月13⁠日，日期打点',
+    '欢乐时光：6月20⁠日，日期打点',
+    '欢乐时光：6月28⁠日，日期打点'
   ])
   assert.equal(recap.highlights.some(line => line.endsWith('，欢乐时光')), false)
-  assert.equal(recap.shareText.includes('特别日子'), false)
-  assert.equal(recap.shareText.includes('欢乐时光；欢乐时光'), false)
+  assert.equal(recap.copyText.includes('特别日子'), false)
+  assert.equal(recap.copyText.includes('未写正文'), false)
+  assert.equal(recap.copyText.includes('遗留旧正文'), false)
+  assert.equal(recap.copyText.includes('欢乐时光；欢乐时光'), false)
 })
 
-test('buildMonthlyRecap keeps every memory note and empty fallback in input order', () => {
+test('buildMonthlyRecap keeps every memory date marker in input order and ignores legacy notes', () => {
   const recap = insights.buildMonthlyRecap({
     year: 2026,
     month: 5,
@@ -514,16 +522,17 @@ test('buildMonthlyRecap keeps every memory note and empty fallback in input orde
   })
 
   assert.deepEqual(recap.highlights, [
-    '欢乐时光：6月1⁠日，散步',
-    '欢乐时光：6月7⁠日，未写正文',
-    '欢乐时光：6月13⁠日，看电影',
-    '欢乐时光：6月20⁠日，散步',
-    '欢乐时光：6月28⁠日，未写正文'
+    '欢乐时光：6月1⁠日，日期打点',
+    '欢乐时光：6月7⁠日，日期打点',
+    '欢乐时光：6月13⁠日，日期打点',
+    '欢乐时光：6月20⁠日，日期打点',
+    '欢乐时光：6月28⁠日，日期打点'
   ])
-  assert.equal(recap.shareText.includes('特别日子'), false)
+  assert.equal(recap.copyText.includes('特别日子'), false)
+  assert.doesNotMatch(recap.copyText, /散步|看电影|未写正文/)
 })
 
-test('buildMonthlyRecap derives chronological same-day sequence labels with 未写正文 and recomputes when count changes', () => {
+test('buildMonthlyRecap derives chronological same-day sequence labels without notes or 未写正文 and recomputes when count changes', () => {
   const nbsp = String.fromCharCode(0x00a0)
   const three = [
     { date: '2026-06-20', note: '  ' },
@@ -536,25 +545,26 @@ test('buildMonthlyRecap derives chronological same-day sequence labels with 未�
     year: 2026, month: 5, today: '2026-06-22', periods: [], memories: three
   })
   assert.deepEqual(recapThree.highlightItems.map(({ dateBadge, summary, text }) => ({ dateBadge, summary, text })), [
-    { dateBadge: '6月20⁠日', summary: '未写正文', text: '欢乐时光：6月20⁠日，未写正文' },
-    { dateBadge: '6月12⁠日', summary: `第 1${nbsp}次，午后散步`, text: `欢乐时光：6月12⁠日，第 1${nbsp}次，午后散步` },
-    { dateBadge: '6月12⁠日', summary: `第 2${nbsp}次，未写正文`, text: `欢乐时光：6月12⁠日，第 2${nbsp}次，未写正文` },
-    { dateBadge: '6月12⁠日', summary: `第 3${nbsp}次，未写正文`, text: `欢乐时光：6月12⁠日，第 3${nbsp}次，未写正文` },
-    { dateBadge: '6月3⁠日', summary: '海边', text: '欢乐时光：6月3⁠日，海边' }
+    { dateBadge: '6月20⁠日', summary: '日期打点', text: '欢乐时光：6月20⁠日，日期打点' },
+    { dateBadge: '6月12⁠日', summary: `第 1${nbsp}次`, text: `欢乐时光：6月12⁠日，第 1${nbsp}次` },
+    { dateBadge: '6月12⁠日', summary: `第 2${nbsp}次`, text: `欢乐时光：6月12⁠日，第 2${nbsp}次` },
+    { dateBadge: '6月12⁠日', summary: `第 3${nbsp}次`, text: `欢乐时光：6月12⁠日，第 3${nbsp}次` },
+    { dateBadge: '6月3⁠日', summary: '日期打点', text: '欢乐时光：6月3⁠日，日期打点' }
   ])
+  assert.doesNotMatch(recapThree.copyText, /午后散步|海边|未写正文/)
 
   const recapTwo = insights.buildMonthlyRecap({
     year: 2026, month: 5, today: '2026-06-22', periods: [], memories: [three[2], three[3]]
   })
   assert.deepEqual(recapTwo.highlights, [
-    `欢乐时光：6月12⁠日，第 1${nbsp}次，未写正文`,
-    `欢乐时光：6月12⁠日，第 2${nbsp}次，未写正文`
+    `欢乐时光：6月12⁠日，第 1${nbsp}次`,
+    `欢乐时光：6月12⁠日，第 2${nbsp}次`
   ])
 
   const recapOne = insights.buildMonthlyRecap({
     year: 2026, month: 5, today: '2026-06-22', periods: [], memories: [three[3]]
   })
-  assert.deepEqual(recapOne.highlights, ['欢乐时光：6月12⁠日，未写正文'])
+  assert.deepEqual(recapOne.highlights, ['欢乐时光：6月12⁠日，日期打点'])
 })
 
 test('buildMonthlyRecap gives duplicate highlight text unique render keys', () => {
@@ -650,8 +660,7 @@ test('buildMonthlyRecap keeps completed precision separate from ongoing and unkn
     '经期：9月20⁠日–9月24⁠日，进行中，本月 5 天'
   ])
   // 存库的 9 天时长没有从任何未完成记录漏进文案
-  assert.equal(recap.shareText.includes('9 天'), false)
-  assert.equal(recap.shareText.includes('9 天'), false)
+  assert.equal(recap.copyText.includes('9 天'), false)
   assert.equal(recap.highlights.some(line => line.includes('整段')), false)
   assert.equal(recap.periodSummary, '本月记录了 3 次经期，共 11 天')
 })
@@ -781,7 +790,7 @@ test('buildMonthlyRecap deduplicates overlapping periods within the same month b
   ])
 })
 
-test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truthfully against shareText across all sync and content combinations', () => {
+test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truthfully against copyText across all sync and content combinations', () => {
   const richPeriod = {
     startDate: '2026-06-01',
     endDate: '2026-06-05',
@@ -803,7 +812,7 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
       periodsSynced: true, memoriesSynced: true,
       periods: [richPeriod], memories: richMemories,
       copyLabel: '复制整月小结',
-      copyScopeHint: '含经期明细和欢乐时光正文',
+      copyScopeHint: '含经期明细和欢乐时光打点',
       expectPeriodLine: true, expectMemoryLine: true
     },
     {
@@ -819,7 +828,7 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
       periodsSynced: true, memoriesSynced: true,
       periods: [], memories: richMemories,
       copyLabel: '复制整月小结',
-      copyScopeHint: '含欢乐时光正文',
+      copyScopeHint: '含欢乐时光打点',
       expectPeriodLine: false, expectMemoryLine: true
     },
     {
@@ -830,7 +839,7 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
       copyScopeHint: '仅含本月汇总',
       expectPeriodLine: false, expectMemoryLine: false
     },
-    // Periods synced, memories unsynced (all 4 combinations including local unsynced notes)
+    // Periods synced, memories unsynced (all 4 combinations including local unsynced markers)
     {
       name: 'memories unsynced with synced periods only',
       periodsSynced: true, memoriesSynced: false,
@@ -852,7 +861,7 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
       periodsSynced: true, memoriesSynced: false,
       periods: [richPeriod], memories: [richMemories[3]],
       copyLabel: '复制已知小结',
-      copyScopeHint: '含经期明细和已知欢乐时光正文，欢乐时光未同步',
+      copyScopeHint: '含经期明细和已知欢乐时光打点，欢乐时光未同步',
       expectPeriodLine: true, expectMemoryLine: true
     },
     {
@@ -860,7 +869,7 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
       periodsSynced: true, memoriesSynced: false,
       periods: [], memories: [richMemories[3]],
       copyLabel: '复制已知小结',
-      copyScopeHint: '含已知欢乐时光正文，欢乐时光未同步',
+      copyScopeHint: '含已知欢乐时光打点，欢乐时光未同步',
       expectPeriodLine: false, expectMemoryLine: true
     },
     // Periods unsynced, memories synced (all 4 combinations including local unsynced periods)
@@ -869,7 +878,7 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
       periodsSynced: false, memoriesSynced: true,
       periods: [], memories: richMemories,
       copyLabel: '复制已知小结',
-      copyScopeHint: '含欢乐时光正文，经期未同步',
+      copyScopeHint: '含欢乐时光打点，经期未同步',
       expectPeriodLine: false, expectMemoryLine: true
     },
     {
@@ -885,7 +894,7 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
       periodsSynced: false, memoriesSynced: true,
       periods: [richPeriod], memories: richMemories,
       copyLabel: '复制已知小结',
-      copyScopeHint: '含已知经期明细和欢乐时光正文，经期未同步',
+      copyScopeHint: '含已知经期明细和欢乐时光打点，经期未同步',
       expectPeriodLine: true, expectMemoryLine: true
     },
     {
@@ -918,7 +927,7 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
       periodsSynced: false, memoriesSynced: false,
       periods: [], memories: [richMemories[3]],
       copyLabel: '复制已知小结',
-      copyScopeHint: '含已知欢乐时光正文，经期和欢乐时光未同步',
+      copyScopeHint: '含已知欢乐时光打点，经期和欢乐时光未同步',
       expectPeriodLine: false, expectMemoryLine: true
     },
     {
@@ -926,7 +935,7 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
       periodsSynced: false, memoriesSynced: false,
       periods: [richPeriod], memories: [richMemories[3]],
       copyLabel: '复制已知小结',
-      copyScopeHint: '含已知经期明细和欢乐时光正文，经期和欢乐时光未同步',
+      copyScopeHint: '含已知经期明细和欢乐时光打点，经期和欢乐时光未同步',
       expectPeriodLine: true, expectMemoryLine: true
     }
   ]
@@ -944,30 +953,33 @@ test('buildMonthlyRecap derives copyLabel, copyScopeHint and copyAriaLabel truth
     assert.equal(recap.copyLabel, item.copyLabel, `${item.name}: copyLabel`)
     assert.equal(recap.copyScopeHint, item.copyScopeHint, `${item.name}: copyScopeHint`)
     assert.equal(recap.copyAriaLabel, `${item.copyLabel}，${item.copyScopeHint}`, `${item.name}: copyAriaLabel`)
+    assert.equal(recap.copyScopeHint.includes('正文'), false, `${item.name}: copyScopeHint never mentions 正文`)
+    assert.equal(recap.copyAriaLabel.includes('正文'), false, `${item.name}: copyAriaLabel never mentions 正文`)
 
-    const shareLines = recap.shareText.split('\n')
-    const hasPeriodInShare = shareLines.some(line => line.startsWith('经期：'))
-    const hasMemoryInShare = shareLines.some(line => line.startsWith('欢乐时光：'))
-    assert.equal(hasPeriodInShare, item.expectPeriodLine, `${item.name}: shareText period detail presence`)
-    assert.equal(hasMemoryInShare, item.expectMemoryLine, `${item.name}: shareText memory detail presence`)
-    assert.equal(recap.copyScopeHint.includes('经期明细'), hasPeriodInShare, `${item.name}: scope hint discloses period details iff present`)
-    assert.equal(recap.copyScopeHint.includes('欢乐时光正文'), hasMemoryInShare, `${item.name}: scope hint discloses memory notes iff present`)
+    const copyLines = recap.copyText.split('\n')
+    const hasPeriodInCopy = copyLines.some(line => line.startsWith('经期：'))
+    const hasMemoryInCopy = copyLines.some(line => line.startsWith('欢乐时光：'))
+    assert.equal(hasPeriodInCopy, item.expectPeriodLine, `${item.name}: copyText period detail presence`)
+    assert.equal(hasMemoryInCopy, item.expectMemoryLine, `${item.name}: copyText memory detail presence`)
+    assert.equal(recap.copyScopeHint.includes('经期明细'), hasPeriodInCopy, `${item.name}: scope hint discloses period details iff present`)
+    assert.equal(recap.copyScopeHint.includes('欢乐时光打点'), hasMemoryInCopy, `${item.name}: scope hint discloses memory markers iff present`)
 
     if (item.expectPeriodLine) {
-      assert.match(recap.shareText, /经量 量多/, `${item.name}: shareText includes flow`)
-      assert.match(recap.shareText, /痛经、疲惫/, `${item.name}: shareText includes symptoms`)
+      assert.match(recap.copyText, /经量 量多/, `${item.name}: copyText includes flow`)
+      assert.match(recap.copyText, /痛经、疲惫/, `${item.name}: copyText includes symptoms`)
     }
     if (item.expectMemoryLine) {
-      assert.match(recap.shareText, /屏外末条正文：把窗边的薄荷换了个盆。/, `${item.name}: shareText includes off-screen memory note`)
+      assert.match(recap.copyText, /欢乐时光：6月3⁠日，日期打点/, `${item.name}: copyText includes off-screen memory date marker`)
+      assert.doesNotMatch(recap.copyText, /屏外末条正文|海边的落日|手擀面|遇到一只猫|未写正文/, `${item.name}: copyText omits legacy notes`)
     }
     if (!item.periodsSynced) {
       assert.match(recap.copyScopeHint, /经期(?:和欢乐时光)?未同步/, `${item.name}: discloses unsynced periods`)
-      assert.match(recap.shareText, /本月经期未同步/, `${item.name}: shareText states unsynced periods`)
-      assert.match(recap.shareText, /经期未同步，暂不预测/, `${item.name}: shareText suppresses prediction`)
+      assert.match(recap.copyText, /本月经期未同步/, `${item.name}: copyText states unsynced periods`)
+      assert.match(recap.copyText, /经期未同步，暂不预测/, `${item.name}: copyText suppresses prediction`)
     }
     if (!item.memoriesSynced) {
       assert.match(recap.copyScopeHint, /欢乐时光未同步/, `${item.name}: discloses unsynced memories`)
-      assert.match(recap.shareText, /本月欢乐时光未同步/, `${item.name}: shareText states unsynced memories`)
+      assert.match(recap.copyText, /本月欢乐时光未同步/, `${item.name}: copyText states unsynced memories`)
     }
   }
 })

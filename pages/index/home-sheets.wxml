@@ -126,8 +126,8 @@
       >
         <view class="detail-marker memory-facet" aria-hidden="true"></view>
         <view class="detail-copy">
-          <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.sequenceLabel}}" class="detail-sequence"> · {{item.sequenceLabel}}</text><text wx:if="{{item.authorLabel}}" class="detail-author"> · {{item.authorLabel}}</text></text>
-          <text class="text-pair-desc detail-main {{item.isEmptyNote ? 'detail-main-empty' : ''}}">{{item.note}}</text>
+          <text class="text-pair-title detail-title">欢乐时光<text wx:if="{{item.sequenceLabel}}" class="detail-sequence"> · {{item.sequenceLabel}}</text></text>
+          <text class="text-pair-desc detail-main">日期打点</text>
         </view>
         <view class="ui-icon ui-icon-right ui-icon-24 detail-arrow" aria-hidden="true"></view>
       </view>

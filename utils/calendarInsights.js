@@ -123,7 +123,7 @@ function buildMonthlyRecap({
     addHighlight('memory', highlight.text, highlight.dateBadge, monthMemories[index].date)
   })
 
-  const shareTitle = `${year}年${month + 1}月小结`
+  const copyTitle = `${year}年${month + 1}月小结`
   const { periodSummary, periodCaption } = periodsSynced
     ? formatPeriodSummary(monthPeriods, periodDays, monthStart, monthEnd, today)
     : { periodSummary: '本月经期未同步', periodCaption: '经期未同步' }
@@ -131,7 +131,7 @@ function buildMonthlyRecap({
     : memoryCount === 0 ? '本月还没有欢乐时光'
       : `留下 ${util.formatQuantity(memoryCount, '条')}欢乐时光`
   const predictionSummary = periodsSynced ? formatPredictionSummary(prediction) : '经期未同步，暂不预测'
-  const shareLines = [shareTitle, periodSummary, memorySummary, predictionSummary, ...highlights]
+  const copyLines = [copyTitle, periodSummary, memorySummary, predictionSummary, ...highlights]
   const periodLabel = periodsSynced ? `经期 ${util.formatQuantity(periodDays, '天')}` : '经期未同步'
   const memoryLabel = memoriesSynced ? `欢乐时光 ${util.formatQuantity(memoryCount, '条')}` : '欢乐时光未同步'
   const summaryCaption = `${periodLabel} · ${memoryLabel}`
@@ -147,7 +147,7 @@ function buildMonthlyRecap({
   return {
     title: '本月小结',
     subtitle: `${year}年${month + 1}月`,
-    shareTitle,
+    copyTitle,
     periodSummary,
     periodCaption,
     memorySummary,
@@ -167,23 +167,23 @@ function buildMonthlyRecap({
     copyLabel,
     copyScopeHint,
     copyAriaLabel,
-    shareText: shareLines.filter(Boolean).join('\n')
+    copyText: copyLines.filter(Boolean).join('\n')
   }
 }
 
-// 复制按钮文案、按钮上方范围提示与读屏名同源派生，和 shareText 实际带出的明细、正文及未同步项保持一致。
+// 复制按钮文案、按钮上方范围提示与读屏名同源派生，和 copyText 实际带出的明细、打点及未同步项保持一致。
 function buildCopyDisclosure({ periodsSynced, memoriesSynced, hasPeriodDetails, hasMemoryDetails }) {
   const allSynced = periodsSynced && memoriesSynced
   const copyLabel = allSynced ? '复制整月小结' : '复制已知小结'
   let includedPart = ''
   if (hasPeriodDetails && hasMemoryDetails) {
-    if (allSynced) includedPart = '含经期明细和欢乐时光正文'
-    else if (periodsSynced) includedPart = '含经期明细和已知欢乐时光正文'
-    else includedPart = '含已知经期明细和欢乐时光正文'
+    if (allSynced) includedPart = '含经期明细和欢乐时光打点'
+    else if (periodsSynced) includedPart = '含经期明细和已知欢乐时光打点'
+    else includedPart = '含已知经期明细和欢乐时光打点'
   } else if (hasPeriodDetails) {
     includedPart = periodsSynced ? '含经期明细' : '含已知经期明细'
   } else if (hasMemoryDetails) {
-    includedPart = memoriesSynced ? '含欢乐时光正文' : '含已知欢乐时光正文'
+    includedPart = memoriesSynced ? '含欢乐时光打点' : '含已知欢乐时光打点'
   } else if (allSynced) {
     includedPart = '仅含本月汇总'
   } else if (periodsSynced) {
@@ -315,15 +315,10 @@ function formatMemoryHighlights(memories, today) {
     const dateBadge = util.formatDisplayDate(memory.date, { today })
     const sequenceLabel = sequences[index].sequenceLabel
     return {
-      text: [`欢乐时光：${dateBadge}`, sequenceLabel, normalizeMemoryNote(memory)].filter(Boolean).join('，'),
+      text: `欢乐时光：${dateBadge}，${sequenceLabel || '日期打点'}`,
       dateBadge
     }
   })
-}
-
-function normalizeMemoryNote(memory) {
-  const note = typeof memory.note === 'string' ? memory.note.trim() : ''
-  return note || recordPresentation.MEMORY_EMPTY_NOTE
 }
 
 function overlapsMonth(period, monthStart, monthEnd, today) {

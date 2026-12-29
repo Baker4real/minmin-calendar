@@ -23,9 +23,11 @@ test('period and memory list templates keep the REC-03 visible row contract', ()
   assert.match(periodWxml, /class="item-duration ongoing">\{\{item\.durationText\}\}/)
 
   // 欢乐时光行在记录 tab；旧页不再渲染自己的列表
+  assert.match(periodWxml, /<view class="overview-heading"><text class="card-label">欢乐时光统计<\/text><\/view>/)
+  assert.doesNotMatch(periodWxml, /共同点滴|未写正文|month-excerpt|memory-author|memory-byline-sep|memory-note|memory-no-note/)
   assert.match(periodWxml, /class="memory-date">\s*<text class="memory-day day-num">\{\{journal\.day\(item\.dayLabel\)\}\}<\/text>/)
   assert.doesNotMatch(periodWxml, /class="memory-date">\{\{item\.date\}\}/)
-  assert.match(periodWxml, /wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
+  assert.match(periodWxml, /class="memory-sequence\{\{item\.sequenceLabel \? '' : ' memory-sequence-single'\}\}">\{\{item\.sequenceLabel \|\| '日期打点'\}\}<\/text>/)
   assert.doesNotMatch(memoryWxml, /wx:for="\{\{memories\}\}"/)
   assert.doesNotMatch(memoryWxml, /我们的欢乐时光'/)
 
@@ -95,12 +97,12 @@ test('collapsed period months show their existing count without repeating it whi
   assert.match(countRule[0], /white-space:\s*nowrap/)
 })
 
-test('record tab preserves author and accessible row bindings, pull refresh, and the quiet compatibility template', () => {
+test('record tab omits authors, preserves accessible row bindings, pull refresh, and the quiet compatibility template', () => {
   const wxml = readPageFile('pages/period/period.wxml')
   const legacy = readPageFile('pages/memory/memory.wxml')
   const config = JSON.parse(readPageFile('pages/period/period.json'))
   assert.equal(config.enablePullDownRefresh, true)
-  assert.match(wxml, /wx:if="\{\{item\.authorLabel\}\}"/)
+  assert.doesNotMatch(wxml, /authorLabel|memory-author|item-author/)
   const rowTag = /<view class="list-item"[^>]*bindtap="editMemory"[^>]*>/.exec(wxml)
   assert.ok(rowTag)
   assert.match(rowTag[0], /aria-label="\{\{item\.ariaLabel\}\}"/)
@@ -110,7 +112,7 @@ test('record tab preserves author and accessible row bindings, pull refresh, and
   const periodRow = wxml.slice(wxml.indexOf('class="list-item"'), wxml.indexOf('item-arrow"'))
   assert.match(periodRow, /class="item-date">\s*<text>\{\{item\.dateLabel\}\}<\/text>\s*<\/view>/)
   assert.doesNotMatch(periodRow, /item-author|item\.authorLabel|endDateDisplay/)
-  assert.doesNotMatch(readPageFile('pages/period/period.wxss'), /\.item-author\b|\.item-note\b/)
+  assert.doesNotMatch(readPageFile('pages/period/period.wxss'), /\.item-author\b|\.item-note\b|\.month-excerpt\b|\.memory-author\b|\.memory-byline-sep\b|\.memory-no-note\b|\.memory-note\b/)
   assert.doesNotMatch(legacy, /wx:for="\{\{memories\}\}"|class="empty-state"|bindtap="(?:addMemory|editMemory|loadData)"/)
 })
 
@@ -278,23 +280,15 @@ test('record tab memory segment renders month cards with the grouped row contrac
   )
   assert.match(periodWxml, /class="month-header-text">\{\{group\.title\}\}/)
   assert.match(periodWxml, /ui-icon ui-icon-down ui-icon-24 fold-caret \{\{group\.expanded \? 'fold-caret-expanded' : ''\}\}/)
-  assert.doesNotMatch(periodWxml, /class="month-toggle"/)
-  assert.match(
-    periodWxml,
-    /wx:if="\{\{!group\.expanded && group\.excerpt\}\}" class="month-excerpt" aria-hidden="true">\{\{group\.excerpt\}\}/
-  )
-  const excerptRule = /\.month-excerpt\s*\{[^}]*\}/.exec(periodWxss)
-  assert.ok(excerptRule, 'expected the collapsed month excerpt rule')
-  assert.match(excerptRule[0], /white-space:\s*nowrap/)
-  assert.match(excerptRule[0], /overflow:\s*hidden/)
-  assert.match(excerptRule[0], /text-overflow:\s*ellipsis/)
+  assert.doesNotMatch(periodWxml, /class="month-toggle"|month-excerpt|group\.excerpt/)
+  assert.doesNotMatch(periodWxss, /\.month-excerpt\b/)
 
   assert.match(
     periodWxml,
     /class="disclosure-grid fold-grid \{\{group\.expanded \? 'fold-grid-expanded' : ''\}\}" aria-hidden="\{\{!group\.expanded\}\}">\s*<view class="disclosure-inner fold-inner" wx:if="\{\{group\.expanded \|\| memoryContentMounts\[group\.key\]\}\}">\s*<view class="list-item" wx:for="\{\{group\.records\}\}" wx:key="_id" bindtap="editMemory"/
   )
   assert.match(periodWxml, /class="memory-date">\s*<text class="memory-day day-num">\{\{journal\.day\(item\.dayLabel\)\}\}<\/text>/)
-  assert.match(periodWxml, /wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
+  assert.match(periodWxml, /class="memory-sequence\{\{item\.sequenceLabel \? '' : ' memory-sequence-single'\}\}">\{\{item\.sequenceLabel \|\| '日期打点'\}\}<\/text>/)
 
   const headerRule = /^\.month-header\s*\{[^}]*\}/m.exec(periodWxss)
   assert.ok(headerRule, 'expected the .month-header rule')
@@ -631,27 +625,17 @@ test('edit templates keep save and delete disabled after submission until return
   }
 })
 
-test('record lists omit period note rows while keeping full memory notes until #367', () => {
+test('record lists omit period and memory note/author rows and render crisp sequence or date-marker rows', () => {
   const periodWxml = readPageFile('pages/period/period.wxml')
   const memoryWxml = readPageFile('pages/memory/memory.wxml')
   const periodWxss = readPageFile('pages/period/period.wxss')
 
-  assert.doesNotMatch(periodWxml, /class="item-note"/)
-  assert.match(periodWxml, /wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
-  assert.match(periodWxml, /wx:if="\{\{item\.authorLabel\}\}" class="memory-author">\{\{item\.authorLabel\}\}<\/text>/)
+  assert.doesNotMatch(periodWxml, /class="item-note"|class="memory-note"|class="memory-no-note"|class="memory-author"|class="memory-byline-sep"|未写正文|共同点滴/)
   assert.doesNotMatch(memoryWxml, /wx:for/)
-  assert.doesNotMatch(periodWxss, /\.item-note\b/)
-
-  const memoryNote = /\.memory-note\s*\{[^}]*\}/.exec(periodWxss)
-  assert.ok(memoryNote, 'the memory note is the primary journal text')
-  assert.match(memoryNote[0], /font-size:\s*var\(--font-size-body\)/)
-  assert.match(memoryNote[0], /color:\s*rgba\(255,255,255,0\.92\)/)
-  assert.match(memoryNote[0], /white-space:\s*pre-wrap/)
-  assert.match(memoryNote[0], /overflow-wrap:\s*anywhere/)
-  assert.doesNotMatch(memoryNote[0], /line-clamp|overflow:\s*hidden|text-overflow:\s*ellipsis|(?:^|\s)(?:max-)?height:/)
+  assert.doesNotMatch(periodWxss, /\.item-note\b|\.memory-note\b|\.memory-no-note\b|\.memory-author\b|\.memory-byline-sep\b|\.month-excerpt\b/)
 
   const memoryDate = /\.memory-date\s*\{[^}]*\}/.exec(periodWxss)
-  assert.ok(memoryDate, 'the date column cannot shrink when the journal wraps')
+  assert.ok(memoryDate, 'the date column cannot shrink in narrow viewports')
   assert.match(memoryDate[0], /flex-shrink:\s*0/)
   assert.match(memoryDate[0], /width:\s*\d+rpx/)
   assert.match(memoryDate[0], /flex-direction:\s*column/)
@@ -659,13 +643,13 @@ test('record lists omit period note rows while keeping full memory notes until #
   assert.match(memoryDate[0], /color:\s*var\(--text-secondary\)/)
   assert.match(memoryDate[0], /white-space:\s*nowrap/)
   const row = /<view class="list-item"[^>]*bindtap="editMemory"[\s\S]*?<view class="ui-icon ui-icon-right/.exec(periodWxml)
-  assert.ok(row, 'the memory journal row exists')
-  assert.match(row[0], /class="memory-date">\s*<text class="memory-day day-num">\{\{journal\.day\(item\.dayLabel\)\}\}<\/text>[\s\S]*?\{\{item\.weekday\}\}[\s\S]*?class="memory-info">[\s\S]*?class="memory-heart" aria-hidden="true"><\/view>\s*<text wx:if="\{\{item\.sequenceLabel\}\}" class="memory-sequence">\{\{item\.sequenceLabel\}\}<\/text>\s*<text wx:if="\{\{item\.sequenceLabel && item\.authorLabel\}\}" class="memory-byline-sep" aria-hidden="true">·<\/text>\s*<text wx:if="\{\{item\.authorLabel\}\}" class="memory-author">\{\{item\.authorLabel\}\}<\/text>\s*<\/view>\s*<view wx:if="\{\{item\.note\}\}" class="memory-note">\{\{item\.note\}\}/)
+  assert.ok(row, 'the memory row exists')
+  assert.match(row[0], /class="memory-date">\s*<text class="memory-day day-num">\{\{journal\.day\(item\.dayLabel\)\}\}<\/text>[\s\S]*?\{\{item\.weekday\}\}[\s\S]*?class="memory-info">[\s\S]*?class="memory-heart" aria-hidden="true"><\/view>\s*<text class="memory-sequence\{\{item\.sequenceLabel \? '' : ' memory-sequence-single'\}\}">\{\{item\.sequenceLabel \|\| '日期打点'\}\}<\/text>\s*<\/view>\s*<\/view>/)
   assert.match(periodWxss, /\.memory-left\s*\{[^}]*display:\s*flex/)
   const sequence = parseWxssRules(periodWxss).find(rule => rule.selectors.includes('.memory-sequence') && rule.decls.color)
   assert.equal(sequence.decls.color, 'var(--color-memory)')
-  const author = parseWxssRules(periodWxss).find(rule => rule.selectors.includes('.memory-author') && rule.decls.color)
-  assert.equal(author.decls.color, 'var(--text-secondary)')
+  const single = parseWxssRules(periodWxss).find(rule => rule.selectors.includes('.memory-sequence-single') && rule.decls.color)
+  assert.equal(single.decls.color, 'var(--text-secondary)')
 
   assert.match(periodWxss, /\.item-left\s*\{[^}]*min-width:\s*0[^}]*\}/)
   assert.match(periodWxss, /\.memory-left\s*\{[^}]*min-width:\s*0[^}]*\}/)

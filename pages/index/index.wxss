@@ -1962,9 +1962,6 @@ button.home-share-invite {
 .detail-sequence {
   font-variant-numeric: tabular-nums;
 }
-.detail-author {
-  color: var(--text-secondary);
-}
 .detail-main {
   min-width: 0;
   font-size: var(--font-size-body);
@@ -1972,12 +1969,6 @@ button.home-share-invite {
   line-height: var(--line-height-body);
   color: rgba(255,255,255,0.85);
   overflow-wrap: normal;
-}
-.detail-main-empty {
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-assist);
-  line-height: var(--line-height-assist);
 }
 .detail-meta {
   min-width: 0;
@@ -1987,14 +1978,6 @@ button.home-share-invite {
   letter-spacing: var(--letter-spacing-assist);
   color: rgba(255,255,255,0.72);
   overflow-wrap: normal;
-}
-.memory-detail .detail-main,
-.recap-highlight-memory .recap-highlight {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.memory-detail .detail-main {
-  margin-left: -44rpx;
 }
 .compact-actions {
   flex-direction: row;

@@ -299,7 +299,7 @@ test('reopening while dragging discards the old preview, release and queued step
   await step(surface, 'next', old)
   assertCurrent(data(), 0, 4)
   assert.equal(data().monthlyRecap.subtitle, '2026年5月')
-  assert.doesNotMatch(data().monthlyRecap.shareText, /6月12/)
+  assert.doesNotMatch(data().monthlyRecap.copyText, /6月12/)
   touch(surface, 'start', [150, 150])
   app.wx.setStorageSync('roomCode', 'ROOM02')
   touch(surface, 'end', [217, 300])
@@ -328,8 +328,8 @@ for (const missing of ['periods', 'memories']) {
     assert.equal(recap.subtitle, '2026年6月')
     assert.equal(recap.periodDays, missing === 'periods' ? null : 0)
     assert.equal(recap.memoryCount, missing === 'memories' ? null : 0)
-    assert.match(recap.shareText, missing === 'periods' ? /本月经期未同步/ : /本月欢乐时光未同步/)
-    assert.doesNotMatch(recap.shareText, /无记录/)
+    assert.match(recap.copyText, missing === 'periods' ? /本月经期未同步/ : /本月欢乐时光未同步/)
+    assert.doesNotMatch(recap.copyText, /无记录/)
     assert.equal(recap.vinyl, null)
     assert.equal(queries.length, 0)
     assert.deepEqual(recap.highlightItems, [])
@@ -343,7 +343,7 @@ test('a June without rows still names an empty tick without rendering empty step
   const surface = await openRecap(t, { records, selectors })
   assert.equal(surface.data().monthlyRecap.subtitle, '2026年6月')
   assert.equal(surface.data().monthlyRecap.vinylReady, true)
-  assert.doesNotMatch(surface.data().monthlyRecap.shareText, /五月散步/)
+  assert.doesNotMatch(surface.data().monthlyRecap.copyText, /5月1⁠日|五月散步/)
   touch(surface, 'start', [150, 330])
   touch(surface, 'end', [150, 330])
   await surface.app.settle()
@@ -431,7 +431,7 @@ test('retapping a date reissues the same row anchor after a free scroll, without
   await app.settle()
   assertCurrent(data(), 0, 1)
   assert.notEqual(attributes('vinyl-details', data())['scroll-into-view'], first)
-  assert.doesNotMatch(JSON.stringify(home.setDataCalls.slice(before)), /detailRanges|highlightItems|shareText/)
+  assert.doesNotMatch(JSON.stringify(home.setDataCalls.slice(before)), /detailRanges|highlightItems|copyText|shareText/)
 })
 
 test('native buttons visit every recap row in list order without canvas, including two memories on one day', async t => {
@@ -444,15 +444,16 @@ test('native buttons visit every recap row in list order without canvas, includi
   assert.equal(before.monthlyRecap.vinyl, null)
   const nbsp = String.fromCharCode(0x00a0)
   assert.deepEqual(before.monthlyRecap.highlightItems.slice(2, 4).map(item => item.summary), [
-    `第 1${nbsp}次，清晨沿河散步`,
-    `第 2${nbsp}次，夜里看月亮`
+    `第 1${nbsp}次`,
+    `第 2${nbsp}次`
   ])
+  assert.doesNotMatch(JSON.stringify(before.monthlyRecap), /清晨沿河散步|夜里看月亮/)
   assertCurrent(before, 0, 1)
   for (const [direction, index, day] of [['prev', 0, 1], ['next', 1, 3], ['next', 2, 12], ['next', 3, 12], ['next', 4, 20], ['next', 4, 20], ['prev', 3, 12]]) {
     await step(surface, direction)
     assertCurrent(data(), index, day)
   }
-  assert.equal(data().monthlyRecap.shareText, before.monthlyRecap.shareText)
+  assert.equal(data().monthlyRecap.copyText, before.monthlyRecap.copyText)
   assert.equal(data().selectedDate, before.selectedDate)
   assert.equal(data().dayActionsMounted, false)
   assert.equal(app.cloud.calls.length, 2)

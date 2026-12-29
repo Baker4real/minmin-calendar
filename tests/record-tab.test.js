@@ -256,9 +256,9 @@ test('confirmed zero empty hearts follow loading, first failure, success, and re
   }
 })
 
-// #194: the tab renders the app's one copy of the Room's records. What Home already read shows at once,
-// record authors included, while the tab's show asks for one silent refresh of both lists.
-test('after Home has read the records, the tab shows them with authors before its silent refresh lands, then updates', async (t) => {
+// #194: the tab renders the app's one copy of the Room's records. What Home already read shows at once
+// without leaking record authors or legacy notes, while the tab's show asks for one silent refresh of both lists.
+test('after Home has read the records, the tab shows them without authors before its silent refresh lands, then updates', async (t) => {
   const app = setup(t)
   list(app, 'periods').reply({ code: 0, roomStatus: 'paired', data: [
     { _id: 'p-mine', startDate: '2026-09-01', endDate: '2026-09-03', createdByMe: true },
@@ -277,7 +277,7 @@ test('after Home has read the records, the tab shows them with authors before it
   assert.deepEqual(periodRows(app.rendered(tab)).map(row => [row._id, row.authorLabel]), [['p-mine', undefined], ['p-theirs', undefined]])
   await app.dispatch(tab, 'toggleMonth', dataset({ key: '2026-09' }))
   await app.settle()
-  assert.deepEqual(groupAuthors(app.rendered(tab).memoryGroups), ['我记的'])
+  assert.deepEqual(groupAuthors(app.rendered(tab).memoryGroups), [undefined])
   assert.deepEqual(listCalls(app).map(call => call.data.collection), ['periods', 'memories', 'periods', 'memories'])
 
   periods.resolve({ code: 0, roomStatus: 'paired', data: [
@@ -631,7 +631,8 @@ test('legacy memory route redirects to the real record tab and opens its memory 
   assert.equal(app.currentPage.route, 'pages/period/period')
   assert.equal(app.currentPage.data.segment, 'memory')
   await app.dispatch(app.currentPage, 'toggleMonth', dataset({ key: '2026-06' }))
-  assert.equal(app.currentPage.data.memoryGroups[0].records[0].note, '测试记录')
+  assert.equal(app.currentPage.data.memoryGroups[0].records[0]._id, 'm1')
+  assert.equal(Object.hasOwn(app.currentPage.data.memoryGroups[0].records[0], 'note'), false)
   assert.equal(app.storage.recordTabSegment, undefined)
   assert.deepEqual(listCalls(app).map(call => call.data.collection), bothLists(1))
   assert.ok(app.navigation.some(item => item.method === 'switchTab' && item.url === route))
@@ -845,7 +846,7 @@ test('duration overview falls back to 平均持续 with arithmetic mean without 
 })
 
 for (const status of ['paired', 'waiting', null, 'archived']) {
-  test(`${status === null ? 'no status' : status}: rows name authors only when the lists bring back paired and same-day memories have distinct spoken labels`, async (t) => {
+  test(`${status === null ? 'no status' : status}: rows omit authors and notes while same-day memories keep distinct spoken sequence labels`, async (t) => {
     const app = setup(t)
     const reply = data => listed(data, status)
     list(app, 'periods').reply(reply([
@@ -867,9 +868,13 @@ for (const status of ['paired', 'waiting', null, 'archived']) {
     await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
     const rows = page.data.memoryGroups.flatMap(group => group.records)
     const nbsp = String.fromCharCode(0x00a0)
-    assert.deepEqual(rows.map(row => row.ariaLabel), status === 'paired' ? [
-      `编辑欢乐时光，9月18⁠日，第 1${nbsp}次，散步，我记的`, `编辑欢乐时光，9月18⁠日，第 2${nbsp}次，TA 记的`, '编辑欢乐时光，9月2⁠日，旧记录'
-    ] : [`编辑欢乐时光，9月18⁠日，第 1${nbsp}次，散步`, `编辑欢乐时光，9月18⁠日，第 2${nbsp}次`, '编辑欢乐时光，9月2⁠日，旧记录'])
+    assert.deepEqual(rows.map(row => row.authorLabel), [undefined, undefined, undefined])
+    assert.deepEqual(rows.map(row => row.ariaLabel), [
+      `编辑欢乐时光，9月18⁠日，第 1${nbsp}次`,
+      `编辑欢乐时光，9月18⁠日，第 2${nbsp}次`,
+      '编辑欢乐时光，9月2⁠日'
+    ])
+    assert.doesNotMatch(JSON.stringify(page.data.memoryGroups), /散步|旧记录|我记的|TA 记的|未写正文/)
   })
 }
 
@@ -893,7 +898,7 @@ test('each record tab show reads both lists once, looks no Room up, and an uncha
   assert.deepEqual(rowWrites('memoryGroups').map(groups => groups.map(group => group.count)), [[2]])
   await app.dispatch(page, 'selectSegment', dataset({ segment: 'memory' }))
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
-  assert.deepEqual(groupAuthors(page.data.memoryGroups), ['我记的', 'TA 记的'])
+  assert.deepEqual(groupAuthors(page.data.memoryGroups), [undefined, undefined])
   app.hide()
   app.show()
   await app.flush()
@@ -903,9 +908,9 @@ test('each record tab show reads both lists once, looks no Room up, and an uncha
   assert.equal(roomLookups(app), 0)
 })
 
-test('without a new status the tab keeps the Room\'s last pairing, while another Room starts unpaired', async (t) => {
+test('switching rooms clears the prior Room records and loads the new Room without exposing authors', async (t) => {
   const app = setup(t)
-  const memories = [{ _id: 'mine', date: '2026-09-18', note: '', createdByMe: true }]
+  const memories = [{ _id: 'mine', date: '2026-09-18', note: '旧房备注', createdByMe: true }]
   list(app, 'periods').reply({ code: 0, roomStatus: 'paired', data: [] })
   list(app, 'memories').reply({ code: 0, data: memories })
   const page = app.launch(route)
@@ -913,7 +918,7 @@ test('without a new status the tab keeps the Room\'s last pairing, while another
   await app.dispatch(page, 'selectSegment', dataset({ segment: 'memory' }))
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
   await app.flush()
-  assert.deepEqual(groupAuthors(page.data.memoryGroups), ['我记的'], 'same Room: the periods list already said paired')
+  assert.deepEqual(groupAuthors(page.data.memoryGroups), [undefined])
   // This device now holds another Room whose lists bring back no status.
   app.wx.setStorageSync('roomCode', 'ROOM02')
   list(app, 'periods').reply({ code: 0, data: [] })
@@ -924,11 +929,11 @@ test('without a new status the tab keeps the Room\'s last pairing, while another
   list(app, 'memories').reply({ code: 0, roomStatus: 'paired', data: memories })
   await page.onPullDownRefresh()
   await app.flush()
-  assert.deepEqual(groupAuthors(page.data.memoryGroups), ['我记的'])
+  assert.deepEqual(groupAuthors(page.data.memoryGroups), [undefined])
   assert.equal(roomLookups(app), 0)
 })
 
-test('June 12 keeps both Friday memories, authors and editor identities in the six-entry journal', async (t) => {
+test('June 12 keeps both Friday memories and editor identities without exposing authors or legacy notes in the six-entry list', async (t) => {
   const app = setup(t, { now: '2026-06-22T12:00:00+08:00' })
   list(app, 'memories').reply({ code: 0, roomStatus: 'paired', data: [
     { _id: 'may16', date: '2026-05-16' },
@@ -944,8 +949,11 @@ test('June 12 keeps both Friday memories, authors and editor identities in the s
   assert.deepEqual([page.data.memoryCount, page.data.memoryYearCount], [6, 6])
   const [june, may] = page.data.memoryGroups
   assert.deepEqual([june.count, may.count], [4, 2])
-  assert.deepEqual(june.records.map(row => [row._id, row.weekday, row.authorLabel]), [
-    ['jun20', '周六', undefined], ['morning', '周五', '我记的'], ['evening', '周五', 'TA 记的'], ['jun03', '周三', undefined]
+  assert.deepEqual(june.records.map(row => [row._id, row.weekday, row.authorLabel, row.note]), [
+    ['jun20', '周六', undefined, undefined],
+    ['morning', '周五', undefined, undefined],
+    ['evening', '周五', undefined, undefined],
+    ['jun03', '周三', undefined, undefined]
   ])
   const row = allElements(tabTemplate).find(node => node.attrs.bindtap === 'editMemory')
   for (const [item, id, seq] of [[june.records[1], 'morning', '当天第 1\xA0次'], [june.records[2], 'evening', '当天第 2\xA0次']]) {
@@ -958,7 +966,7 @@ test('June 12 keeps both Friday memories, authors and editor identities in the s
   }
 })
 
-test('500-character memory text keeps line breaks while blank rows show a fallback without changing the editor', async (t) => {
+test('legacy memory notes are ignored in the record tab and rows render 日期打点 without 未写正文', async (t) => {
   const app = setup(t, { segment: 'memory' })
   const note = '第一行\n' + 'x'.repeat(496)
   list(app, 'memories').reply({ code: 0, data: [
@@ -970,13 +978,14 @@ test('500-character memory text keeps line breaks while blank rows show a fallba
   await app.flush()
   const [group] = page.data.memoryGroups
   const [long, blank, empty] = group.records
-  assert.deepEqual([long.dayLabel, long.weekday, long.note], ['2025年12月31⁠日', '周三', note])
+  assert.deepEqual([long.dayLabel, long.weekday, long.note], ['2025年12月31⁠日', '周三', undefined])
+  assert.equal(allElements(tabTemplate).some(node => node.classes.includes('memory-note') || node.classes.includes('memory-no-note')), false)
   for (const item of [long, blank, empty]) {
     const data = { ...page.data, group, item }
-    assert.equal(draws(data, node => node.classes.includes('memory-note')), item === long)
-    assert.equal(draws(data, node => node.classes.includes('memory-no-note')), item !== long)
+    assert.equal(draws(data, node => node.classes.includes('memory-sequence')), true)
   }
-  assert.match(tabWxml, /class="memory-no-note">未写正文</)
+  assert.doesNotMatch(tabWxml, /未写正文|共同点滴|memory-no-note|memory-note/)
+  assert.match(tabWxml, /欢乐时光统计/)
   await app.dispatch(page, 'editMemory', dataset({ id: 'empty' }))
   assert.equal(app.currentPage.data.id, 'empty')
   assert.equal(app.currentPage.data.note, undefined)
@@ -996,18 +1005,18 @@ test('memory month cards sort across years, preserve same-day records and match 
   await app.flush()
   let groups = page.data.memoryGroups
   assert.deepEqual(groups.map(group => [group.key, group.title]), [
-    ['2026-10', '2026年10月 · 3 条'], ['2026-09', '2026年9月 · 1 条'], ['2025-12', '2025年12月 · 1 条']
+    ['2026-10', '2026年10月 · 3 次'], ['2026-09', '2026年9月 · 1 次'], ['2025-12', '2025年12月 · 1 次']
   ])
-  assert.equal(groups[0].ariaLabel, '2026年10月，3 条欢乐时光，已展开')
-  assert.equal(draws({ ...page.data, group: groups[1], item: { note: '测试' } }, node => node.classes.includes('memory-note')), false)
-  assert.equal(draws({ ...page.data, group: groups[0], item: { note: '测试' } }, node => node.classes.includes('memory-note')), true)
+  assert.equal(groups[0].ariaLabel, '2026年10月，3 次欢乐时光，已展开')
+  assert.equal(draws({ ...page.data, group: groups[1], item: groups[1].records[0] }, node => node.classes.includes('memory-sequence')), false)
+  assert.equal(draws({ ...page.data, group: groups[0], item: groups[0].records[0] }, node => node.classes.includes('memory-sequence')), true)
   assert.deepEqual(groups[0].records.map(row => [row._id, row.dayLabel]), [['a1', '10月8⁠日'], ['a2', '10月8⁠日'], ['first', '10月1⁠日']])
-  assert.equal(groups[0].records[1].note, '')
+  assert.equal(Object.hasOwn(groups[0].records[1], 'note'), false)
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2025-12' }))
   groups = page.data.memoryGroups
-  assert.equal(draws({ ...page.data, group: groups[0], item: { note: '测试' } }, node => node.classes.includes('memory-note')), true, 'a visited month stays mounted after collapsing')
-  assert.equal(draws({ ...page.data, group: groups[2], item: { note: '测试' } }, node => node.classes.includes('memory-note')), true, 'first expansion mounts this month')
-  assert.equal(draws({ ...page.data, group: groups[1], item: { note: '测试' } }, node => node.classes.includes('memory-note')), false, 'an untouched month stays unmounted')
+  assert.equal(draws({ ...page.data, group: groups[0], item: groups[0].records[0] }, node => node.classes.includes('memory-sequence')), true, 'a visited month stays mounted after collapsing')
+  assert.equal(draws({ ...page.data, group: groups[2], item: groups[2].records[0] }, node => node.classes.includes('memory-sequence')), true, 'first expansion mounts this month')
+  assert.equal(draws({ ...page.data, group: groups[1], item: groups[1].records[0] }, node => node.classes.includes('memory-sequence')), false, 'an untouched month stays unmounted')
   assert.equal(groups[2].records[0].dayLabel, '2025年12月31⁠日')
   const { buildHomeCalendarState } = require('../utils/homeCalendarState')
   const projection = buildHomeCalendarState({ year: 2026, month: 9, today: '2026-10-20', periods: [], memories: records })
@@ -1748,12 +1757,12 @@ test('memory months open only the newest by default, then preserve manual choice
   const page = app.launch(route)
   await app.flush()
   assert.deepEqual(expansion(page), [['2026-09', true], ['2026-08', false], ['2026-07', false], ['2026-06', false], ['2026-05', false]])
-  assert.equal(page.data.memoryGroups[0].ariaLabel, '2026年9月，1 条欢乐时光，已展开')
+  assert.equal(page.data.memoryGroups[0].ariaLabel, '2026年9月，1 次欢乐时光，已展开')
   const june = page.data.memoryGroups[3]
-  assert.equal(june.excerpt, '六月海边 傍晚')
-  assert.equal(june.ariaLabel, '2026年6月，2 条欢乐时光，六月海边 傍晚，已收起')
+  assert.equal(Object.hasOwn(june, 'excerpt'), false)
+  assert.equal(june.ariaLabel, '2026年6月，2 次欢乐时光，已收起')
   assert.equal(Object.hasOwn(june, 'toggleLabel'), false, 'Memory has no visible toggle-label consumer; its ARIA name stays complete')
-  assert.equal(page.data.memoryGroups[4].ariaLabel, '2026年5月，1 条欢乐时光，已收起')
+  assert.equal(page.data.memoryGroups[4].ariaLabel, '2026年5月，1 次欢乐时光，已收起')
   const navigationCount = app.navigation.length
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-06' }))
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
@@ -1762,7 +1771,7 @@ test('memory months open only the newest by default, then preserve manual choice
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2030-01' }))
   assert.equal(app.navigation.length, navigationCount)
   assert.equal(Object.hasOwn(page.data.memoryGroups[3], 'toggleLabel'), false)
-  assert.equal(page.data.memoryGroups[3].ariaLabel, '2026年6月，2 条欢乐时光，已展开')
+  assert.equal(page.data.memoryGroups[3].ariaLabel, '2026年6月，2 次欢乐时光，已展开')
   await app.dispatch(page, 'selectSegment', dataset({ segment: 'period' }))
   await app.dispatch(page, 'selectSegment', dataset({ segment: 'memory' }))
   assert.deepEqual(expansion(page), [['2026-09', true], ['2026-08', false], ['2026-07', false], ['2026-06', true], ['2026-05', false]])
@@ -2040,7 +2049,7 @@ for (const spec of segments) {
 }
 
 for (const attempt of ['cancel', 'failure']) {
-  test('memory month and short folded excerpt survive an edit ' + attempt, async (t) => {
+  test('memory month expansion survives an edit ' + attempt + ' without emitting folded excerpt', async (t) => {
     const app = setup(t, { segment: 'memory' })
     const note = '沿海小路'.repeat(125)
     const records = [{ _id: 'oct', date: '2026-10-01', note }, monthRecords[0]]
@@ -2065,9 +2074,9 @@ for (const attempt of ['cancel', 'failure']) {
     assert.deepEqual(page.data.memoryGroups, before)
     assert.equal(app.cloud.calls.filter(call => call.data.action === 'update').length, attempt === 'failure' ? 1 : 0)
     const folded = page.data.memoryGroups[0]
-    assert.equal(folded.records[0].note, note)
-    assert.equal(folded.excerpt, '沿海小路沿海小路沿海小路沿海小路沿海小路…')
-    assert.equal(folded.ariaLabel, '2026年10月，1 条欢乐时光，' + folded.excerpt + '，已收起')
+    assert.equal(Object.hasOwn(folded.records[0], 'note'), false)
+    assert.equal(Object.hasOwn(folded, 'excerpt'), false)
+    assert.equal(folded.ariaLabel, '2026年10月，1 次欢乐时光，已收起')
   })
 }
 
@@ -2100,9 +2109,9 @@ test('500 records: moving one same-day memory across years survives retry and de
   assert.equal(page.data.memoryLoadFailed, true)
   const destination = () => month('2023-12')
   assert.equal(destination().expanded, true)
-  assert.deepEqual(destination().records.map(row => [row._id, row.note]), [[chosen._id, chosen.note]])
+  assert.deepEqual(destination().records.map(row => [row._id, row.dayLabel]), [[chosen._id, '2023年12月28⁠日']])
   assert.equal(month('2026-09').records.some(row => row._id === chosen._id), false)
-  assert.equal(month('2026-09').records.find(row => row._id === sibling._id).note, sibling.note)
+  assert.equal(month('2026-09').records.some(row => row._id === sibling._id), true)
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2025-01' }))
   assert.equal(month('2025-01').expanded, true)
   list(app, 'memories').reply(listed(memories.map(record => record === chosen ? moved : record), 'paired'))
@@ -2146,7 +2155,8 @@ test('memory add and move expand the saved older month after returning from the 
   await app.flush()
   assert.equal(app.currentPage, page)
   assert.equal(page.data.memoryGroups.at(-1).expanded, true)
-  assert.equal(page.data.memoryGroups.at(-1).records[0].note, '补记的六月')
+  assert.equal(page.data.memoryGroups.at(-1).records[0]._id, 'jun-added')
+  assert.equal(Object.hasOwn(page.data.memoryGroups.at(-1).records[0], 'note'), false)
   await app.dispatch(page, 'toggleMonth', dataset({ key: '2026-09' }))
   await app.dispatch(page, 'editMemory', dataset({ id: 'sep' }))
   await changeEditorDate(app, app.currentPage, 'onDateChange', '2026-05-09')
@@ -2216,7 +2226,7 @@ test('deleting the last memory of a manually folded month clears its stale choic
   assert.deepEqual(expansion(page), [['2026-10', true], ['2026-09', false]])
 })
 
-test('same-day memory rows show chronological sequence labels, recompute across add and delete, keep paired authors, and show 未写正文 for blank notes', async (t) => {
+test('same-day memory rows show chronological sequence labels, recompute across add and delete, and render 日期打点 for single entries without authors or notes', async (t) => {
   const app = setup(t, { segment: 'memory' })
   const NBSP = String.fromCharCode(0x00a0)
   let records = [
@@ -2226,13 +2236,13 @@ test('same-day memory rows show chronological sequence labels, recompute across 
   const page = app.launch(route)
   await app.flush()
 
-  // 同一天仅一条：不带序号，保留作者，无正文走 未写正文 分支
+  // 同一天仅一条：不带序号、不带作者、不带正文，展示「日期打点」
   let rows = page.data.memoryGroups[0].records
   assert.equal(rows.length, 1)
   assert.equal(Object.hasOwn(rows[0], 'sequenceLabel'), false)
-  assert.equal(rows[0].authorLabel, '我记的')
-  assert.equal(draws({ ...page.data, group: page.data.memoryGroups[0], item: rows[0] }, node => node.classes.includes('memory-no-note')), true)
-  assert.equal(draws({ ...page.data, group: page.data.memoryGroups[0], item: rows[0] }, node => node.classes.includes('memory-sequence')), false)
+  assert.equal(Object.hasOwn(rows[0], 'authorLabel'), false)
+  assert.equal(Object.hasOwn(rows[0], 'note'), false)
+  assert.equal(draws({ ...page.data, group: page.data.memoryGroups[0], item: rows[0] }, node => node.classes.includes('memory-sequence')), true)
 
   // 同日新增第二条和第三条：立即按 第 1 次 → 第 2 次 → 第 3 次 正序落位且与刷新后一致
   for (const added of [
@@ -2251,12 +2261,11 @@ test('same-day memory rows show chronological sequence labels, recompute across 
 
   rows = page.data.memoryGroups[0].records
   assert.deepEqual(rows.map(row => [row._id, row.sequenceLabel, row.note, row.authorLabel]), [
-    ['m1', `第 1${NBSP}次`, '', '我记的'],
-    ['m2', `第 2${NBSP}次`, '晚饭', 'TA 记的'],
-    ['m3', `第 3${NBSP}次`, '', '我记的']
+    ['m1', `第 1${NBSP}次`, undefined, undefined],
+    ['m2', `第 2${NBSP}次`, undefined, undefined],
+    ['m3', `第 3${NBSP}次`, undefined, undefined]
   ])
   assert.equal(draws({ ...page.data, group: page.data.memoryGroups[0], item: rows[0] }, node => node.classes.includes('memory-sequence')), true)
-  assert.equal(draws({ ...page.data, group: page.data.memoryGroups[0], item: rows[2] }, node => node.classes.includes('memory-no-note')), true)
 
   // 删去三条里的第一条：剩余两条自动重算为 第 1 次、第 2 次
   await app.dispatch(page, 'editMemory', dataset({ id: 'm1' }))
@@ -2267,11 +2276,11 @@ test('same-day memory rows show chronological sequence labels, recompute across 
   await app.flush()
   rows = page.data.memoryGroups[0].records
   assert.deepEqual(rows.map(row => [row._id, row.sequenceLabel, row.authorLabel]), [
-    ['m2', `第 1${NBSP}次`, 'TA 记的'],
-    ['m3', `第 2${NBSP}次`, '我记的']
+    ['m2', `第 1${NBSP}次`, undefined],
+    ['m3', `第 2${NBSP}次`, undefined]
   ])
 
-  // 再删去一条：仅剩一条时去掉序号，仍保留作者
+  // 再删去一条：仅剩一条时去掉序号，回到单次日期打点
   await app.dispatch(page, 'editMemory', dataset({ id: 'm2' }))
   app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories', id: 'm2' } }).reply({ code: 0 })
   records = records.filter(item => item._id !== 'm2')
@@ -2282,7 +2291,7 @@ test('same-day memory rows show chronological sequence labels, recompute across 
   assert.equal(rows.length, 1)
   assert.equal(rows[0]._id, 'm3')
   assert.equal(Object.hasOwn(rows[0], 'sequenceLabel'), false)
-  assert.equal(rows[0].authorLabel, '我记的')
+  assert.equal(Object.hasOwn(rows[0], 'authorLabel'), false)
 })
 
 function pad(value) {
@@ -2330,10 +2339,11 @@ function memoriesForYears(years, count, longNote) {
 // #317: only display fields and two day numbers per period; all three totals decrease even with rulers.
 // #341: +31 bytes in the loaded patch for durationLabel ("通常持续").
 // #365: period rows omit note & authorLabel, further shrinking cumulative bytes.
+// #367: memory rows omit note, authorLabel & collapsed month excerpt, shrinking cumulative bytes dramatically.
 const byteScenarios = [
-  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 16790, ticketBaselineKiB: 46 },
-  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 52147, ticketBaselineKiB: 141 },
-  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 177459, ticketBaselineKiB: 386 }
+  { title: '一年13+50累计字节', years: [2026], memoryCount: 50, longNote: false, expectedBytes: 13263, ticketBaselineKiB: 46 },
+  { title: '三年39+150累计字节', years: [2024, 2025, 2026], memoryCount: 150, longNote: false, expectedBytes: 41307, ticketBaselineKiB: 141 },
+  { title: '39+300长备注累计字节', years: [2024, 2025, 2026], memoryCount: 300, longNote: true, expectedBytes: 59613, ticketBaselineKiB: 386 }
 ]
 
 for (const scenario of byteScenarios) {

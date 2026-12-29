@@ -19,8 +19,8 @@ async function selectedHome(t) {
 
 function assertRetired({ home, data }, firstPatch) {
   const view = data()
-  const sent = home.setDataCalls.slice(firstPatch).some(patch => JSON.stringify(patch).includes('合成私密标记'))
-  assert.equal(sent, false, 'no Home frame may receive the old Room note')
+  const sent = home.setDataCalls.slice(firstPatch).some(patch => /合成私密标记|example-2/.test(JSON.stringify(patch)))
+  assert.equal(sent, false, 'no Home frame may receive the old Room record')
   assert.equal(view.selectedDayDetail, null)
   assert.equal(view.dayActionsMounted, false)
   assert.equal(view.selectedDate, today)
@@ -64,7 +64,8 @@ test('same-Room browsing opens the selected day and edits the displayed memory w
   const requests = app.cloud.calls.length
   for (const entry of ['day-cell', 'day-summary', 'date-dial']) {
     await tap(entry, entry === 'day-cell' ? { date: chosen } : {})
-    assert.equal(data().selectedDayDetail.memories[0].note, '合成私密标记')
+    assert.equal(data().selectedDayDetail.memories[0].recordId, 'example-2')
+    assert.equal(Object.hasOwn(data().selectedDayDetail.memories[0], 'note'), false)
     if (entry !== 'date-dial') {
       await app.dispatch(app.currentPage, 'closeDayActions')
       await app.advance(200)
@@ -98,7 +99,8 @@ test('a confirmed local memory can still be opened and edited before either list
   await app.dispatch(home, 'onDayTap', cell)
   await app.settle()
   const { memories, revision } = app.rendered(home).selectedDayDetail
-  assert.equal(memories[0].note, record.note)
+  assert.equal(memories[0].recordId, record._id)
+  assert.equal(Object.hasOwn(memories[0], 'note'), false)
   const dataset = { kind: 'memory', id: memories[0].recordId, revision }
   await app.dispatch(home, 'onDayRecordTap', { currentTarget: { dataset } })
   await app.settle()
@@ -144,7 +146,8 @@ for (const roomCode of ['ROOM02', '']) {
       if (['period-detail', 'memory-detail', 'sheet-action'].includes(entry)) {
         await tap('date-dial')
         assert.equal(data().dayActionsPhase, 'open')
-        assert.equal(data().selectedDayDetail.memories[0].note, '合成私密标记')
+        assert.equal(data().selectedDayDetail.memories[0].recordId, 'example-2')
+        assert.equal(Object.hasOwn(data().selectedDayDetail.memories[0], 'note'), false)
       }
       const dataset = queuedDataset(surface, entry)
       app.cloud.when('getMyRoom').reply({ code: 0, room: null })

@@ -54,10 +54,10 @@ test('canvas failures and partial sync leave native summaries, separate readable
       if (partial) {
         assert.equal(queries.length, 0)
         assert.equal(commands.length, 0)
-        assert.match(recap.shareText, /未同步/)
+        assert.match(recap.copyText, /未同步/)
       }
       await tap('copyMonthlyRecap', { revision: recap.revision })
-      assert.deepEqual(app.clipboard, [recap.shareText])
+      assert.deepEqual(app.clipboard, [recap.copyText])
     })
   }
 })
@@ -133,7 +133,8 @@ test('a pending refresh replaces the open vinyl and rejects the earlier canvas q
   assert.ok(commands.length)
   assert.equal(data().monthlyRecap.vinylReady, true)
   assert.deepEqual(data().monthlyRecap.vinyl.hearts, [{ day: 8, count: 1 }])
-  assert.match(data().monthlyRecap.shareText, /更新后/)
+  assert.match(data().monthlyRecap.copyText, /欢乐时光：6月8⁠日，日期打点/)
+  assert.doesNotMatch(data().monthlyRecap.copyText, /更新后/)
   assert.equal(app.cloud.calls.length, 4)
 })
 
@@ -147,7 +148,7 @@ test('the first Home render sends no recap details and opening draws only the vi
   const records = jadeCalendar()
   records.memories[2].note = '私密标记甲'
   const { app, home, commands, queries, canvas, data, open } = await openSurface(t, { records })
-  assert.doesNotMatch(JSON.stringify(home.setDataCalls), /私密标记甲|highlightItems|detailRanges|shareText|vinyl/)
+  assert.doesNotMatch(JSON.stringify(home.setDataCalls), /私密标记甲|highlightItems|detailRanges|copyText|shareText|vinyl/)
   assert.equal(queries.length, 0)
   const storage = structuredClone(app.storage)
   await open()
@@ -158,7 +159,8 @@ test('the first Home render sends no recap details and opening draws only the vi
   assert.equal(canvas.width, Math.round(390 * 510 / 750 * 3))
   assert.equal(canvas.height, canvas.width)
   assert.equal(data().monthlyRecap.vinylReady, true)
-  assert.match(data().monthlyRecap.shareText, /私密标记甲/)
+  assert.match(data().monthlyRecap.copyText, /欢乐时光：6月3⁠日，日期打点/)
+  assert.doesNotMatch(data().monthlyRecap.copyText, /私密标记甲/)
   assert.doesNotMatch(JSON.stringify(commands), /私密标记甲|ROOM01|example-|fillText|strokeText/)
   assert.equal(app.cloud.calls.length, 2)
   assert.deepEqual(app.storage, storage)
@@ -222,28 +224,28 @@ test('vinyl draws one heart anchor with count badges for multi-entry days, scrub
   await surface.app.settle()
   assert.equal(surface.data().monthlyRecap.cursor.index, 2)
   assert.equal(surface.data().monthlyRecap.cursor.status, '12日 · 3 / 14')
-  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`12日，第3条，共14条，欢乐时光：6月12⁠日，第 1${nbsp}次，清晨咖啡`))
+  assert.equal(surface.data().monthlyRecap.cursor.label, `12日，第3条，共14条，欢乐时光：6月12⁠日，第 1${nbsp}次`)
 
   await surface.tap('stepRecap', { step: 1, revision: recap.revision })
   assert.equal(surface.data().monthlyRecap.cursor.index, 3)
   assert.equal(surface.data().monthlyRecap.cursor.status, '12日 · 4 / 14')
-  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`12日，第4条，共14条，欢乐时光：6月12⁠日，第 2${nbsp}次，未写正文`))
+  assert.equal(surface.data().monthlyRecap.cursor.label, `12日，第4条，共14条，欢乐时光：6月12⁠日，第 2${nbsp}次`)
 
   // Scrubbing to 10-entry day 20 lands on 第 1 次, then next steps to 第 2 次
   await surface.home.seekRecap({ revision: recap.revision, day: 20 })
   await surface.app.settle()
   assert.equal(surface.data().monthlyRecap.cursor.index, 4)
   assert.equal(surface.data().monthlyRecap.cursor.status, '20日 · 5 / 14')
-  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`第 1${nbsp}次，第十天首次`))
+  assert.equal(surface.data().monthlyRecap.cursor.label, `20日，第5条，共14条，欢乐时光：6月20⁠日，第 1${nbsp}次`)
 
   await surface.tap('stepRecap', { step: 1, revision: recap.revision })
   assert.equal(surface.data().monthlyRecap.cursor.index, 5)
   assert.equal(surface.data().monthlyRecap.cursor.status, '20日 · 6 / 14')
-  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`第 2${nbsp}次，未写正文`))
+  assert.equal(surface.data().monthlyRecap.cursor.label, `20日，第6条，共14条，欢乐时光：6月20⁠日，第 2${nbsp}次`)
 
   await surface.tap('stepRecap', { step: -1, revision: recap.revision })
   assert.equal(surface.data().monthlyRecap.cursor.index, 4)
-  assert.match(surface.data().monthlyRecap.cursor.label, new RegExp(`第 1${nbsp}次，第十天首次`))
+  assert.equal(surface.data().monthlyRecap.cursor.label, `20日，第5条，共14条，欢乐时光：6月20⁠日，第 1${nbsp}次`)
 
   // Canvas failure still preserves full text recap and sequential stepping across same-day entries
   const fallback = await openSurface(t, { records, failure: 'node' })
@@ -254,8 +256,9 @@ test('vinyl draws one heart anchor with count badges for multi-entry days, scrub
   await fallback.tap('stepRecap', { step: 1, revision: fbRecap.revision })
   await fallback.tap('stepRecap', { step: 1, revision: fbRecap.revision })
   assert.equal(fallback.data().monthlyRecap.cursor.index, 2)
-  assert.match(fallback.data().monthlyRecap.cursor.label, new RegExp(`第 1${nbsp}次，清晨咖啡`))
+  assert.equal(fallback.data().monthlyRecap.cursor.label, `12日，第3条，共14条，欢乐时光：6月12⁠日，第 1${nbsp}次`)
   await fallback.tap('stepRecap', { step: 1, revision: fbRecap.revision })
   assert.equal(fallback.data().monthlyRecap.cursor.index, 3)
-  assert.match(fallback.data().monthlyRecap.cursor.label, new RegExp(`第 2${nbsp}次，未写正文`))
+  assert.equal(fallback.data().monthlyRecap.cursor.label, `12日，第4条，共14条，欢乐时光：6月12⁠日，第 2${nbsp}次`)
+  assert.doesNotMatch(JSON.stringify(fallback.data().monthlyRecap), /清晨咖啡|第十天首次|未写正文/)
 })

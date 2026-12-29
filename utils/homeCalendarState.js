@@ -555,31 +555,22 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
       .map((memory, index) => ({ memory, index }))
       .filter(({ memory }) => isDateString(memory.date) && memory.date === day.date)
       .map(({ memory, index }) => {
-        const authorLabel = recordPresentation.recordAuthorLabel(memory, { paired: roomPaired === true })
         const sequenceLabel = (memorySequences[index] && memorySequences[index].sequenceLabel) || ''
         const dateText = util.formatDisplayDate(memory.date, { today })
-        const rawNote = String(memory.note || '').trim()
-        const isEmptyNote = !rawNote
-        return withAuthorLabel({
+        return {
           key: memoryKeys[index],
           recordId: recordIdentity(memory),
           ...(sequenceLabel ? { sequenceLabel } : {}),
-          isEmptyNote,
-          note: isEmptyNote ? recordPresentation.MEMORY_EMPTY_NOTE : String(memory.note),
           ariaLabel: recordPresentation.memoryEditAriaLabel({
             dateText,
-            sequenceLabel,
-            note: memory.note,
-            authorLabel
+            sequenceLabel
           }),
           deleteAriaLabel: joinAriaParts([
             '删除欢乐时光',
             dateText,
-            sequenceLabel,
-            recordPresentation.recordNoteSummary(memory.note) || recordPresentation.MEMORY_EMPTY_NOTE,
-            authorLabel
+            sequenceLabel
           ])
-        }, authorLabel)
+        }
       })
     const meanings = buildDayMeanings(day).filter(isDayDetailSentence)
 
@@ -625,11 +616,6 @@ function buildPeriodEntry(periods, date, today, { completeOngoing = false } = {}
     url: recordEditRoute.buildPeriodEditUrl(record,
       completeOngoing && decision.reason === 'ongoing' ? { intent: 'complete', today } : undefined)
   }
-}
-
-function withAuthorLabel(row, authorLabel) {
-  if (!authorLabel) return row
-  return { ...row, authorLabel }
 }
 
 function recordIdentity(record) {
@@ -727,11 +713,7 @@ function buildPeriodDetailFingerprint(period, today, range) {
 }
 
 function buildMemoryDetailFingerprint(memory) {
-  return [memory.date || '', normalizeKeyText(memory.note)]
-}
-
-function normalizeKeyText(value) {
-  return value === undefined || value === null ? '' : String(value)
+  return [memory.date || '']
 }
 
 function buildDayMeanings(day = {}) {

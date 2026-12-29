@@ -41,7 +41,7 @@ test('an ongoing arc ends open at today, including a one-day start or a continua
       assert.equal(feb.vinyl.dayCount, day)
       assert.deepEqual(feb.vinyl.arcs, [{ startDay, endDay: day, openEnd: true }])
       assert.match(feb.highlights[0], /进行中/)
-      assert.doesNotMatch(feb.shareText, /整段/)
+      assert.doesNotMatch(feb.copyText, /整段/)
     }
   }
   const june = recap({ periods: [{ startDate: '2026-06-19', status: 'ongoing' }] })

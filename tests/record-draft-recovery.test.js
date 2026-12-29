@@ -192,7 +192,8 @@ test('memory: a late Room repair immediately removes the previous Room from the 
   await app.settle()
   await app.dispatch(home, 'openMonthlyRecap', dataset({ revision: home.data.recapEntryRevision }))
   await app.settle()
-  assert.match(app.rendered(home).monthlyRecap.shareText, /原房间信笺正文/)
+  assert.match(app.rendered(home).monthlyRecap.copyText, /欢乐时光：9月20⁠日，日期打点/)
+  assert.doesNotMatch(app.rendered(home).monthlyRecap.copyText, /原房间信笺正文/)
   const before = app.cloud.calls.length
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
   pending.resolve({ code: -1, errorCode: 'ROOM_ACCESS_DENIED', msg: '无权访问该房间' })

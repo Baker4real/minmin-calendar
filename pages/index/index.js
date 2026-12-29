@@ -1,5 +1,4 @@
 const util = require('../../utils/util')
-const recordPresentation = require('../../utils/recordPresentation')
 const roomRecordsSync = require('../../utils/roomRecordsSync')
 const roomAccessOutcome = require('../../utils/roomAccessOutcome')
 const wxPrompts = require('../../utils/wxPrompts')
@@ -853,11 +852,11 @@ const homePage = withPageVisibility({
   copyMonthlyRecap(e) {
     if (!this.isCurrentRecapRoom()) return
     const recap = this.data.monthlyRecap
-    if (!acceptsPanelTap(this.data.infoSheetPhase, recap, e) || !recap.shareText) return
+    if (!acceptsPanelTap(this.data.infoSheetPhase, recap, e) || !recap.copyText) return
     const token = (this._copyRecapToken || 0) + 1
     this._copyRecapToken = token
     copyTextToClipboard({
-      text: recap.shareText,
+      text: recap.copyText,
       successToast: { title: '已复制小结', icon: 'none' },
       failToast: { title: '复制失败，请重试', icon: 'none' },
       isActive: () => this._copyRecapToken === token && this.data.infoSheetPhase === 'open' &&
@@ -974,8 +973,7 @@ const homePage = withPageVisibility({
     if (!record) return
     this.closeDayActions()
     if (kind === 'memory') {
-      const authorLabel = recordPresentation.recordAuthorLabel(record, { paired: recordsState.roomPaired })
-      wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl(authorLabel ? { ...record, authorLabel } : record) })
+      wx.navigateTo({ url: recordEditRoute.buildMemoryEditUrl(record) })
       return
     }
     wx.navigateTo({ url: recordEditRoute.buildPeriodEditUrl(record) })
@@ -993,12 +991,11 @@ const homePage = withPageVisibility({
     const recordsState = roomRecordsSync.getState()
     const record = recordsState.collections.memories.records.find(item => (item._id || item.id) === recordId)
     if (!record) return
-    const authorLabel = recordPresentation.recordAuthorLabel(record, { paired: recordsState.roomPaired })
     this._confirmationStartedAt = e && e.timeStamp
-    return this.runDayQuickDelete(record, authorLabel)
+    return this.runDayQuickDelete(record)
   },
 
-  async runDayQuickDelete(record, authorLabel) {
+  async runDayQuickDelete(record) {
     const pendingDelete = {
       date: record && record.date ? record.date : '',
       id: record && (record._id || record.id) ? String(record._id || record.id) : ''
@@ -1007,7 +1004,6 @@ const homePage = withPageVisibility({
     try {
       const outcome = await recordCommands.quickDeleteMemory({
         record,
-        authorLabel,
         confirm: confirmation => homepageSheets(this).openConfirmation(confirmation),
         isActive: () => !this.data.pageHidden && !this._unloaded,
         onBusyChange: busy => this.setDayActionBusy(busy)

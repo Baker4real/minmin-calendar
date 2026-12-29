@@ -6,21 +6,27 @@ const recordPresentation = require('../utils/recordPresentation')
 
 const NBSP = String.fromCharCode(0x00a0)
 
-test('recordPresentation owns the record-display surface detached from cycle.js', () => {
-  const movedKeys = [
-    'MEMORY_EMPTY_NOTE',
+test('recordPresentation owns only the structured count/sequence/aria surface and retires author/note helpers', () => {
+  const keptKeys = [
     'formatMemoryCountLabel',
     'deriveMemorySameDaySequence',
     'findMemorySameDaySequence',
-    'recordAuthorLabel',
-    'recordNoteSummary',
     'memoryEditAriaLabel'
   ]
-  for (const key of movedKeys) {
+  const retiredKeys = [
+    'MEMORY_EMPTY_NOTE',
+    'recordAuthorLabel',
+    'recordNoteSummary'
+  ]
+  assert.deepEqual(Object.keys(recordPresentation).sort(), [...keptKeys].sort())
+  for (const key of keptKeys) {
     assert.ok(key in recordPresentation, `recordPresentation exports ${key}`)
     assert.equal(key in cycle, false, `cycle.js no longer exports ${key}`)
   }
-  assert.equal(recordPresentation.MEMORY_EMPTY_NOTE, '未写正文')
+  for (const key of retiredKeys) {
+    assert.equal(key in recordPresentation, false, `recordPresentation retires ${key}`)
+    assert.equal(key in cycle, false, `cycle.js does not export ${key}`)
+  }
 })
 
 test('formatMemoryCountLabel enforces the single same-day count badge threshold (0-1 empty, 2-9 digits, 10+ 9+)', () => {
@@ -43,42 +49,6 @@ test('formatMemoryCountLabel enforces the single same-day count badge threshold 
   ]
   for (const [input, expected] of cases) {
     assert.equal(recordPresentation.formatMemoryCountLabel(input), expected, `count=${String(input)}`)
-  }
-})
-
-test('recordAuthorLabel returns paired author labels only when paired is strictly true and createdByMe is boolean', () => {
-  const cases = [
-    [{ createdByMe: true }, { paired: true }, '我记的'],
-    [{ createdByMe: false }, { paired: true }, 'TA 记的'],
-    [{ createdByMe: true }, { paired: false }, ''],
-    [{ createdByMe: false }, {}, ''],
-    [{ createdByMe: true }, undefined, ''],
-    [{ createdByMe: 'true' }, { paired: true }, ''],
-    [{}, { paired: true }, ''],
-    [null, { paired: true }, '']
-  ]
-  for (const [record, options, expected] of cases) {
-    assert.equal(recordPresentation.recordAuthorLabel(record, options), expected)
-  }
-})
-
-test('recordNoteSummary collapses whitespace to one line and truncates past 20 Unicode characters with ellipsis', () => {
-  const exact20 = '一二三四五六七八九十一二三四五六七八九十'
-  const over20 = `${exact20}多`
-  const emoji21 = `${'🎉'.repeat(20)}✨`
-  const cases = [
-    ['', ''],
-    ['   \n\t  ', ''],
-    [null, ''],
-    [undefined, ''],
-    ['  海边\n  散步\t傍晚  ', '海边 散步 傍晚'],
-    [exact20, exact20],
-    [over20, `${exact20}…`],
-    ['1234567890123456789 extra', '1234567890123456789…'],
-    [emoji21, `${'🎉'.repeat(20)}…`]
-  ]
-  for (const [note, expected] of cases) {
-    assert.equal(recordPresentation.recordNoteSummary(note), expected, `note=${String(note)}`)
   }
 })
 
@@ -139,27 +109,27 @@ test('deriveMemorySameDaySequence and findMemorySameDaySequence derive dynamic s
   assert.deepEqual(recordPresentation.deriveMemorySameDaySequence(null), [])
 })
 
-test('memoryEditAriaLabel joins non-empty parts cleanly with optional sequenceLabel, note summary, and author', () => {
+test('memoryEditAriaLabel joins only edit action, date, and optional sequenceLabel while ignoring legacy note/author fields', () => {
   const cases = [
     [
-      { dateText: '6月12⁠日', note: '散步', authorLabel: '我记的' },
-      '编辑欢乐时光，6月12⁠日，散步，我记的'
+      { dateText: '6月12⁠日' },
+      '编辑欢乐时光，6月12⁠日'
     ],
     [
-      { dateText: '6月12⁠日', sequenceLabel: `第 1${NBSP}次`, note: '散步', authorLabel: '我记的' },
-      `编辑欢乐时光，6月12⁠日，第 1${NBSP}次，散步，我记的`
+      { dateText: '6月12⁠日', sequenceLabel: `第 1${NBSP}次` },
+      `编辑欢乐时光，6月12⁠日，第 1${NBSP}次`
     ],
     [
-      { dateText: '6月12⁠日', sequenceLabel: `第 2${NBSP}次`, note: '   ', authorLabel: 'TA 记的' },
-      `编辑欢乐时光，6月12⁠日，第 2${NBSP}次，TA 记的`
-    ],
-    [
-      { dateText: '6月12⁠日', sequenceLabel: `第 2${NBSP}次`, note: '' },
+      { dateText: '6月12⁠日', sequenceLabel: `第 2${NBSP}次`, note: '散步', authorLabel: '我记的' },
       `编辑欢乐时光，6月12⁠日，第 2${NBSP}次`
     ],
     [
-      { dateText: '6月12⁠日', note: '第一次一起做饭\n结果把锅烧糊了只好叫外卖再看一部电影' },
-      '编辑欢乐时光，6月12⁠日，第一次一起做饭 结果把锅烧糊了只好叫外卖…'
+      { dateText: '6月12⁠日', note: '历史旧正文', authorLabel: 'TA 记的' },
+      '编辑欢乐时光，6月12⁠日'
+    ],
+    [
+      {},
+      '编辑欢乐时光'
     ]
   ]
   for (const [input, expected] of cases) {

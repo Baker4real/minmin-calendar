@@ -152,7 +152,7 @@
     <view wx:if="{{segment === 'memory' || keepMemoryPanel}}" hidden="{{segment !== 'memory'}}" aria-hidden="{{segment !== 'memory'}}" class="record-segment memory-segment {{memoryLoading && !memoryCount ? 'record-skeleton' : 'record-content-reveal'}}">
       <!-- 与周期概览对称：只有成功同步后的数字才作为事实呈现；首次加载与失败保留同高占位。 -->
       <view wx:if="{{memoryLoading || !memoryHasLoaded || memoryCount > 0}}" class="cycle-card memory-overview glass-surface">
-        <view class="overview-heading"><text class="card-label">共同点滴</text></view>
+        <view class="overview-heading"><text class="card-label">欢乐时光统计</text></view>
         <view class="cycle-stats memory-stats">
           <view class="cycle-item">
             <text class="cycle-label">总记录</text>
@@ -197,7 +197,6 @@
           <view class="month-header {{group.expanded ? 'month-header-expanded' : ''}}" bindtap="toggleMonth" data-key="{{group.key}}" aria-role="button" aria-label="{{group.ariaLabel}}" aria-expanded="{{group.expanded}}" hover-start-time="20" hover-stay-time="70" hover-class="month-header-hover">
             <view class="month-header-main">
               <text class="month-header-text">{{group.title}}</text>
-              <text wx:if="{{!group.expanded && group.excerpt}}" class="month-excerpt" aria-hidden="true">{{group.excerpt}}</text>
             </view>
             <view class="ui-icon ui-icon-down ui-icon-24 fold-caret {{group.expanded ? 'fold-caret-expanded' : ''}}" aria-hidden="true"></view>
           </view>
@@ -212,12 +211,8 @@
                   <view class="memory-info">
                     <view class="memory-byline">
                       <view class="memory-heart" aria-hidden="true"></view>
-                      <text wx:if="{{item.sequenceLabel}}" class="memory-sequence">{{item.sequenceLabel}}</text>
-                      <text wx:if="{{item.sequenceLabel && item.authorLabel}}" class="memory-byline-sep" aria-hidden="true">·</text>
-                      <text wx:if="{{item.authorLabel}}" class="memory-author">{{item.authorLabel}}</text>
+                      <text class="memory-sequence{{item.sequenceLabel ? '' : ' memory-sequence-single'}}">{{item.sequenceLabel || '日期打点'}}</text>
                     </view>
-                    <view wx:if="{{item.note}}" class="memory-note">{{item.note}}</view>
-                    <view wx:if="{{!item.note}}" class="memory-no-note">未写正文</view>
                   </view>
                 </view>
                 <view class="ui-icon ui-icon-right ui-icon-24 memory-arrow" aria-hidden="true"></view>

@@ -494,8 +494,8 @@ test('AC2 unified build: monthly recap vinyl 5-item stepping, same-day twin memo
 
   // Verify copy scope disclosure & ARIA before copying
   assert.equal(recap().copyLabel, '复制整月小结')
-  assert.equal(recap().copyScopeHint, '含经期明细和欢乐时光正文')
-  assert.equal(recap().copyAriaLabel, '复制整月小结，含经期明细和欢乐时光正文')
+  assert.equal(recap().copyScopeHint, '含经期明细和欢乐时光打点')
+  assert.equal(recap().copyAriaLabel, '复制整月小结，含经期明细和欢乐时光打点')
 
   // Clipboard failure stays on recap sheet and prompts retry without losing state
   app.respondNext('setClipboardData', new Error('setClipboardData:fail denied'))
@@ -505,14 +505,16 @@ test('AC2 unified build: monthly recap vinyl 5-item stepping, same-day twin memo
   assert.equal(home.data.infoSheetPhase, 'open', 'failed copy keeps recap sheet open')
   assert.equal(app.wx.toasts.at(-1).title, '复制失败，请重试')
 
-  // Retry succeeds and includes off-screen notes, flow, and symptoms
+  // Retry succeeds and includes period flow/symptoms plus structured memory check-ins without leaking legacy notes
   await app.dispatch(home, 'copyMonthlyRecap', { currentTarget: { dataset: { revision: rev } } })
   await app.settle()
   assert.equal(app.clipboard.length, 1)
   assert.match(app.clipboard[0], /^2026年6月小结\n/)
   assert.match(app.clipboard[0], /经量 量多/)
   assert.match(app.clipboard[0], /痛经/)
-  assert.match(app.clipboard[0], /江边看晚霞长文/)
+  assert.match(app.clipboard[0], /欢乐时光：6月12⁠日，第 1\u00a0次/)
+  assert.match(app.clipboard[0], /欢乐时光：6月12⁠日，第 2\u00a0次/)
+  assert.doesNotMatch(app.clipboard[0], /江边看晚霞长文|未写正文/)
   assert.equal(home.data.selectedDate, '2026-06-16', 'recap browsing & copy never alter Home selectedDate')
 
   await app.dispatch(home, 'closeInfoSheet')
