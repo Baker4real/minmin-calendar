@@ -722,24 +722,23 @@ function expectedMarks(session, periods, memories) {
   return homeMarks(buildHomeCalendarState({ year, month: month - 1, periods, memories, today: session.today }))
 }
 
-// Record-tab edit page opened through its entry: saving adds one record and deleting removes it, and each time
-// the app comes back to the record tab.
-async function editRoundTrip(h) {
+// Record-tab edit page opened through its entry: saving adds one pure date-dot record and deleting removes it
+// through the in-app confirmation sheet, returning to the record tab each time.
+export async function editRoundTrip(h) {
   await h.goto(RECORD_TAB, { waitFor: d => d.hasLoaded === true && d.memoryHasLoaded === true })
-  await h.mockWx('showModal', { confirm: true, cancel: false, errMsg: 'showModal:ok' })
   const since = Math.max(0, ...(await h.stubLog()).map(e => e.seq))
   await h.openFrom('addMemory')
-  await h.callMethod('onNoteInput', { detail: { value: '替身保存' } })
   await h.callMethod('save')
   await h.waitForRoute(RECORD_TAB)
   const newId = (JSON.stringify(await h.pageData()).match(/standin-memories-new-\d+/) || [null])[0]
   if (newId) {
     await h.openFrom('editMemory', { currentTarget: { dataset: { id: newId } } })
-    await h.callMethod('delete')
+    await h.tapSelector('.delete-zone .btn-danger', { settle: 0 })
+    await h.until(async () => (await h.pageData()).confirmationPhase === 'open', 3000, 'delete confirmation open')
+    await h.tapSelector('.confirmation-panel .btn-danger', { settle: 0 })
     await h.waitForRoute(RECORD_TAB)
   }
   const stillListed = newId ? JSON.stringify(await h.pageData()).includes(newId) : null
-  await h.restoreWx('showModal')
   const writes = (await h.stubLog()).filter(e => e.seq > since && e.name === 'dataOp' && e.action !== 'list')
   const count = action => writes.filter(e => e.action === action && e.collection === 'memories' && e.outcome === 'ok').length
   return { newId, stillListed, adds: count('add'), removes: count('remove'), otherWrites: writes.length - count('add') - count('remove') }

@@ -71,8 +71,8 @@ export function installStandin(cfg) {
     pendingInit: prev && prev.pendingInit ? prev.pendingInit : null
   }
   var FIELDS = {
-    periods: ['startDate', 'endDate', 'status', 'note', 'duration', 'flow', 'symptoms'],
-    memories: ['date', 'note']
+    periods: ['startDate', 'endDate', 'status', 'duration', 'flow', 'symptoms'],
+    memories: ['date']
   }
   var ok = function (result) { return { result: result } }
   var record = function (entry) {
@@ -82,6 +82,11 @@ export function installStandin(cfg) {
   var pick = function (collection, data) {
     var out = {}
     FIELDS[collection].forEach(function (f) { if (data && Object.prototype.hasOwnProperty.call(data, f)) out[f] = clone(data[f]) })
+    return out
+  }
+  var project = function (collection, doc) {
+    var out = Object.assign({ _id: doc._id }, pick(collection, doc))
+    if (typeof doc.createdByMe === 'boolean') out.createdByMe = doc.createdByMe
     return out
   }
   var sortDesc = function (collection, list) {
@@ -119,19 +124,25 @@ export function installStandin(cfg) {
     }
     var list = state.store[collection]
     var index = list.findIndex(function (r) { return r._id === data.id })
-    // Like cloudfunctions/dataOp, a list answer carries the Room pairing status (waiting / paired).
-    if (data.action === 'list') return ok({ code: 0, data: sortDesc(collection, clone(list)), roomStatus: state.scenario.room })
+    // Like cloudfunctions/dataOp, a list answer carries the Room pairing status (waiting / paired) and omits note.
+    if (data.action === 'list') {
+      return ok({
+        code: 0,
+        data: sortDesc(collection, list).map(function (doc) { return project(collection, doc) }),
+        roomStatus: state.scenario.room
+      })
+    }
     if (data.action === 'add') {
       var added = pick(collection, data.data)
       added._id = 'standin-' + collection + '-new-' + (state.nextId++)
       added.createdByMe = true
       list.unshift(added)
-      return ok({ code: 0, id: added._id, record: clone(added) })
+      return ok({ code: 0, id: added._id, record: project(collection, added) })
     }
     if (data.action === 'update') {
       if (index < 0) return ok({ code: -1, msg: '记录不存在或无权修改', errorCode: 'RECORD_NOT_FOUND' })
       list[index] = Object.assign({}, list[index], pick(collection, data.data))
-      return ok({ code: 0, id: data.id, record: clone(list[index]) })
+      return ok({ code: 0, id: data.id, record: project(collection, list[index]) })
     }
     if (data.action === 'remove') {
       if (index < 0) return ok({ code: -1, msg: '记录不存在或无权删除', errorCode: 'RECORD_NOT_FOUND' })
@@ -418,13 +429,13 @@ export function defaultRecords(today) {
   const day = offset => addDays(today, offset)
   return {
     periods: [
-      { _id: 'standin-period-3', startDate: day(-2), endDate: '', status: 'ongoing', duration: 0, flow: 'normal', symptoms: ['tired'], note: '替身记录', createdByMe: true },
-      { _id: 'standin-period-2', startDate: day(-30), endDate: day(-26), status: 'known-end', duration: 5, flow: 'light', symptoms: [], note: '', createdByMe: false },
-      { _id: 'standin-period-1', startDate: day(-58), endDate: day(-54), status: 'known-end', duration: 5, flow: 'normal', symptoms: ['cramps'], note: '', createdByMe: true }
+      { _id: 'standin-period-3', startDate: day(-2), endDate: '', status: 'ongoing', duration: 0, flow: 'normal', symptoms: ['tired'], createdByMe: true },
+      { _id: 'standin-period-2', startDate: day(-30), endDate: day(-26), status: 'known-end', duration: 5, flow: 'light', symptoms: [], createdByMe: false },
+      { _id: 'standin-period-1', startDate: day(-58), endDate: day(-54), status: 'known-end', duration: 5, flow: 'normal', symptoms: ['cramps'], createdByMe: true }
     ],
     memories: [
-      { _id: 'standin-memory-1', date: day(-3), note: '替身：一起散步', createdByMe: true },
-      { _id: 'standin-memory-2', date: day(-17), note: '替身：看电影', createdByMe: false }
+      { _id: 'standin-memory-1', date: day(-3), createdByMe: true },
+      { _id: 'standin-memory-2', date: day(-17), createdByMe: false }
     ]
   }
 }

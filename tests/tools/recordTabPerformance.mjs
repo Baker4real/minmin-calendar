@@ -54,14 +54,12 @@ export function buildRecords(total, today) {
       status: 'known-end',
       flow: 'normal',
       symptoms: [],
-      note: '',
       createdByMe: index % 2 === 0
     }
   })
   const memories = Array.from({ length: memoryCount }, (_, index) => ({
     _id: `standin-performance-memory-${index}`,
     date: monthDate(today, index % 24, Math.floor(index / 24) % 25 + 1),
-    note: `构造记录 ${index}`,
     createdByMe: index % 2 === 0
   }))
   return { periods, memories }

@@ -8,7 +8,7 @@ intent: "确定个人主体微信小程序合规边界：移除全部自由文�
 
 # ADR-0011: 个人主体合规收敛——零自由文本、零微信分享与中性多端同步
 
-**Status:** Accepted（代码待实现）
+**Status:** Accepted（代码已实现）
 **Date:** 2026-12-29
 
 微信小程序代码审核依据《个人主体未开放类目修改指引说明（社交服务）》判定本项目「涉及用户自行生成内容的发布/分享/交流，属社交范畴，为个人主体小程序未开放类目」。核心触发面由三部分叠加构成：经期与欢乐时光的 500 字自由文本 `<textarea>` 输入及跨用户展示、微信内转发邀请与文件分享接口（`open-type="share"` / `onShareAppMessage` / `wx.showShareMenu` / `wx.shareFileMessage`），以及「两个人的专属空间 / 共享 / 发给 TA / 共同点滴 / 我记的·TA 记的」等社交关系与作者互动语义。
@@ -34,4 +34,13 @@ intent: "确定个人主体微信小程序合规边界：移除全部自由文�
 - **保留双端 6 位同步码机制并全面去社交化**：
   - 保留既有 Room 生命周期云函数（`createRoom` / `joinRoom` / `getMyRoom` / `leaveRoom`）、6 位同步码复制/输入连接、归档恢复与 `waiting`/`paired` 同步状态机制，不影响现有云端数据。
   - 移除界面中全部「我记的 / TA 记的」作者标注与首页 `partnerInvite` 邀请条；保留一次性连接提示槽位并改为中性多端同步文案；全站面向用户文案收敛为中性日历与多端同步工具语言。
-- **静态合规护栏**：`tests/architecture-guardrails.test.js` 将原备注字数上限护栏替换为个人主体合规护栏，静态锁死打包范围内零 `<textarea>`、零微信分享 API、零邀请图与零社交/UGC 残留文案。
+- **静态合规护栏**：`tests/architecture-guardrails.test.js`（Guardrail 7，搭配 `tests/helpers/personalCompliance.js` 与 `tests/helpers/packageFiles.js`）将原备注字数上限护栏替换为个人主体合规护栏，随 `npm run verify` 常驻执行，静态锁死打包范围内零 `<textarea>`、零微信分享 API（`open-type="share"` / `onShareAppMessage` / `onShareTimeline` / `wx.showShareMenu` / `wx.shareFileMessage`）、零邀请图/分享模块与零已退役社交/UGC 残留文案，并附合成违规负控用例。
+
+## Implementation Notes
+
+- **#365（云端无备注投影与经期纯结构化）**：`cloudfunctions/dataOp/roomRecords.js` 客户端投影剔除 `note`、写入静默忽略遗留 `note`（新建写 `''`，更新不覆写库中历史 `note`）；`pages/period/edit/`、`utils/cycle.js`、`utils/recordEditRoute.js`、`utils/recordDraft.js`、`utils/periodMonthGroups.js`、`utils/homeCalendarState.js` 与 `utils/calendarInsights.js` 经期链路去备注、去作者。
+- **#366（欢乐时光日期与 1–9 次打点）**：`pages/memory/edit/` 移除 `<textarea>`、`utils/memoryEditorLayout.js` 及焦点键盘联动，新建模式提供 1–9 次整数步进器，多次保存由 `utils/recordCommands.js` 串行写入独立 `memories` 文档并支持中途失败回写剩余次数与清理原草稿；编辑模式首屏呈现日期选择、只读同日次序提示、归流删除与固定保存。
+- **#367（全站展示与小结去正文去作者）**：`utils/recordPresentation.js` 移除作者标签、备注摘要与「未写正文」常量；首页当日面板、记录页「欢乐时光统计」（月份卡头去 `excerpt`）与本月小结（`copyTitle`/`copyText` 与「打点」范围提示）全面收敛为纯打点语义。
+- **#368（零微信分享与中性多端同步体验）**：删除 `utils/roomShare.js` 与 `images/invite-card.png`；启动首屏、首页与设置页全面移除分享入口并维持 `wx.hideShareMenu()`；首页移除 `partnerInvite` 等待邀请条并保留中性一次性连接提示条 `partnerWelcome`；顶栏已配对读屏名改为「已多端同步」；设置页导出改为白名单裁剪结构化 JSON 直写剪贴板；全站同步与错误文案收敛为中性多端同步工具用语并保留云端旧中文错误原话识别。
+- **#369（个人主体合规静态护栏与负控校验）**：`tests/architecture-guardrails.test.js` 落地 Guardrail 7 与四类合成违规负控单测。
+- **#370（全链路整合与证明对齐）**：`tests/personal-compliance-integration.test.js` 在同一合成双端同步空间夹具上贯通全部 24 条用户故事，并同步对齐离线/运行时证明脚本与全部项目文档。

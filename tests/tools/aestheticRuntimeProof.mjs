@@ -13,6 +13,34 @@ export function verifySettingsSurface(counts, roomStatus) {
   }
 }
 
+export function verifyHomeSurface(home, roomStatus) {
+  if (home.partnerInvites !== 0 || home.shareButtons !== 0) {
+    throw new Error(`unexpected home share/invite surface (${roomStatus}): ${JSON.stringify(home)}`)
+  }
+  if (roomStatus === 'paired') {
+    if (!home.roomPaired || home.pairMarks !== 1 || home.pairedTitles !== 1) {
+      throw new Error(`paired mark missing: ${JSON.stringify(home)}`)
+    }
+    return
+  }
+  if (home.roomPaired || home.pairMarks !== 0) {
+    throw new Error(`waiting mark leaked: ${JSON.stringify(home)}`)
+  }
+}
+
+export function verifyMemoryEditorSurface(memoryEditor) {
+  if (
+    memoryEditor.textareas !== 0 ||
+    memoryEditor.noteInputs !== 0 ||
+    memoryEditor.steppers !== 1 ||
+    memoryEditor.stepButtons !== 2 ||
+    memoryEditor.count !== 1 ||
+    memoryEditor.shareButtons !== 0
+  ) {
+    throw new Error(`unexpected memory editor surface: ${JSON.stringify(memoryEditor)}`)
+  }
+}
+
 async function settingsSurface(h, roomStatus) {
   await h.goto('pages/settings/settings', { waitFor: data => data.roomCodeLoaded && data.roomStatus === roomStatus, settle: 0 })
   const page = await h.page()
@@ -20,7 +48,7 @@ async function settingsSurface(h, roomStatus) {
     preferences: (await page.$$('.settings-preferences')).length,
     groups: (await page.$$('.settings-preferences .settings-group')).length,
     density: (await page.$$('.settings-preferences .density-control')).length,
-    invites: (await page.$$('.settings-share-invite')).length
+    invites: (await page.$$('.settings-share-invite, [open-type="share"]')).length
   }
   verifySettingsSurface(counts, roomStatus)
   return counts
@@ -37,7 +65,7 @@ async function main() {
   const baseRecords = defaultRecords('2026-11-27')
   const records = {
     ...baseRecords,
-    memories: [...baseRecords.memories, { _id: 'standin-old-month', date: '2026-10-10', note: '旧月份构造记录', createdByMe: true }]
+    memories: [...baseRecords.memories, { _id: 'standin-old-month', date: '2026-10-10', createdByMe: true }]
   }
   const confirmLoaded = async h => {
     const loaded = await h.evaluate(function () { return require('utils/__captureProbe.js') })
@@ -54,7 +82,13 @@ async function main() {
       const runtime = await confirmLoaded(h)
       await h.goto('pages/index/index', { settle: 0 })
       let page = await h.page()
-      const home = { roomPaired: (await page.data()).roomPaired, pairMarks: (await page.$$('.nav-pair-mark')).length, pairedTitles: (await page.$$('.nav-title-paired')).length }
+      const home = {
+        roomPaired: (await page.data()).roomPaired,
+        pairMarks: (await page.$$('.nav-pair-mark')).length,
+        pairedTitles: (await page.$$('.nav-title-paired')).length,
+        partnerInvites: (await page.$$('.partner-invite')).length,
+        shareButtons: (await page.$$('[open-type="share"]')).length
+      }
       await h.goto('pages/period/period', { waitFor: data => data.hasLoaded === true && data.memoryHasLoaded === true, settle: 0 })
       page = await h.page()
       const quietPeriodCards = (await page.$$('.month-card.quiet-card')).length
@@ -78,10 +112,16 @@ async function main() {
       const settings = await settingsSurface(h, 'paired')
       await h.goto('pages/memory/edit/edit?date=2026-11-27', { settle: 0 })
       page = await h.page()
-      const input = await page.$('.memory-note-input')
-      const memoryEditorStyle = await input.attribute('style')
+      const memoryEditor = {
+        textareas: (await page.$$('textarea')).length,
+        noteInputs: (await page.$$('.memory-note-input')).length,
+        steppers: (await page.$$('.memory-count-stepper')).length,
+        stepButtons: (await page.$$('.memory-count-btn')).length,
+        count: (await page.data()).count,
+        shareButtons: (await page.$$('[open-type="share"]')).length
+      }
       await confirmLoaded(h)
-      return { runtime, home, quietPeriodCards, totalMemories, mountedBefore, mountedAfter, settings, memoryEditorStyle }
+      return { runtime, home, quietPeriodCards, totalMemories, mountedBefore, mountedAfter, settings, memoryEditor }
     })
     output.paired = result
   }
@@ -95,11 +135,15 @@ async function main() {
       const runtime = await confirmLoaded(h)
       await h.goto('pages/index/index', { settle: 0 })
       const page = await h.page()
-      const roomPaired = (await page.data()).roomPaired
-      const pairMarks = (await page.$$('.nav-pair-mark')).length
+      const home = {
+        roomPaired: (await page.data()).roomPaired,
+        pairMarks: (await page.$$('.nav-pair-mark')).length,
+        partnerInvites: (await page.$$('.partner-invite')).length,
+        shareButtons: (await page.$$('[open-type="share"]')).length
+      }
       const settings = await settingsSurface(h, 'waiting')
       await confirmLoaded(h)
-      return { runtime, roomPaired, pairMarks, settings }
+      return { runtime, roomPaired: home.roomPaired, pairMarks: home.pairMarks, home, settings }
     })
     output.waiting = result
   }
@@ -107,11 +151,11 @@ async function main() {
   writeFileSync(args.out, JSON.stringify(output, null, 2))
   console.log(JSON.stringify(output))
   const { paired, waiting } = output
-  if (!paired.home.roomPaired || paired.home.pairMarks !== 1 || paired.home.pairedTitles !== 1) throw new Error('paired mark missing')
-  if (waiting.roomPaired || waiting.pairMarks !== 0) throw new Error('waiting mark leaked')
+  verifyHomeSurface(paired.home, 'paired')
+  verifyHomeSurface(waiting.home, 'waiting')
   if (paired.quietPeriodCards < 1) throw new Error('period month cards missing')
   if (!(paired.mountedBefore < paired.totalMemories && paired.mountedAfter === paired.totalMemories)) throw new Error('lazy rows did not retain the default month and mount the first expansion')
-  if (!paired.memoryEditorStyle.includes('min-height:')) throw new Error('memory geometry missing')
+  verifyMemoryEditorSurface(paired.memoryEditor)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

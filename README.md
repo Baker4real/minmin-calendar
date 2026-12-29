@@ -7,14 +7,14 @@ intent: "Minmin Calendar"
 
 # Minmin Calendar
 
-Minmin Calendar is a WeChat Mini Program for a private two-person shared calendar. It records period ranges and "happy time" memories in a shared cloud room, then renders them with period markers, memory hearts, prediction ranges, lunar dates, and China public-holiday context.
+Minmin Calendar is a WeChat Mini Program calendar and menstrual-health tracking tool with multi-device cloud sync via a six-character sync code. It records structured period ranges and date/count "happy time" marks (zero free-text UGC, zero WeChat share APIs), then renders them with period markers, memory hearts, prediction ranges, lunar dates, and China public-holiday context.
 
 ## Project Shape
 
 - `app.js`, `app.json`, `app.wxss` - mini program entry: WeChat Cloud initialization, page and tabBar registration, and global styles.
 - `pages/` - one directory per page registered in `app.json`: `index` (首页 tab), `period` (记录 tab, with the Period editor in `edit/`), `memory` (compatibility entry, with the Memory editor in `edit/`), `bind` (Launch screen) and `settings` (设置 tab); `pages/shared/` holds shared WXML templates/fragments and shared WXSS stylesheets.
 - `utils/` - client modules: domain rules and the Calendar projection, Room session and records access, record sync and edit sessions, and wx platform seams.
-- `images/` - tabBar icons, the packaged privacy-safe invite card (`invite-card.png`), and the source-only app icon (`app-icon.png`).
+- `images/` - tabBar icons, the packaged brand ribbon (`brand-ribbon.png`), and the source-only app icon (`app-icon.png`).
 - `cloudfunctions/` - one directory per WeChat Cloud Function: `dataOp` for room-scoped records, the four Room lifecycle functions whose shared source lives in `_shared/`, and `login`.
 - `tests/` - `node:test` suites (`tests/*.test.js`), the WeChat platform harness and test helpers in `tests/helpers/`, fixtures in `tests/fixtures/`, and verification tools in `tests/tools/`.
 - `docs/` - ADRs, specs and plans, the verification log and evidence, DevTools verification and motion notes, and agent workflow guides.
@@ -91,7 +91,7 @@ npm run verify
 
 `npm run verify` 是本地、提交钩子与 CI 的共同入口：先执行根依赖审计，检查 app、pages、utils、cloudfunctions、tests 中的 JavaScript 语法，自动发现全部 `tests/*.test.js`（含真实自动化 SDK 图像兼容回归），再将既有跨日/午夜用例分别放在 UTC 和 Asia/Taipei 子进程中验证，核对 Room artifact，并运行 320/375/430 宽度的坐标命中回归。日期边界回归也可单独用 `npm run test:clock` 定位；两轴都必须执行完全部指定用例，缺失、跳过或进程失败不能算通过。依赖和临时目录不进入语法清单；新增源文件无需维护 README 清单。涉及日历、月度唱片、弹层、编辑页或记录页视觉与文案改动时，收口前另跑 `npm run verify:proofs`（支持 `-- --only <脚本名>`）复核核心离线 Playwright 证明脚本。提交钩子传 `--tracked`：语法和测试清单改从 git 索引取（已跟踪加已暂存的文件），共享工作树里别的会话还没跟踪的文件不进本次提交的检查。
 
-#169 的页面行为测试经 `tests/helpers/miniProgram.js` 这一份微信平台 harness，或 `buildHomeCalendarState` 的纯 projection 表格验证。`tests/test-seam-guardrail.test.js` 随完整测试运行：迁移预算 `BUDGET` 已清空，只保留三处 JS 源码读取例外：Room lifecycle 云函数的部署打包、`tests/cloudfunction-collection-reads.test.js` 对云函数集合读取条数上限的静态检查，以及 `tests/architecture-guardrails.test.js` 对页面隔离、依赖循环、生产死导出、非周期解耦与跨层常量一致性的静态架构护栏检查；WXML/WXSS 设计守卫与既有公开 interface 测试继续保留。harness 同样约束原生确认按钮文案最多四个汉字。
+#169 的页面行为测试经 `tests/helpers/miniProgram.js` 这一份微信平台 harness，或 `buildHomeCalendarState` 的纯 projection 表格验证。`tests/test-seam-guardrail.test.js` 随完整测试运行：迁移预算 `BUDGET` 已清空，只保留三处 JS 源码读取例外：Room lifecycle 云函数的部署打包、`tests/cloudfunction-collection-reads.test.js` 对云函数集合读取条数上限的静态检查，以及 `tests/architecture-guardrails.test.js` 对页面隔离、依赖循环、生产死导出、非周期解耦、跨层常量一致性与个人主体合规护栏（Guardrail 7：上传包内零 `<textarea>`、零微信分享转发属性/接口、零已退役分享模块与邀请图、零高危社交/UGC 残留文案）的静态架构护栏检查；WXML/WXSS 设计守卫与既有公开 interface 测试继续保留。harness 同样约束原生确认按钮文案最多四个汉字。
 
 WXML/WXSS 设计守卫只钉不变量：DESIGN 规定的对比度下限在实际合成底上成立；声明了动画或过渡的选择器在减弱动效下有覆盖，且覆盖在层叠里排在声明之后，状态通道在减弱动效下仍看得出；十六进制颜色只取 DESIGN.md 色板，玫瑰实色填充和页面里的金色只经 token，渐变填充和阴影色只用登记过的；一次性动效的时长与曲线只经共享 token，JS 里的时长常量与对应的样式 token 一致；已退役的缓动、token 和符号不再出现；DESIGN 写明的预算类上限；读屏语义（可点元素的角色与读屏名、选中与禁用状态、弹层的读屏边界）；可点控件带自己的 hover-class，并和 `:active` 写在同一条规则里，按压缩放落在 DESIGN 登记的区间内；登记的触控目标不低于下限。纯视觉调整让钉字面量的断言变红时，删掉该断言，不改数字；变红的是上述不变量时，改样式。把下限写成相等的断言改成下限比较；其余护栏文件随改随删，不做一次性清理。护栏和其他直接读取 WXML / WXSS 的检查会先展开共享 `@import`、`include` 与 `import` / `template`，再按同一套规则判定；对 `<page-meta>`、`<navigation-bar>` 等要求页面直接顶层节点的微信组件，同时以 `tests/sourceFiles.js` 的 `readRaw` 校验未展开的原始 `.wxml`（如 `tests/bottom-sheet-family.test.js`）。
 

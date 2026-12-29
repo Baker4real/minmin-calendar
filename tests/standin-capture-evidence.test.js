@@ -490,3 +490,150 @@ test('standin dataOp stub emits structured RECORD_NOT_FOUND for missing update a
     })
   }
 })
+
+test('standin dataOp stub strips note from list/add/update projections while silently ignoring legacy note input', async t => {
+  const stub = await loadModule('tests/tools/standinStub.mjs')
+  const originalWx = global.wx
+  t.after(() => { global.wx = originalWx })
+
+  let realCloud = {}
+  const mockWx = {}
+  Object.defineProperty(mockWx, 'cloud', {
+    get: () => realCloud,
+    set: value => { realCloud = value },
+    configurable: true,
+    enumerable: true
+  })
+  global.wx = mockWx
+
+  const defaults = stub.defaultRecords('2026-06-22')
+  for (const record of [...defaults.periods, ...defaults.memories]) {
+    assert.equal(Object.hasOwn(record, 'note'), false, 'defaultRecords should stay pure structured without note')
+  }
+
+  const legacyFixture = {
+    periods: [
+      { _id: 'standin-period-leg', startDate: '2026-06-01', endDate: '2026-06-05', status: 'known-end', duration: 5, flow: 'normal', symptoms: ['tired'], note: '遗留经期备注', createdByMe: true }
+    ],
+    memories: [
+      { _id: 'standin-memory-leg', date: '2026-06-12', note: '遗留欢乐时光正文', createdByMe: false }
+    ]
+  }
+  const scenario = stub.resolveScenario({ room: 'paired', records: legacyFixture, latencyMs: 0 }, '2026-06-22')
+  stub.installStandin({
+    token: 'standin-no-note-test',
+    ctxId: 'ctx-no-note',
+    pid: process.pid,
+    scenario: stub.stubConfig(scenario)
+  })
+
+  const listedPeriods = await global.wx.cloud.callFunction({
+    name: 'dataOp',
+    data: { action: 'list', collection: 'periods', roomCode: stub.FAKE_ROOM_CODE }
+  })
+  assert.equal(listedPeriods.result.code, 0)
+  assert.equal(Object.hasOwn(listedPeriods.result.data[0], 'note'), false)
+
+  const listedMemories = await global.wx.cloud.callFunction({
+    name: 'dataOp',
+    data: { action: 'list', collection: 'memories', roomCode: stub.FAKE_ROOM_CODE }
+  })
+  assert.equal(listedMemories.result.code, 0)
+  assert.equal(Object.hasOwn(listedMemories.result.data[0], 'note'), false)
+
+  const added = await global.wx.cloud.callFunction({
+    name: 'dataOp',
+    data: { action: 'add', collection: 'memories', roomCode: stub.FAKE_ROOM_CODE, data: { date: '2026-06-18', note: '旧客户端传入备注' } }
+  })
+  assert.equal(added.result.code, 0)
+  assert.equal(added.result.record.date, '2026-06-18')
+  assert.equal(Object.hasOwn(added.result.record, 'note'), false)
+
+  const updated = await global.wx.cloud.callFunction({
+    name: 'dataOp',
+    data: { action: 'update', collection: 'memories', roomCode: stub.FAKE_ROOM_CODE, id: added.result.id, data: { date: '2026-06-19', note: '不应透出' } }
+  })
+  assert.equal(updated.result.code, 0)
+  assert.equal(updated.result.record.date, '2026-06-19')
+  assert.equal(Object.hasOwn(updated.result.record, 'note'), false)
+})
+
+test('standin editRoundTrip saves date-only memory without onNoteInput and deletes via in-app confirmation sheet', async () => {
+  const { editRoundTrip } = await loadModule('tests/tools/standinSession.mjs')
+  assert.equal(typeof editRoundTrip, 'function')
+
+  const calls = []
+  let confirmationPhase = 'closed'
+  const log = []
+  const records = new Set()
+  const harness = {
+    async goto(route) { calls.push(['goto', route]) },
+    async stubLog() { return log },
+    async openFrom(method, arg) { calls.push(['openFrom', method, arg || null]) },
+    async callMethod(method, arg) {
+      calls.push(['callMethod', method, arg || null])
+      assert.notEqual(method, 'onNoteInput', 'editRoundTrip must not call retired onNoteInput')
+      assert.notEqual(method, 'delete', 'editRoundTrip must tap in-app delete button rather than hanging callMethod')
+      if (method === 'save') {
+        records.add('standin-memories-new-1')
+        log.push({ seq: log.length + 1, name: 'dataOp', action: 'add', collection: 'memories', outcome: 'ok' })
+      }
+    },
+    async tapSelector(selector) {
+      calls.push(['tapSelector', selector])
+      if (selector === '.delete-zone .btn-danger') confirmationPhase = 'open'
+      if (selector === '.confirmation-panel .btn-danger') {
+        confirmationPhase = 'closed'
+        records.delete('standin-memories-new-1')
+        log.push({ seq: log.length + 1, name: 'dataOp', action: 'remove', collection: 'memories', outcome: 'ok' })
+      }
+    },
+    async until(predicate) { assert.equal(await predicate(), true) },
+    async pageData() { return { confirmationPhase, ids: [...records] } },
+    async waitForRoute(route) { calls.push(['waitForRoute', route]) },
+    async mockWx() { throw new Error('editRoundTrip must not mock wx.showModal for in-app delete confirmation') },
+    async restoreWx() { throw new Error('editRoundTrip must not restore unmocked wx.showModal') }
+  }
+
+  const result = await editRoundTrip(harness)
+  assert.deepEqual(result, {
+    newId: 'standin-memories-new-1',
+    stillListed: false,
+    adds: 1,
+    removes: 1,
+    otherWrites: 0
+  })
+  assert.ok(calls.some(entry => entry[0] === 'tapSelector' && entry[1] === '.delete-zone .btn-danger'))
+  assert.ok(calls.some(entry => entry[0] === 'tapSelector' && entry[1] === '.confirmation-panel .btn-danger'))
+})
+
+test('aestheticRuntimeProof surface validators enforce zero textarea/invite/share and structured memory stepper', async () => {
+  const { verifyHomeSurface, verifyMemoryEditorSurface } = await loadModule('tests/tools/aestheticRuntimeProof.mjs')
+  assert.equal(typeof verifyHomeSurface, 'function')
+  assert.equal(typeof verifyMemoryEditorSurface, 'function')
+
+  verifyHomeSurface({ roomPaired: true, pairMarks: 1, pairedTitles: 1, partnerInvites: 0, shareButtons: 0 }, 'paired')
+  verifyHomeSurface({ roomPaired: false, pairMarks: 0, partnerInvites: 0, shareButtons: 0 }, 'waiting')
+  for (const broken of [
+    [{ roomPaired: true, pairMarks: 0, pairedTitles: 1, partnerInvites: 0, shareButtons: 0 }, 'paired'],
+    [{ roomPaired: true, pairMarks: 1, pairedTitles: 1, partnerInvites: 1, shareButtons: 0 }, 'paired'],
+    [{ roomPaired: false, pairMarks: 0, partnerInvites: 1, shareButtons: 0 }, 'waiting'],
+    [{ roomPaired: false, pairMarks: 0, partnerInvites: 0, shareButtons: 1 }, 'waiting'],
+    [{ roomPaired: true, pairMarks: 1, partnerInvites: 0, shareButtons: 0 }, 'waiting']
+  ]) {
+    assert.throws(() => verifyHomeSurface(broken[0], broken[1]))
+  }
+
+  const cleanMemory = { textareas: 0, noteInputs: 0, steppers: 1, stepButtons: 2, count: 1, shareButtons: 0 }
+  verifyMemoryEditorSurface(cleanMemory)
+  for (const patch of [
+    { textareas: 1 },
+    { noteInputs: 1 },
+    { steppers: 0 },
+    { stepButtons: 1 },
+    { count: 2 },
+    { shareButtons: 1 }
+  ]) {
+    assert.throws(() => verifyMemoryEditorSurface({ ...cleanMemory, ...patch }))
+  }
+})
