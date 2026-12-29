@@ -355,13 +355,15 @@ test('record groups use accessible grid folds, rotating vector carets, pressed m
   }
 })
 
-test('memory editor uses a clickable journal date letter and a 280rpx placeholder writing well', () => {
+test('memory editor uses a clickable journal date letter and a structured 1-9 count stepper without free-text inputs', () => {
   const raw = readRawPageFile('pages/memory/edit/edit.wxml')
   const wxml = readPageFile('pages/memory/edit/edit.wxml')
   const wxss = readPageFile('pages/memory/edit/edit.wxss')
   assert.match(raw, /journal: true/)
   assert.match(raw, /displayValue: dateJournalLabel/)
   assert.doesNotMatch(raw, /<text class="form-label">(?:日期|内容)<\/text>/)
+  assert.match(raw, /<text class="form-label">记录次数<\/text>/)
+  assert.doesNotMatch(wxml, /<textarea\b|<input\b|noteCountText|noteFocused|record-author|记下想留住的小事/)
   const letter = /<view [^>]*class="form-picker form-control[^"]*memory-date-letter[^"]*"[^>]*bindtap="\{\{tapHandler\}\}"[^>]*>/.exec(wxml)
   assert.ok(letter, 'the whole journal letter opens the existing date panel')
   assert.match(letter[0], /aria-role="button"/)
@@ -369,41 +371,18 @@ test('memory editor uses a clickable journal date letter and a 280rpx placeholde
   assert.match(wxml, /class="brand-ribbon" aria-hidden="true"/)
   assert.match(wxml, /class="memory-date-value">\{\{value \? letter\.monthDay\(value\) : placeholder\}\}<\/text>/)
   assert.match(wxml, /class="memory-date-action">改日期<\/text>/)
-  assert.match(wxml, /placeholder="记下想留住的小事…"/)
-  assert.doesNotMatch(wxml, /记下今天想留住的小事/)
-  const diary = /\.memory-note-input\s*\{([^}]*)\}/.exec(wxss)
-  assert.ok(diary, 'the writing well keeps its own minimum height')
-  assert.match(diary[1], /min-height:\s*280rpx/)
-  assert.match(raw, /aria-label="欢乐时光内容"/)
+  assert.match(wxml, /bindtap="decreaseCount"/)
+  assert.match(wxml, /bindtap="increaseCount"/)
+  assert.match(wxml, /\{\{count\}\} 次/)
+  assert.match(wxml, /只记录日期与次数，不存文字内容/)
+  assert.match(wxml, /\{\{memorySequenceNotice\}\}/)
+  const stepperBtn = /\.memory-count-btn\s*\{([^}]*)\}/.exec(wxss)
+  assert.ok(stepperBtn, 'memory stepper buttons define touch-floor styles')
+  assert.match(stepperBtn[1], /min-width:\s*88rpx/)
+  assert.match(stepperBtn[1], /min-height:\s*88rpx/)
 })
 
-test('the auto-height memory textarea uses the viewport-dependent minimum from the editor', async () => {
-  const raw = readRawPageFile('pages/memory/edit/edit.wxml')
-  const field = wxmlOpeningTags(raw).find(tag => tag.tag === 'textarea' && tag.classes.includes('memory-note-input'))
-  assert.ok(field?.attrs.style, 'the writing well must receive its calculated minimum')
-  assert.match(raw, /<textarea\b[^>]*\sauto-height(?=\s|\/?>)/)
-  const heights = []
-  for (const windowHeight of [667, 844]) {
-    const app = createMiniProgram({ windowInfo: { windowWidth: 375, windowHeight } })
-    try {
-      const editor = app.launch('/pages/memory/edit/edit')
-      await app.settle()
-      const data = app.rendered(editor)
-      const style = renderWxmlAttribute(field.attrs.style, data)
-      const minimum = /(?:^|;)\s*min-height:\s*([\d.]+)px\s*(?:;|$)/.exec(style)
-      assert.ok(minimum, `expected a pixel minimum on the textarea, got ${style}`)
-      heights.push(Number(minimum[1]))
-      assert.equal(heights.at(-1), data.noteMinHeightPx)
-    } finally { app.teardown() }
-  }
-  assert.ok(heights[1] > heights[0] && heights[0] >= 140, `writing well did not grow: ${heights}`)
-})
-
-test('existing memory editor shortens the initial writing well so delete fits on the first screen while keeping the 280rpx floor', async () => {
-  const raw = readRawPageFile('pages/memory/edit/edit.wxml')
-  const field = wxmlOpeningTags(raw).find(tag => tag.tag === 'textarea' && tag.classes.includes('memory-note-input'))
-  assert.ok(field?.attrs.style, 'the writing well must receive its calculated minimum')
-  assert.match(raw, /<textarea\b[^>]*\sauto-height(?=\s|\/?>)/)
+test('memory editor distinguishes new count stepper from edit same-day sequence notice across viewports', async () => {
   const viewports = [
     { windowWidth: 320, windowHeight: 568, screenHeight: 568, statusBarHeight: 20, safeArea: { top: 20, bottom: 568 } },
     { windowWidth: 375, windowHeight: 667, screenHeight: 667, statusBarHeight: 20, safeArea: { top: 20, bottom: 667 } },
@@ -417,48 +396,30 @@ test('existing memory editor shortens the initial writing well so delete fits on
       const createPage = app.launch('/pages/memory/edit/edit?date=2026-09-12')
       await app.settle()
       const createData = app.rendered(createPage)
+      assert.equal(createData.isEdit, false)
+      assert.equal(createData.count, 1)
+      assert.equal(createData.note, undefined)
 
-      app.wx.navigateTo({ url: '/pages/memory/edit/edit?id=existing&date=2026-09-12&note=%E7%9F%AD%E6%AD%A3%E6%96%87&authorLabel=TA%20%E8%AE%B0%E7%9A%84' })
+      app.wx.navigateTo({ url: '/pages/memory/edit/edit?id=existing&date=2026-09-12' })
       await app.settle()
       const editData = app.rendered(app.currentPage)
-      const style = renderWxmlAttribute(field.attrs.style, editData)
-      const minimum = /(?:^|;)\s*min-height:\s*([\d.]+)px\s*(?:;|$)/.exec(style)
-      assert.ok(minimum, `expected pixel min-height at ${windowInfo.windowWidth}px, got ${style}`)
-      assert.equal(Number(minimum[1]), editData.noteMinHeightPx)
       assert.equal(editData.isEdit, true)
-      const floorPx = Math.round(280 * windowInfo.windowWidth / 750 * 100) / 100
-      assert.ok(editData.noteMinHeightPx >= floorPx, `${windowInfo.windowWidth}px edit min-height ${editData.noteMinHeightPx} < ${floorPx}`)
-      assert.ok(
-        editData.noteMinHeightPx < createData.noteMinHeightPx,
-        `${windowInfo.windowWidth}px edit min-height (${editData.noteMinHeightPx}) must be shorter than create (${createData.noteMinHeightPx})`
-      )
+      assert.equal(editData.count, undefined)
+      assert.equal(editData.memorySequenceNotice, '单次日期打点')
+      assert.equal(editData.note, undefined)
     } finally { app.teardown() }
   }
 })
 
-test('memory journal letter and writing well rest directly on the premium card', () => {
+test('memory journal date letter rests directly on the premium card with silent footer threads', () => {
   const rules = parseWxssRules(readRawPageFile('pages/memory/edit/edit.wxss'))
   const letter = rules.find(rule => rule.selectors.includes('.memory-date-letter'))
-  const note = rules.find(rule => rule.selectors.includes('.memory-note-input'))
   assert.ok(letter, 'the journal date has a local letter treatment')
-  assert.ok(note, 'the writing well has a local letter treatment')
-
-  for (const [selector, rule] of [['date letter', letter], ['writing well', note]]) {
-    assert.equal(rule.decls.background, 'transparent', `${selector} has no independent dark fill at rest`)
-    assert.equal(rule.decls['border-color'], 'transparent', `${selector} has no visible hard frame at rest`)
-    assert.equal(rule.decls['box-shadow'], 'none', `${selector} has no inset well shadow at rest`)
-  }
+  assert.equal(letter.decls.background, 'transparent', 'date letter has no independent dark fill at rest')
+  assert.equal(letter.decls['border-color'], 'transparent', 'date letter has no visible hard frame at rest')
+  assert.equal(letter.decls['box-shadow'], 'none', 'date letter has no inset well shadow at rest')
   assert.equal(letter.decls['border-bottom-color'], 'rgba(255,255,255,0.08)', 'the date letter keeps only its 1px 8% white separator')
   assert.equal(letter.decls['border-radius'], '0', 'the date letter does not read as a nested card')
-  assert.equal(note.decls['min-height'], '280rpx', 'the writing well floor stays intact')
-})
-
-test('memory letter feedback lights rose without restoring nested wells', () => {
-  const rules = parseWxssRules(readRawPageFile('pages/memory/edit/edit.wxss'))
-  const focused = rules.find(rule => rule.selectors.includes('.form-control.form-control-focused'))
-  assert.ok(focused, 'memory reuses the registered local focus selector')
-  assert.equal(focused.decls.background, 'rgba(10,27,27,0.12)', 'focus adds only a faint jade writing surface')
-  assert.equal(focused.decls['box-shadow'], '0 0 0 4rpx rgba(255,171,159,0.14)', 'focus keeps the soft outer rose glow without an inset shadow')
 
   const threads = rules.find(rule => rule.selectors.includes('.memory-letter-threads'))
   assert.ok(threads, 'memory letter keeps its footer silk threads rule')
@@ -480,7 +441,7 @@ test('memory letter feedback lights rose without restoring nested wells', () => 
   }
 })
 
-test('record edit pages isolate delete loading, constrain period dates, and cap notes', () => {
+test('record edit pages isolate delete loading, constrain period dates, and contain zero textareas', () => {
   const periodEditWxml = readPageFile('pages/period/edit/edit.wxml')
   const memoryEditWxml = readPageFile('pages/memory/edit/edit.wxml')
 
@@ -501,10 +462,10 @@ test('record edit pages isolate delete loading, constrain period dates, and cap 
   assert.match(periodEditWxml, /bindtap="\{\{tapHandler\}\}"/)
   assert.match(readRawPageFile('pages/period/edit/edit.wxml'), /tapHandler: 'selectStatus'[\s\S]*ariaLabel: '经期状态 ' \+ item\.label/)
   assert.doesNotMatch(periodEditWxml, /<textarea\b|maxlength="500"/)
-  assert.match(memoryEditWxml, /maxlength="500"/)
+  assert.doesNotMatch(memoryEditWxml, /<textarea\b|maxlength="500"/)
 })
 
-test('record edit templates use action titles and the required form structure without period author or note', () => {
+test('record edit templates use action titles and structured form controls without author or note', () => {
   const periodWxml = readPageFile('pages/period/edit/edit.wxml')
   const periodRawWxml = readRawPageFile('pages/period/edit/edit.wxml')
   const memoryWxml = readPageFile('pages/memory/edit/edit.wxml')
@@ -514,9 +475,8 @@ test('record edit templates use action titles and the required form structure wi
   for (const wxml of [periodWxml, memoryWxml]) {
     assert.match(wxml, /<text class="nav-title-text">\{\{title\}\}<\/text>/)
     assert.doesNotMatch(wxml, /新增经期|新增欢乐时光/)
+    assert.doesNotMatch(wxml, /record-author|authorLabel|<textarea\b|<input\b/)
   }
-  assert.doesNotMatch(periodWxml, /record-author|authorLabel/)
-  assert.match(memoryWxml, /<view wx:if="\{\{authorLabel\}\}" class="record-author">\{\{authorLabel\}\}<\/view>/)
 
   const cards = [...periodWxml.matchAll(/<view class="premium-card glass-surface(?: optional-card)?">/g)]
   assert.equal(cards.length, 2, 'period required and optional fields live in two cards')
@@ -539,21 +499,21 @@ test('record edit templates use action titles and the required form structure wi
   assert.match(periodRawWxml, /ariaLabel: '经期状态 ' \+ item\.label \+ '，' \+ item\.hint/)
   assert.match(periodRawWxml, /placeholder: '选择结束日期'[\s\S]*ariaLabel: endDate \? '结束日期，' \+ endDateLabel \+ '，点按修改' : '结束日期，还没选，点按选择'/)
 
-  assert.doesNotMatch(memoryWxml, /<text class="form-label">(?:日期|内容)<\/text>/)
-  assert.match(memoryWxml, /<textarea[^>]*aria-label="欢乐时光内容"/)
-  assert.doesNotMatch(memoryWxml, /<text class="form-label">备注<\/text>|aria-label="备注"/)
+  assert.doesNotMatch(memoryWxml, /<text class="form-label">(?:日期|内容|备注)<\/text>/)
+  assert.match(memoryWxml, /<text class="form-label">记录次数<\/text>/)
 })
 
 test('record edit templates keep fields and delete locked while saving', () => {
   const periodEditWxml = readPageFile('pages/period/edit/edit.wxml')
   const memoryEditWxml = readPageFile('pages/memory/edit/edit.wxml')
 
-  // 保存进行中：日期字段带 disabled 类与 aria-disabled；经期页无 textarea，欢乐时光备注输入保留原生 disabled。
-  for (const [wxml, dateFields, textareas] of [[periodEditWxml, 2, 0], [memoryEditWxml, 1, 1]]) {
+  for (const [wxml, dateFields] of [[periodEditWxml, 2], [memoryEditWxml, 1]]) {
     const lockedDates = wxml.match(/class="form-picker[^"]*"[^>]*aria-disabled="\{\{saving\}\}"/g) || []
     assert.equal(lockedDates.length, dateFields, 'every date field is disabled while saving')
-    assert.equal((wxml.match(/<textarea[^>]*disabled="\{\{saving\}\}"/g) || []).length, textareas)
+    assert.equal((wxml.match(/<textarea\b/g) || []).length, 0)
   }
+  assert.match(memoryEditWxml, /aria-disabled="\{\{count <= 1 \|\| saving\}\}"/)
+  assert.match(memoryEditWxml, /aria-disabled="\{\{count >= 9 \|\| saving\}\}"/)
   for (const wxml of [periodEditWxml, memoryEditWxml]) {
     assert.match(wxml, /wx:if="\{\{isEdit && !deleting && !saving && !submitted\}\}"[^>]*bindtap="delete"/)
   }
@@ -566,33 +526,22 @@ test('record edit templates keep fields and delete locked while saving', () => {
   assert.equal(chipInvocations.length, 3, 'all three chip groups pass the saving state')
 })
 
-test('period edit has no free-text input while memory keeps its 500-char textarea until #366', () => {
+test('neither period edit nor memory edit contains any free-text input', () => {
   const periodEditWxml = readPageFile('pages/period/edit/edit.wxml')
   const memoryEditWxml = readPageFile('pages/memory/edit/edit.wxml')
 
   assert.doesNotMatch(periodEditWxml, /<textarea\b|<input\b/)
-  assert.match(memoryEditWxml, /<textarea[^>]*maxlength="500"[^>]*auto-height/)
-  assert.doesNotMatch(memoryEditWxml, /<input[^>]*aria-label="备注"/)
+  assert.doesNotMatch(memoryEditWxml, /<textarea\b|<input\b/)
 })
 
-test('memory textarea exposes keyboard completion, saving opacity, and a roomy diary until #366', () => {
-  const wxml = readPageFile('pages/memory/edit/edit.wxml')
-  const textarea = /<textarea[^>]*>/.exec(wxml)?.[0]
-  assert.ok(textarea, 'pages/memory/edit/edit.wxml has a note textarea')
-  assert.match(textarea, /show-confirm-bar="\{\{true\}\}"/)
-  assert.match(textarea, /disabled="\{\{saving\}\}"/)
-  assert.match(textarea, /aria-disabled="\{\{saving\}\}"/)
-  assert.match(textarea, /saving \? ' disabled' : ''/)
-
+test('memory stepper exposes disabled visual state, 88rpx touch floor, and reduced-motion override', () => {
   const memoryWxss = readPageFile('pages/memory/edit/edit.wxss')
-  const disabled = /\.form-input\.disabled\s*\{([^}]*)\}/.exec(memoryWxss)
-  assert.ok(disabled, 'the shared textarea disabled state is visible')
-  assert.match(disabled[1], /opacity:\s*0\.5/)
+  const disabled = /\.memory-count-btn\.disabled\s*\{([^}]*)\}/.exec(memoryWxss)
+  assert.ok(disabled, 'stepper disabled state is visible')
+  assert.match(disabled[1], /opacity:\s*0\.45/)
   assert.match(disabled[1], /pointer-events:\s*none/)
-
-  const diary = /\.memory-note-input\s*\{([^}]*)\}/.exec(memoryWxss)
-  assert.ok(diary, 'memory gives the diary textarea its own minimum height')
-  assert.match(diary[1], /min-height:\s*280rpx/)
+  const reduced = memoryWxss.slice(memoryWxss.indexOf('@media (prefers-reduced-motion: reduce)'))
+  assert.ok(reduced.includes('.memory-count-btn'), 'stepper buttons have a reduced-motion override')
 })
 
 // 日期错误常驻在所属字段的 picker 下方，同时并进带当前显示值的 picker 读屏名；

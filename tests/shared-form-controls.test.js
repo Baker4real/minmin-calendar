@@ -51,9 +51,9 @@ test('both edit pages import shared form, notice, and fixed-action rules from on
   const sharedRules = parseWxssRules(readSource(path.join(repoRoot, sharedPath), 'utf8'))
   const selectors = [
     '.form-item', '.form-item:last-child', '.form-label', '.form-label-row',
-    '.form-label-row .form-label', '.note-count', '.form-picker',
+    '.form-label-row .form-label', '.form-picker',
     '.form-picker-arrow', '.form-picker:active', '.form-picker.disabled',
-    '.form-input', '.form-input.disabled', '.input-placeholder',
+    '.input-placeholder',
     '.micro-notice', '.micro-notice-text', '.micro-notice-action',
     '.draft-notice', '.draft-discard', '.draft-discard:active', '.start-date-owner-action',
     '.btns', '.record-actions-fixed', '.record-actions-fixed .btns',
@@ -99,11 +99,10 @@ test('room-code and edit inputs share box structure and focus timing while modif
   assert.match(readRaw('pages/shared/form-controls.wxml'), /class="form-picker form-control\{\{focused \? ' form-control-focused' : ''\}\}\{\{saving/)
   assert.match(readRaw('pages/bind/bind.wxml'), /class="code-input form-control\s/)
   assert.doesNotMatch(readRaw('pages/period/edit/edit.wxml'), /<textarea\b|form-input|noteFocused/, 'period edit has no free-text input')
-  assert.match(readRaw('pages/memory/edit/edit.wxml'), /class="form-input(?: memory-note-input)? form-control\{\{noteFocused/)
+  assert.doesNotMatch(readRaw('pages/memory/edit/edit.wxml'), /<textarea\b|form-input|noteFocused|record-author|memory-note-/, 'memory edit has no free-text input or author badge')
 
   for (const [file, selector] of [
     ['pages/shared/record-form.wxss', '.form-picker'],
-    ['pages/shared/record-form.wxss', '.form-input'],
     ['pages/bind/bind.wxss', '.code-input']
   ]) {
     const modifier = parseWxssRules(readRaw(file)).find(rule => rule.selectors.includes(selector))

@@ -18,9 +18,9 @@ const records = [
     editField: 'flow',
     success: '保存成功', deleteTitle: '删除这条经期？' },
   { kind: 'memory', collection: 'memories', dateField: 'date', changeDate: 'onDateChange', quick: 'quickMemory', marker: 'isMemory',
-    fields: { date: '2026-09-20', note: '' }, payload: { date: '2026-09-20', note: '' },
-    editField: 'note',
-    success: '已存进你们的欢乐时光', deleteTitle: '删除这条欢乐时光？' }
+    fields: { date: '2026-09-20', count: 1 }, editFields: { date: '2026-09-20' }, payload: { date: '2026-09-20' },
+    editField: 'date',
+    success: '已记录', deleteTitle: '删除这条欢乐时光？' }
 ]
 const period = records[0]
 async function applyEdit(app, page, spec, nextValue) {
@@ -28,11 +28,19 @@ async function applyEdit(app, page, spec, nextValue) {
     await app.dispatch(page, 'selectFlow', dataset({ value: nextValue || page.data.flow }))
     return
   }
-  await app.dispatch(page, 'onNoteInput', value(nextValue))
+  if (typeof nextValue === 'number') {
+    while (page.data.count < nextValue) await app.dispatch(page, 'increaseCount')
+    while (page.data.count > nextValue) await app.dispatch(page, 'decreaseCount')
+    return
+  }
+  await changeEditorDate(app, page, 'onDateChange', nextValue)
 }
 const cloudRoute = (app, spec, action) => app.cloud.when({ name: 'dataOp', data: { action, collection: spec.collection } })
 const writes = app => app.cloud.calls.filter(call => call.name === 'dataOp' && call.data.action !== 'list').map(call => call.data)
-const form = (page, spec) => Object.fromEntries(Object.keys(spec.fields).map(key => [key, page.data[key]]))
+const form = (page, spec) => {
+  const shape = page.data.isEdit && spec.editFields ? spec.editFields : spec.fields
+  return Object.fromEntries(Object.keys(shape).map(key => [key, page.data[key]]))
+}
 const draftKey = (spec, id = 'new') => `recordDraft:${spec.collection}:${id === 'new' ? 'new:bound' : id}`
 const newDraft = fields => ({ roomCode: 'ROOM01', ...fields })
 const editUrl = (spec, options = {}) => `/pages/${spec.kind}/edit/edit?${new URLSearchParams(options)}`
@@ -99,14 +107,14 @@ test('edit pages name new, backfill, completion and existing-record actions', as
   }
 })
 
-test('paired entries show the routed author and delete confirmation sentence; unpaired entries omit both', async (t) => {
+test('paired and unpaired entries omit editor author labels and use neutral delete confirmation copy', async (t) => {
   for (const spec of records) {
     for (const paired of [true, false]) {
       await t.test(`${spec.kind}: ${paired ? 'paired' : 'unpaired'}`, async (t) => {
         const app = setup(t)
         const fields = spec.kind === 'period'
           ? { ...spec.fields, startDate: '2026-09-18', endDate: '2026-09-20', status: 'known-end' }
-          : spec.fields
+          : spec.editFields
         const saved = { _id: 'authored', ...fields, createdByMe: false }
         cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved], roomStatus: paired ? 'paired' : 'waiting' })
         const home = app.launch(homeRoute)
@@ -117,14 +125,12 @@ test('paired entries show the routed author and delete confirmation sentence; un
         await app.dispatch(home, 'onDayRecordTap', dataset({ kind: spec.kind, id: 'authored' }))
         await app.settle()
         const page = app.currentPage
-        assert.equal(page.data.authorLabel, spec.kind === 'memory' && paired ? 'TA 记的' : undefined)
+        assert.equal(page.data.authorLabel, undefined)
         const cancelled = app.dispatch(page, 'delete')
         await app.settle()
         assert.equal(page.data.confirmationContent, spec.kind === 'period'
           ? '3\xA0天；删除后各同步设备都将移除这条记录'
-          : (paired
-            ? '未写正文；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录'
-            : '未写正文；删除后，你和 TA 都将看不到这条记录'))
+          : '删除后各同步设备都将移除这条记录')
         await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'cancel' }))
         await app.advance(200)
         await cancelled
@@ -694,32 +700,30 @@ test('R2 date panel: retained picks and the confirm render barrier reject stale 
   })
 })
 
-test('date wheel dismisses the keyboard without losing a multiline note or writing a date', async (t) => {
+test('date wheel cancels without keyboard dismissal, note persistence, or writing a date', async (t) => {
   await t.test('memory', async (t) => {
     const spec = records[1]
     const app = setup(t)
     const { page } = await openEditor(app, spec, { [spec.dateField]: '2024-02-29' })
-    const note = '第一行\n  第二行未写完'
     let dismissals = 0
     app.wx.hideKeyboard = () => { dismissals += 1 }
-    await app.dispatch(page, 'onNoteFocus')
-    await app.dispatch(page, 'onNoteInput', value(note))
+    await app.dispatch(page, 'increaseCount')
+    await app.dispatch(page, 'increaseCount')
     await app.dispatch(page, 'openMemoryDatePicker')
-    assert.equal(dismissals, 1)
-    assert.equal(page.data.noteFocused, false)
+    assert.equal(dismissals, 0)
     assert.equal(page.data.pageObscured, true)
-    await app.dispatch(page, 'onNoteBlur', value(note))
     await app.dispatch(page, 'onDatePickerChange', value([0, 0, 0]))
     await app.dispatch(page, 'onDatePickerClose')
     await app.advance(200)
-    assert.equal(app.rendered(page).note, note)
+    assert.equal(app.rendered(page).count, 3)
     assert.equal(page.data[spec.dateField], '2024-02-29')
     await app.dispatch(page, 'openMemoryDatePicker')
-    assert.equal(dismissals, 1, 'reopening without focus does not dismiss another keyboard')
+    assert.equal(dismissals, 0)
     await app.dispatch(page, 'onDatePickerMask')
     await app.advance(200)
     app.hide()
-    assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, note)
+    assert.equal(JSON.parse(app.storage[draftKey(spec)]).count, 3)
+    assert.equal(JSON.parse(app.storage[draftKey(spec)]).note, undefined)
     assert.deepEqual(writes(app), [])
   })
 
@@ -753,11 +757,10 @@ test('date wheel shields save through exit and restores one explicit save after 
     await t.test(spec.kind, async (t) => {
       const app = setup(t)
       const { page } = await openEditor(app, spec)
-      const edited = spec.kind === 'period' ? { flow: 'heavy' } : { note: '未提交的正文' }
+      const edited = spec.kind === 'period' ? { flow: 'heavy' } : {}
       const saved = { _id: 'record', ...spec.payload, [spec.dateField]: '2026-09-19', ...edited }
       cloudRoute(app, spec, 'add').reply({ code: 0, record: saved })
-      if (spec.kind === 'memory') await app.dispatch(page, 'onNoteFocus')
-      await applyEdit(app, page, spec, edited[spec.editField])
+      if (spec.kind === 'period') await applyEdit(app, page, spec, edited.flow)
       await app.dispatch(page, spec === period ? 'openStartDatePicker' : 'openMemoryDatePicker')
       await app.dispatch(page, 'save')
       await app.settle()
@@ -1024,7 +1027,7 @@ test('date fields read the same current and cross-year display dates, then appen
   })
 })
 
-test('memory journal letter opens the bounded date panel and saves the edited day and note', async (t) => {
+test('memory journal date field opens the bounded date panel and saves the edited day without note', async (t) => {
   const app = setup(t)
   const memory = records[1]
   const { page } = await openEditor(app, memory, { date: '2026-09-20' })
@@ -1048,14 +1051,12 @@ test('memory journal letter opens the bounded date panel and saves the edited da
   await app.advance(200)
   assert.equal(page.data.datePickerMounted, false)
 
-  await app.dispatch(page, 'onNoteInput', { detail: { value: '一起留住的小事' } })
-  const saved = { _id: 'journal-saved', date: '2026-09-19', note: '一起留住的小事' }
+  const saved = { _id: 'journal-saved', date: '2026-09-19' }
   cloudRoute(app, memory, 'add').reply({ code: 0, record: saved })
   await app.dispatch(page, 'save')
-  assert.equal(writes(app).at(-1).data.date, '2026-09-19')
-  assert.equal(writes(app).at(-1).data.note, '一起留住的小事')
+  assert.deepEqual(writes(app).at(-1).data, { date: '2026-09-19' })
   await app.flush()
-  assert.equal(app.wx.toasts.at(-1).title, '已存进你们的欢乐时光')
+  assert.equal(app.wx.toasts.at(-1).title, '已记录')
 })
 
 test('memory journal letter keeps mounted focus only while its date panel exists', async (t) => {
@@ -1791,69 +1792,38 @@ for (const exit of ['invalid', 'edit existing', 'still create', 'cancel']) {
   })
 }
 
-async function assertNoteFocusToggle(app, page, spec, { onFocus, onBlur } = {}) {
-  const template = readSource(path.join(__dirname, `../pages/${spec.kind}/edit/edit.wxml`), 'utf8')
-  const textarea = wxmlOpeningTags(template).find(tag => tag.tag === 'textarea')
-  assert.ok(textarea, `the ${spec.kind} note textarea exists`)
-  assert.equal(textarea.attrs.bindfocus, 'onNoteFocus')
-  assert.equal(textarea.attrs.bindblur, 'onNoteBlur')
-  assert.equal(page.data.noteFocused, false)
-  assert.equal(renderWxmlClasses(textarea.attrs.class, page.data).includes('form-control-focused'), false)
+test('both edit pages omit free-text inputs, author badges, and keyboard insets while keeping fixed actions permanently visible', async (t) => {
+  for (const spec of records) {
+    await t.test(spec.kind, async (t) => {
+      const app = setup(t)
+      const { page } = await openEditor(app, spec)
+      const template = readSource(path.join(__dirname, `../pages/${spec.kind}/edit/edit.wxml`), 'utf8')
+      const tags = wxmlOpeningTags(template)
+      assert.equal(tags.some(tag => tag.tag === 'textarea' || tag.tag === 'input'), false, `${spec.kind} edit contains no free-text inputs`)
+      assert.equal(tags.some(tag => tag.classes.includes('record-author')), false, `${spec.kind} edit contains no author badge`)
+      const content = tags.find(tag => tag.classes.includes('content'))
+      assert.doesNotMatch(content.attrs.style || '', /--keyboard-inset/)
+      const actionBar = tags.find(tag => tag.classes.includes('record-actions'))
+      assert.ok(actionBar, 'the fixed action bar stays in the expanded public template')
+      assert.equal(actionBar.attrs['wx:if'], undefined)
+      assert.equal(actionBar.attrs['aria-hidden'], undefined)
+      const actions = sharedTemplateData(spec, 'sharedRecordActions', 'actionsClass', 'record-actions-fixed', page.data)
+      assert.equal(Object.hasOwn(actions, 'actionsHidden'), false)
+      assert.equal(renderWxmlClasses(actionBar.attrs.class, { actionsHidden: false, ...actions }).includes('record-actions-hidden'), false)
+      assert.equal(page.onNoteFocus, undefined)
+      assert.equal(page.onNoteInput, undefined)
 
-  await app.dispatch(page, 'onNoteFocus')
-  assert.equal(page.data.noteFocused, true)
-  assert.equal(renderWxmlClasses(textarea.attrs.class, page.data).includes('form-control-focused'), true)
-  if (onFocus) onFocus()
-
-  await app.dispatch(page, 'onNoteBlur')
-  assert.equal(page.data.noteFocused, false)
-  assert.equal(renderWxmlClasses(textarea.attrs.class, page.data).includes('form-control-focused'), false)
-  if (onBlur) onBlur()
-}
-
-test('memory edit derives a quiet note counter only from 350 through 500 characters', async (t) => {
-  const spec = records[1]
-  const app = setup(t)
-  const { page } = await openEditor(app, spec)
-  assert.equal(page.data.noteCountText, '')
-  const template = readSource(path.join(__dirname, `../pages/${spec.kind}/edit/edit.wxml`), 'utf8')
-  assert.match(template, /<text class="note-count">\{\{noteCountText\}\}<\/text>/)
-  const wxss = readSource(path.join(__dirname, `../pages/${spec.kind}/edit/edit.wxss`), 'utf8')
-  assert.match(wxss, /\.note-count\s*\{[^}]*font-variant-numeric: tabular-nums[^}]*color: var\(--text-secondary\)/s)
-
-  for (const [length, expected] of [[349, ''], [350, '350 / 500'], [500, '500 / 500']]) {
-    await app.dispatch(page, 'onNoteInput', value('字'.repeat(length)))
-    assert.equal(page.data.noteCountText, expected)
+      const pending = cloudRoute(app, spec, 'add').defer()
+      const saving = app.dispatch(page, 'save')
+      await app.settle()
+      await app.dispatch(page, 'save')
+      assert.equal(writes(app).length, 1, 'a repeated save cannot add a second record')
+      assert.equal(page.setDataCalls.filter(patch => patch.saving === true).length, 1)
+      pending.resolve({ code: 0, record: { _id: 'saved', ...spec.payload } })
+      await saving
+      await app.settle()
+    })
   }
-})
-
-test('period: form omits textarea and author, keeps fixed actions permanently visible, and saves only once', async (t) => {
-  const app = setup(t)
-  const { page } = await openEditor(app, period)
-  const template = readSource(path.join(__dirname, '../pages/period/edit/edit.wxml'), 'utf8')
-  const tags = wxmlOpeningTags(template)
-  assert.equal(tags.some(tag => tag.tag === 'textarea' || tag.tag === 'input'), false, 'period edit contains no free-text inputs')
-  assert.equal(tags.some(tag => tag.classes.includes('record-author')), false, 'period edit contains no author badge')
-  const actionBar = tags.find(tag => tag.classes.includes('record-actions'))
-  assert.ok(actionBar, 'the fixed action bar stays in the expanded public template')
-  assert.equal(actionBar.attrs['wx:if'], undefined)
-  assert.equal(actionBar.attrs['aria-hidden'], undefined)
-  const actions = sharedTemplateData(period, 'sharedRecordActions', 'actionsClass', 'record-actions-fixed', page.data)
-  assert.equal(Object.hasOwn(actions, 'actionsHidden'), false)
-  assert.equal(renderWxmlClasses(actionBar.attrs.class, { actionsHidden: false, ...actions }).includes('record-actions-hidden'), false)
-  page.onNoteFocus({ detail: { height: 260 } })
-  const actionsAfterFocus = sharedTemplateData(period, 'sharedRecordActions', 'actionsClass', 'record-actions-fixed', page.data)
-  assert.equal(Object.hasOwn(actionsAfterFocus, 'actionsHidden'), false, 'note focus never hides the period fixed save bar')
-
-  const pending = cloudRoute(app, period, 'add').defer()
-  const saving = app.dispatch(page, 'save')
-  await app.settle()
-  await app.dispatch(page, 'save')
-  assert.equal(writes(app).length, 1, 'a repeated save cannot add a second record')
-  assert.equal(page.setDataCalls.filter(patch => patch.saving === true).length, 1)
-  pending.resolve({ code: 0, record: { _id: 'saved', ...period.payload } })
-  await saving
-  await app.settle()
 })
 
 test('period: quickPeriod saves structured fields for today without textarea or keyboard inset', async t => {
@@ -1888,50 +1858,12 @@ test('period: quickPeriod saves structured fields for today without textarea or 
   assert.equal(cell(home).periodOpenEnd, true)
 })
 
-test('memory letter reserves the save bar above the keyboard and retains the note through date changes', async t => {
-  const app = setup(t, { windowInfo: { windowWidth: 430 } })
-  const { page } = await openEditor(app, records[1])
-  const template = readSource(path.join(__dirname, '../pages/memory/edit/edit.wxml'))
-  const tags = wxmlOpeningTags(template)
-  const input = tags.find(tag => tag.tag === 'textarea')
-  const content = tags.find(tag => tag.classes.includes('content'))
-  const inset = () => renderWxmlAttribute(content.attrs.style, app.rendered(page))
-  const keyboard = height => app.dispatch(page, input.attrs.bindkeyboardheightchange, { detail: { height } })
-  const note = '沿河走了很久\n'.repeat(40)
-  await app.dispatch(page, 'onNoteFocus', { detail: { height: 280 } })
-  await app.dispatch(page, 'onNoteInput', value(note))
-  await app.settle()
-  assert.ok(Number(renderWxmlAttribute(input.attrs['cursor-spacing'], app.rendered(page))) > 80, 'clear the 138rpx save bar at 430px')
-  assert.match(inset(), /--keyboard-inset: 280px/)
-  await keyboard(321)
-  await app.settle()
-  assert.match(inset(), /--keyboard-inset: 321px/)
-  await app.dispatch(page, 'openMemoryDatePicker')
-  await app.dispatch(page, 'onDatePickerChange', value([126, 8, 18]))
-  await app.dispatch(page, 'onDatePickerClose')
-  await app.advance(200)
-  await keyboard(321)
-  await app.settle()
-  assert.match(inset(), /--keyboard-inset: 0px/)
-  assert.equal(app.rendered(page).date, '2026-09-20')
-  assert.equal(app.rendered(page).note, note)
-  await app.dispatch(page, 'onNoteFocus')
-  await keyboard(298)
-  await app.dispatch(page, 'onNoteBlur')
-  await app.settle()
-  assert.match(inset(), /--keyboard-inset: 0px/)
-  await changeEditorDate(app, page, 'onDateChange', '2026-09-19')
-  assert.equal(app.rendered(page).date, '2026-09-19')
-  assert.equal(app.rendered(page).note, note)
-  assert.deepEqual(writes(app), [])
-})
-
-test('memory letter restores two same-day drafts independently and discards each to its own original', async t => {
+test('memory editor restores two same-day edit drafts independently and discards each to its own original date', async t => {
   const app = setup(t)
   const date = '2026-09-19'
   const originals = [
-    { _id: 'a', date, note: '早晨的豆浆' },
-    { _id: 'b', date, note: '傍晚的落日' }
+    { _id: 'a', date },
+    { _id: 'b', date }
   ]
   cloudRoute(app, records[1], 'list').reply({ code: 0, data: originals })
   const tab = app.launch(tabRoute)
@@ -1944,31 +1876,26 @@ test('memory letter restores two same-day drafts independently and discards each
     assert.equal(app.rendered(editor).id, id)
     return editor
   }
-  const drafts = ['第一条\n改了日期', '第二条\n没改日期']
+  const drafts = ['2026-09-18', '2026-09-17']
   for (const [i, record] of originals.entries()) {
     const editor = await open(record._id)
-    assert.equal(app.rendered(editor).note, record.note)
+    assert.equal(app.rendered(editor).date, record.date)
     assert.equal(app.rendered(editor).draftRestored, false)
-    if (!i) await changeEditorDate(app, editor, 'onDateChange', '2026-09-18')
-    await app.dispatch(editor, 'onNoteFocus', { detail: { height: 290 } })
-    await app.dispatch(editor, 'onNoteInput', value(drafts[i]))
+    await changeEditorDate(app, editor, 'onDateChange', drafts[i])
     app.hide()
     app.show()
     await app.settle()
-    assert.equal(app.rendered(editor).noteFocused, false, 'returning does not reserve a dismissed keyboard')
-    assert.equal(JSON.parse(app.storage[draftKey(records[1], record._id)]).note, drafts[i])
+    assert.deepEqual(JSON.parse(app.storage[draftKey(records[1], record._id)]), { date: drafts[i] })
     await app.dispatch(editor, 'goBack')
     await app.flush()
   }
   for (const [i, record] of originals.entries()) {
     const editor = await open(record._id)
     assert.equal(app.rendered(editor).draftRestored, true)
-    assert.equal(app.rendered(editor).note, drafts[i])
-    assert.equal(app.rendered(editor).date, i ? date : '2026-09-18')
+    assert.equal(app.rendered(editor).date, drafts[i])
     await app.dispatch(editor, 'discardDraft')
     await app.settle()
     assert.equal(app.rendered(editor).draftRestored, false)
-    assert.equal(app.rendered(editor).note, record.note)
     assert.equal(app.rendered(editor).date, date)
     await app.dispatch(editor, 'goBack')
     await app.flush()
@@ -1977,17 +1904,16 @@ test('memory letter restores two same-day drafts independently and discards each
   assert.deepEqual(writes(app), [])
 })
 
-test('memory letter saves from Home and Records without replacing a same-day entry or leaking drafts on Home', async t => {
+test('memory editor saves from Home and Records without replacing a same-day entry or leaking drafts on Home', async t => {
   const app = setup(t)
   const memory = records[1]
   const date = '2026-09-12'
-  const first = { _id: 'home', date, note: '松林里的脚步' }
-  const second = { _id: 'tab', date, note: '海边的晚风'.repeat(100) }
-  const draft = '没写完的明信片'
+  const first = { _id: 'home', date }
+  const second = { _id: 'tab', date }
   const home = app.launch(homeRoute)
   await app.flush()
   await app.dispatch(home, 'onDayTap', dataset({ date }))
-  async function startLetter() {
+  async function startMemory() {
     await app.dispatch(home, 'openSelectedDay')
     await app.settle()
     await app.dispatch(home, 'onDayActionTap', dataset({ action: 'memory' }))
@@ -2001,7 +1927,6 @@ test('memory letter saves from Home and Records without replacing a same-day ent
     assert.equal(data.selectedDaySummary, summary)
     assert.equal(data.dayActionsMounted, false)
     assert.equal(data.selectedDayDetail, null)
-    assert.doesNotMatch(JSON.stringify(data), /松林|晚风|明信片/)
   }
   async function saveFrom(parent, saved, listed) {
     const editor = app.currentPage
@@ -2011,7 +1936,7 @@ test('memory letter saves from Home and Records without replacing a same-day ent
     await app.dispatch(editor, 'save')
     assert.equal(writes(app).length, listed.length)
     assert.deepEqual(writes(app).at(-1), {
-      action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date, note: saved.note }
+      action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date }
     })
     pending.resolve({ code: 0, record: saved })
     await saving
@@ -2021,14 +1946,14 @@ test('memory letter saves from Home and Records without replacing a same-day ent
     assert.equal(app.storage[draftKey(memory)], undefined)
   }
 
-  const writing = await startLetter()
-  await app.dispatch(writing, 'onNoteInput', value(draft))
-  await app.dispatch(writing, 'goBack')
+  const draftEditor = await startMemory()
+  await app.dispatch(draftEditor, 'increaseCount')
+  await app.dispatch(draftEditor, 'goBack')
   await app.flush()
   privateHome('9月12⁠日')
-  const resumed = await startLetter()
-  assert.equal(app.rendered(resumed).note, draft)
-  await app.dispatch(resumed, 'onNoteInput', value(first.note))
+  const resumed = await startMemory()
+  assert.equal(app.rendered(resumed).count, 2)
+  await app.dispatch(resumed, 'decreaseCount')
   await saveFrom(home, first, [first])
   privateHome('欢乐时光 1 条')
 
@@ -2039,52 +1964,25 @@ test('memory letter saves from Home and Records without replacing a same-day ent
   await app.dispatch(tab, 'addMemory')
   const editor = app.currentPage
   await changeEditorDate(app, editor, 'onDateChange', date)
-  await app.dispatch(editor, 'onNoteFocus', { detail: { height: 300 } })
-  const prefix = second.note.slice(0, 499)
-  await app.dispatch(editor, 'onNoteInput', value(prefix + '𠮷'))
-  await app.settle()
-  assert.equal(app.rendered(editor).note, prefix, 'a partial surrogate pair must not enter a draft')
-  await app.dispatch(editor, 'onNoteInput', value(second.note + '溢出'))
-  await app.settle()
-  assert.equal(app.rendered(editor).noteCountText, '500 / 500')
   await saveFrom(tab, second, [first, second])
   const recordsView = app.rendered(tab)
   assert.equal(recordsView.segment, 'memory')
   const group = recordsView.memoryGroups.find(group => group.key === '2026-09')
   assert.equal(group.expanded, true)
-  const expected = { home: first.note, tab: second.note }
-  assert.deepEqual(Object.fromEntries(group.records.map(row => [row._id, row.note])), expected)
+  assert.deepEqual(group.records.map(row => row._id), ['home', 'tab'])
   app.wx.switchTab({ url: homeRoute })
   await app.flush()
   privateHome('欢乐时光 2 条')
   await app.dispatch(home, 'openSelectedDay')
   await app.settle()
   const details = app.rendered(home).selectedDayDetail.memories
-  assert.deepEqual(Object.fromEntries(details.map(row => [row.recordId, row.note])), expected)
+  assert.deepEqual(details.map(row => row.recordId), ['home', 'tab'])
   await app.dispatch(home, 'closeDayActions')
   await app.flush()
   privateHome('欢乐时光 2 条')
 })
 
-test('memory: note focus only toggles the focused class and never hides the fixed save bar', async (t) => {
-  const app = setup(t)
-  const memory = records[1]
-  const { page } = await openEditor(app, memory)
-  const initialActions = sharedTemplateData(memory, 'sharedRecordActions', 'actionsClass', 'record-actions-fixed', page.data)
-  assert.equal(Boolean(initialActions.actionsHidden), false)
-  await assertNoteFocusToggle(app, page, memory, {
-    onFocus: () => {
-      const actions = sharedTemplateData(memory, 'sharedRecordActions', 'actionsClass', 'record-actions-fixed', page.data)
-      assert.equal(Boolean(actions.actionsHidden), false)
-    },
-    onBlur: () => {
-      const actions = sharedTemplateData(memory, 'sharedRecordActions', 'actionsClass', 'record-actions-fixed', page.data)
-      assert.equal(Boolean(actions.actionsHidden), false)
-    }
-  })
-})
-
-test('memory letter backfills a past empty day in a prior month, respects wheel inertia and cancel, and returns with heart feedback', async (t) => {
+test('memory editor backfills a past empty day in a prior month, respects wheel inertia and cancel, and returns with heart feedback', async (t) => {
   const app = setup(t)
   const memory = records[1]
   const home = app.launch(homeRoute)
@@ -2139,14 +2037,13 @@ test('memory letter backfills a past empty day in a prior month, respects wheel 
   assert.equal(editor.data.date, '2026-08-15')
   assert.equal(editor.data.dateJournalLabel, '8月15⁠日 星期六')
 
-  await app.dispatch(editor, 'onNoteInput', value('夏夜散步'))
   const pending = cloudRoute(app, memory, 'add').defer()
   const saving = app.dispatch(editor, 'save')
   await app.settle()
   await app.dispatch(editor, 'save')
   assert.equal(writes(app).length, 1)
-  assert.deepEqual(writes(app)[0].data, { date: '2026-08-15', note: '夏夜散步' })
-  const saved = { _id: 'aug-15', date: '2026-08-15', note: '夏夜散步', createdByMe: true }
+  assert.deepEqual(writes(app)[0].data, { date: '2026-08-15' })
+  const saved = { _id: 'aug-15', date: '2026-08-15', createdByMe: true }
   pending.resolve({ code: 0, record: saved })
   await saving
   cloudRoute(app, memory, 'list').reply({ code: 0, data: [saved] })
@@ -2158,13 +2055,13 @@ test('memory letter backfills a past empty day in a prior month, respects wheel 
   assert.deepEqual(app.rendered(home).recordFeedback, { '2026-08-15': 'memory' })
 })
 
-test('memory letter isolates two same-day edits and another day new draft across leave, re-entry, and discard', async (t) => {
+test('memory editor isolates two same-day edits and another day new draft across leave, re-entry, and discard', async (t) => {
   const app = setup(t)
   const memory = records[1]
   const sameDay = '2026-09-19'
   const originals = [
-    { _id: 'm-am', date: sameDay, note: '早晨豆浆' },
-    { _id: 'm-pm', date: sameDay, note: '傍晚落日' }
+    { _id: 'm-am', date: sameDay },
+    { _id: 'm-pm', date: sameDay }
   ]
   cloudRoute(app, memory, 'list').reply({ code: 0, data: originals })
   const tab = app.launch(tabRoute)
@@ -2183,50 +2080,51 @@ test('memory letter isolates two same-day edits and another day new draft across
   }
 
   const amEdit = await openExisting('m-am')
-  await app.dispatch(amEdit, 'onNoteInput', value('上午草稿'))
+  await changeEditorDate(app, amEdit, 'onDateChange', '2026-09-18')
   await app.dispatch(amEdit, 'goBack')
   await app.flush()
 
   const pmEdit = await openExisting('m-pm')
-  await app.dispatch(pmEdit, 'onNoteInput', value('晚上草稿'))
+  await changeEditorDate(app, pmEdit, 'onDateChange', '2026-09-17')
   await app.dispatch(pmEdit, 'goBack')
   await app.flush()
 
   const otherDayNew = await openNewFor('2026-09-15')
-  await app.dispatch(otherDayNew, 'onNoteInput', value('异日新增草稿'))
+  await app.dispatch(otherDayNew, 'increaseCount')
+  await app.dispatch(otherDayNew, 'increaseCount')
   await app.dispatch(otherDayNew, 'goBack')
   await app.flush()
 
   const unrelatedDay = await openNewFor('2026-09-16')
   assert.equal(unrelatedDay.data.draftRestored, false)
-  assert.equal(unrelatedDay.data.note, '')
+  assert.equal(unrelatedDay.data.count, 1)
   await app.dispatch(unrelatedDay, 'goBack')
   await app.flush()
 
   const amReopened = await openExisting('m-am')
   assert.equal(amReopened.data.draftRestored, true)
-  assert.equal(amReopened.data.note, '上午草稿')
+  assert.equal(amReopened.data.date, '2026-09-18')
   await app.dispatch(amReopened, 'discardDraft')
   assert.equal(amReopened.data.draftRestored, false)
-  assert.equal(amReopened.data.note, '早晨豆浆')
+  assert.equal(amReopened.data.date, sameDay)
   await app.dispatch(amReopened, 'goBack')
   await app.flush()
 
   const pmReopened = await openExisting('m-pm')
   assert.equal(pmReopened.data.draftRestored, true)
-  assert.equal(pmReopened.data.note, '晚上草稿')
+  assert.equal(pmReopened.data.date, '2026-09-17')
   await app.dispatch(pmReopened, 'discardDraft')
   assert.equal(pmReopened.data.draftRestored, false)
-  assert.equal(pmReopened.data.note, '傍晚落日')
+  assert.equal(pmReopened.data.date, sameDay)
   await app.dispatch(pmReopened, 'goBack')
   await app.flush()
 
   const otherDayReopened = await openNewFor('2026-09-15')
   assert.equal(otherDayReopened.data.draftRestored, true)
-  assert.equal(otherDayReopened.data.note, '异日新增草稿')
+  assert.equal(otherDayReopened.data.count, 3)
   await app.dispatch(otherDayReopened, 'discardDraft')
   assert.equal(otherDayReopened.data.draftRestored, false)
-  assert.equal(otherDayReopened.data.note, '')
+  assert.equal(otherDayReopened.data.count, 1)
   assert.equal(otherDayReopened.data.date, '2026-09-15')
   await app.dispatch(otherDayReopened, 'goBack')
   await app.flush()
@@ -2243,7 +2141,7 @@ test('existing records with baseline fields save as unchanged without any record
       const id = 'unchanged'
       const fields = spec.kind === 'period'
         ? { startDate: '2026-09-18', endDate: '2026-09-19', status: 'known-end', flow: 'light', symptoms: ['cramps', 'tired'] }
-        : { date: '2026-09-18', note: '原备注' }
+        : { date: '2026-09-18' }
       const key = draftKey(spec, id)
       const app = setup(t, { storage: { [key]: JSON.stringify(fields) } })
       const { home, page } = await openEditor(app, spec, { id, ...fields })
@@ -2274,8 +2172,8 @@ test('restored drafts returned to baseline and reordered symptoms save as unchan
       const id = 'restored-baseline'
       const fields = spec.kind === 'period'
         ? { startDate: '2026-09-18', endDate: '2026-09-19', status: 'known-end', flow: 'light', symptoms: ['cramps', 'tired'] }
-        : { date: '2026-09-18', note: '原备注' }
-      const draftValue = spec.kind === 'period' ? 'heavy' : '草稿备注'
+        : { date: '2026-09-18' }
+      const draftValue = spec.kind === 'period' ? 'heavy' : '2026-09-17'
       const key = draftKey(spec, id)
       const app = setup(t, { storage: { [key]: JSON.stringify({ ...fields, [spec.editField]: draftValue }) } })
       const { home, page } = await openEditor(app, spec, { id, ...fields })
@@ -2313,9 +2211,9 @@ test('new and genuinely edited record saves use the same iconless success capsul
       await t.test(`${spec.kind}: ${mode}`, async (t) => {
         const app = setup(t)
         const action = mode === 'edit' ? 'update' : 'add'
-        const editedValue = spec.kind === 'period' ? 'heavy' : '真实修改'
+        const editedValue = spec.kind === 'period' ? 'heavy' : '2026-09-18'
         const { page } = await openEditor(app, spec, {
-          ...spec.fields,
+          ...(mode === 'edit' && spec.editFields ? spec.editFields : spec.fields),
           ...(mode === 'edit' ? { id: 'existing' } : {})
         })
         if (mode === 'edit') await applyEdit(app, page, spec, editedValue)
@@ -2360,7 +2258,7 @@ test('period: Home completion stays open through cancellation and saves directly
   const page = await complete()
   await app.dispatch(page, 'selectFlow', dataset({ value: 'light' }))
   await app.dispatch(page, 'toggleSymptom', dataset({ value: 'tired' }))
-  page.onNoteFocus({ detail: { height: 280 } })
+  assert.equal(page.onNoteFocus, undefined)
   await app.dispatch(page, 'save')
   assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data]), [
     ['update', ongoing._id, { ...period.payload, startDate: '2026-09-13', endDate: '2026-09-20', status: 'known-end', duration: 8, flow: 'light', symptoms: ['tired'] }]
@@ -2422,8 +2320,8 @@ for (const spec of records) {
     const app = setup(t)
     if (spec.kind === 'period') periodsUnread(app)
     const { home, page } = await openEditor(app, spec)
-    const initialVal = spec.kind === 'period' ? 'light' : '点击时的备注'
-    const blockedVal = spec.kind === 'period' ? 'heavy' : '等待时不能混入的备注'
+    const initialVal = spec.kind === 'period' ? 'light' : '2026-09-19'
+    const blockedVal = spec.kind === 'period' ? 'heavy' : '2026-09-18'
     await applyEdit(app, page, spec, initialVal)
     const history = spec.kind === 'period' ? cloudRoute(app, spec, 'list').defer() : null
     const pending = cloudRoute(app, spec, 'add').defer()
@@ -2431,12 +2329,16 @@ for (const spec of records) {
     assert.equal(page.data.saving, true, 'the tap publishes busy state before yielding')
     await app.settle()
     assert.equal(app.rendered(page).saving, true)
-    await applyEdit(app, page, spec, blockedVal)
     await app.dispatch(page, spec.kind === 'period' ? 'openStartDatePicker' : 'openMemoryDatePicker')
     if (spec.kind === 'period') {
+      await applyEdit(app, page, spec, blockedVal)
       await app.dispatch(page, 'openEndDatePicker')
       await app.dispatch(page, 'selectStatus', dataset({ value: 'known-end' }))
       await app.dispatch(page, 'toggleSymptom', dataset({ value: 'cramps' }))
+    } else {
+      assert.equal(page.data.datePickerMounted, false, 'date picker stays blocked while saving')
+      await app.dispatch(page, 'increaseCount')
+      await app.dispatch(page, 'decreaseCount')
     }
     assert.deepEqual(form(page, spec), { ...spec.fields, [spec.editField]: initialVal })
     await app.dispatch(page, 'save')
@@ -2467,8 +2369,8 @@ for (const spec of records) {
     const { page } = await openEditor(app, spec)
     app.wx.removeStorageSync('roomCode')
     app.cloud.when('getMyRoom').reply({ code: 1, msg: '未加入任何房间' })
-    const cancelVal = spec.kind === 'period' ? 'light' : '取消后可编辑'
-    const bindVal = spec.kind === 'period' ? 'heavy' : '绑定返回后可编辑'
+    const cancelVal = spec.kind === 'period' ? 'light' : '2026-09-19'
+    const bindVal = spec.kind === 'period' ? 'heavy' : '2026-09-18'
     for (const confirm of [false, true]) {
       const saving = app.dispatch(page, 'save')
       await app.settle()
@@ -2498,15 +2400,17 @@ for (const spec of records) {
     assert.equal(page.data.submitted, true)
   })
 
-  test(`${spec.kind}: malformed route text stays editable and legacy success does not invent a home record`, async (t) => {
+  test(`${spec.kind}: malformed route text is ignored and legacy success does not invent a home record`, async (t) => {
     const app = setup(t)
     const { home, page } = await openEditor(app, spec, { [spec.dateField]: '2026-09-18', note: '%E0%A4%A', ...(spec.kind === 'period' ? { endDate: '2026-09-19', symptoms: '%E0%A4%A' } : {}) })
-    assert.equal(page.data.note, spec.kind === 'period' ? undefined : '%E0%A4%A')
+    assert.equal(page.data.note, undefined)
     assert.equal(page.data[spec.dateField], '2026-09-18')
     if (spec.kind === 'period') {
       assert.deepEqual(page.data.symptoms, [])
       assert.equal(page.data.status, 'known-end')
       assert.equal(page.data.endDate, '2026-09-19')
+    } else {
+      assert.equal(page.data.count, 1)
     }
     cloudRoute(app, spec, 'add').reply({ code: 0, id: 'legacy' })
     await app.dispatch(page, 'save')
@@ -2523,10 +2427,10 @@ for (const spec of records) {
       const endDate = spec.kind === 'period' && mode === 'new' ? '2025-09-19' : '2026-09-19'
       const routeForm = spec.kind === 'period'
         ? { startDate: routeDate, endDate, status: 'known-end', flow: 'light', symptoms: ['tired'] }
-        : { date: routeDate, note: '入口初值' }
+        : (mode === 'new' ? { date: routeDate, count: 1 } : { date: routeDate })
       const stored = spec.kind === 'period'
         ? { ...routeForm, flow: 'heavy', symptoms: ['cramps'] }
-        : { ...routeForm, note: '草稿输入' }
+        : (mode === 'new' ? { date: routeDate, count: 4 } : { date: '2026-09-17' })
       const id = mode === 'edit' ? 'existing' : 'new'
       const app = setup(t, { storage: { [draftKey(spec, id)]: JSON.stringify(mode === 'new' ? newDraft(stored) : stored) } })
       const routeOptions = {
@@ -2534,7 +2438,7 @@ for (const spec of records) {
         [spec.dateField]: routeDate,
         ...(spec.kind === 'period'
           ? { endDate, status: 'known-end', flow: 'light', symptoms: 'tired' }
-          : { note: routeForm.note })
+          : {})
       }
       const { page } = await openEditor(app, spec, routeOptions)
       assert.deepEqual(form(page, spec), stored)
@@ -2556,12 +2460,12 @@ for (const spec of records) {
   test(`${spec.kind}: new record drafts restore only on the same route date and survive a different-date visit`, async (t) => {
     const stored = spec.kind === 'period'
       ? { startDate: '2026-09-18', endDate: '2026-09-19', status: 'known-end', flow: 'heavy', symptoms: ['cramps'] }
-      : { date: '2026-09-18', note: '那天的草稿' }
+      : { date: '2026-09-18', count: 3 }
     const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(newDraft(stored)) } })
     const otherRoute = { [spec.dateField]: '2026-09-20' }
     const { page: otherDate } = await openEditor(app, spec, otherRoute)
     assert.equal(otherDate.data[spec.dateField], '2026-09-20')
-    assert.equal(otherDate.data[spec.editField], '')
+    assert.equal(spec.kind === 'period' ? otherDate.data.flow : otherDate.data.count, spec.kind === 'period' ? '' : 1)
     assert.equal(otherDate.data.draftRestored, false)
     assert.deepEqual(JSON.parse(app.storage[draftKey(spec)]), newDraft(stored), 'a different date does not consume the draft')
     await app.dispatch(otherDate, 'goBack')
@@ -2575,7 +2479,9 @@ for (const spec of records) {
   })
 
   test(`${spec.kind}: saving an untouched new form preserves the draft for another date`, async t => {
-    const stored = { ...spec.fields, [spec.dateField]: '2026-09-18', [spec.editField]: spec.kind === 'period' ? 'heavy' : '别的日子还没写完' }
+    const stored = spec.kind === 'period'
+      ? { ...spec.fields, startDate: '2026-09-18', flow: 'heavy' }
+      : { date: '2026-09-18', count: 3 }
     const app = setup(t, { storage: { [draftKey(spec)]: JSON.stringify(newDraft(stored)) } })
     const { home, page } = await openEditor(app, spec)
     assert.equal(page.data.draftRestored, false)
@@ -2598,10 +2504,10 @@ for (const spec of records) {
 
   test(`${spec.kind}: drafts persist on hide and unload, restore only their record, and stay untouched at the baseline`, async (t) => {
     const app = setup(t)
-    const initialVal = spec.kind === 'period' ? 'light' : '原备注'
-    const firstEdit = spec.kind === 'period' ? 'heavy' : '未完成'
-    const unloadEdit = spec.kind === 'period' ? 'normal' : '卸载前又改了'
-    const route = { id: 'existing', [spec.dateField]: '2026-09-18', [spec.editField]: initialVal, ...(spec.kind === 'period' ? { status: 'ongoing' } : {}) }
+    const initialVal = spec.kind === 'period' ? 'light' : '2026-09-18'
+    const firstEdit = spec.kind === 'period' ? 'heavy' : '2026-09-17'
+    const unloadEdit = spec.kind === 'period' ? 'normal' : '2026-09-16'
+    const route = { id: 'existing', [spec.dateField]: '2026-09-18', ...(spec.kind === 'period' ? { flow: initialVal, status: 'ongoing' } : {}) }
     const { home, page } = await openEditor(app, spec, route)
     const baseline = form(page, spec)
     assert.equal(page.data.draftRestored, false)
@@ -2611,10 +2517,12 @@ for (const spec of records) {
     assert.equal(app.storage[draftKey(spec, 'existing')], undefined)
     app.show()
     assert.equal(page.data.pageHidden, false)
-    await changeEditorDate(app, page, spec.changeDate, '2026-09-17')
-    await applyEdit(app, page, spec, firstEdit)
     if (spec.kind === 'period') {
+      await changeEditorDate(app, page, spec.changeDate, '2026-09-17')
+      await applyEdit(app, page, spec, firstEdit)
       await app.dispatch(page, 'toggleSymptom', dataset({ value: 'cramps' }))
+    } else {
+      await applyEdit(app, page, spec, firstEdit)
     }
     const expected = { ...baseline, [spec.dateField]: '2026-09-17', [spec.editField]: firstEdit, ...(spec.kind === 'period' ? { symptoms: ['cramps'] } : {}) }
     app.hide()
@@ -2624,7 +2532,8 @@ for (const spec of records) {
     await app.dispatch(page, 'goBack')
     await app.flush()
     assert.equal(app.currentPage, home)
-    assert.deepEqual(JSON.parse(app.storage[draftKey(spec, 'existing')]), { ...expected, [spec.editField]: unloadEdit })
+    const afterUnload = { ...expected, [spec.editField]: unloadEdit }
+    assert.deepEqual(JSON.parse(app.storage[draftKey(spec, 'existing')]), afterUnload)
     for (const id of ['other', '']) {
       app.wx.navigateTo({ url: editUrl(spec, { ...route, id }) })
       await app.settle()
@@ -2636,19 +2545,19 @@ for (const spec of records) {
     app.wx.navigateTo({ url: editUrl(spec, route) })
     await app.settle()
     const restored = app.currentPage
-    assert.deepEqual(form(restored, spec), { ...expected, [spec.editField]: unloadEdit })
+    assert.deepEqual(form(restored, spec), afterUnload)
     assert.equal(restored.data.draftRestored, true)
     assert.deepEqual(app.wx.toasts, [], 'the alert row replaces the restore toast')
-    assert.equal(restored.data[spec.kind === 'period' ? 'startDateLabel' : 'dateLabel'], '9月17⁠日')
+    assert.equal(restored.data[spec.kind === 'period' ? 'startDateLabel' : 'dateLabel'], spec.kind === 'period' ? '9月17⁠日' : '9月16⁠日')
     if (spec.kind === 'period') {
       assert.deepEqual(Object.keys(restored.data.selectedSymptoms || {}).filter(key => restored.data.selectedSymptoms[key]), ['cramps'])
       await app.dispatch(restored, 'toggleSymptom', dataset({ value: 'cramps' }))
+      await changeEditorDate(app, restored, spec.changeDate, '2026-09-18')
     }
-    await changeEditorDate(app, restored, spec.changeDate, '2026-09-18')
     await applyEdit(app, restored, spec, initialVal)
     await app.dispatch(restored, 'goBack')
     await app.flush()
-    assert.deepEqual(JSON.parse(app.storage[draftKey(spec, 'existing')]), { ...expected, [spec.editField]: unloadEdit }, 'an unchanged form neither writes nor clears the stored draft')
+    assert.deepEqual(JSON.parse(app.storage[draftKey(spec, 'existing')]), afterUnload, 'an unchanged form neither writes nor clears the stored draft')
     assert.deepEqual(writes(app), [])
   })
 
@@ -2658,10 +2567,10 @@ for (const spec of records) {
   for (const [date, message] of errors) {
     test(`${spec.kind}: ${date || 'missing date'} shows its field error without losing input or writing`, async (t) => {
       const app = setup(t)
-      const keepVal = spec.kind === 'period' ? 'heavy' : '保留输入'
-      const { home, page } = await openEditor(app, spec, { id: 'invalid', ...spec.fields })
+      const keepVal = spec.kind === 'period' ? 'heavy' : date
+      const { home, page } = await openEditor(app, spec, { id: 'invalid', ...(spec.editFields || spec.fields) })
       page[spec.changeDate](value(date))
-      await applyEdit(app, page, spec, keepVal)
+      if (spec.kind === 'period') await applyEdit(app, page, spec, keepVal)
       assert.deepEqual(page.data.fieldErrors, {}, 'editing a pristine field does not announce an error')
       await app.dispatch(page, 'save')
       await app.settle()
@@ -2678,7 +2587,10 @@ for (const spec of records) {
       app.show()
       await changeEditorDate(app, page, spec.changeDate, '2026-09-19')
       assert.deepEqual(page.data.fieldErrors, {})
-      cloudRoute(app, spec, 'update').reply({ code: 0, record: { _id: 'invalid', ...spec.payload, [spec.dateField]: '2026-09-19', [spec.editField]: keepVal } })
+      const expectedPayload = spec.kind === 'period'
+        ? { ...spec.payload, [spec.dateField]: '2026-09-19', flow: keepVal }
+        : { date: '2026-09-19' }
+      cloudRoute(app, spec, 'update').reply({ code: 0, record: { _id: 'invalid', ...expectedPayload } })
       await app.dispatch(page, 'save')
       assert.equal(writes(app).length, 1)
       assert.equal(writes(app)[0].id, 'invalid')
@@ -2695,9 +2607,10 @@ for (const spec of records) {
     for (const result of outcomes) {
       test(`${spec.kind}: unconfirmed ${action} checks ${result} before permitting another write`, async (t) => {
         const app = setup(t)
-        const pendingVal = spec.kind === 'period' ? 'heavy' : '待核对的输入'
-        const differentVal = spec.kind === 'period' ? 'light' : '旧内容'
-        const { home, page } = await openEditor(app, spec, { ...spec.fields, ...(action === 'update' ? { id: 'edited' } : {}) })
+        const pendingVal = spec.kind === 'period' ? 'heavy' : '2026-09-19'
+        const differentVal = spec.kind === 'period' ? 'light' : '2026-09-17'
+        const checkDate = spec.kind === 'period' ? '2026-09-20' : pendingVal
+        const { home, page } = await openEditor(app, spec, { ...(action === 'update' && spec.editFields ? spec.editFields : spec.fields), ...(action === 'update' ? { id: 'edited' } : {}) })
         await applyEdit(app, page, spec, pendingVal)
         app.hide()
         app.show()
@@ -2713,7 +2626,7 @@ for (const spec of records) {
           [action, spec.collection, 'ROOM01'], ['list', spec.collection, 'ROOM01']
         ])
         assert.equal(page.data.saving, true)
-        assert.equal(cell(home)[spec.marker], false)
+        assert.equal(cell(home, checkDate)[spec.marker], false)
         await app.dispatch(page, 'save')
         assert.equal(writes(app).length, 1)
         const saved = { _id: 'edited', ...spec.payload, [spec.editField]: pendingVal }
@@ -2729,7 +2642,7 @@ for (const spec of records) {
           assert.equal(app.wx.toasts.at(-1).title, '已保存')
           assert.equal(app.wx.toasts.at(-1).icon, 'none', 'read-back confirmation keeps the same iconless capsule')
           assert.equal(page.data.submitted, true)
-          assert.equal(cell(home)[spec.marker], true)
+          assert.equal(cell(home, checkDate)[spec.marker], true)
           assert.equal(app.storage[key], undefined)
           cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
           await app.advance(1000)
@@ -2749,7 +2662,7 @@ for (const spec of records) {
           assert.equal(page.data[spec.editField], pendingVal)
           assert.ok(app.storage[key])
           assert.equal(app.storage.recordTabSegment, undefined)
-          assert.equal(cell(home)[spec.marker], false)
+          assert.equal(cell(home, checkDate)[spec.marker], false)
           await app.advance(1000)
           assert.equal(app.currentPage, page)
         }
@@ -2764,11 +2677,12 @@ for (const spec of records) {
     test(`${spec.kind}: identical add excludes the known id (new identities: ${candidates.length})`, async t => {
       const app = setup(t)
       const options = spec.kind === 'period' ? { status: 'unknown-end' } : {}
-      const dupVal = spec.kind === 'period' ? 'heavy' : '同日同内容'
+      const dupVal = spec.kind === 'period' ? 'heavy' : '2026-09-19'
+      const targetDate = spec.kind === 'period' ? '2026-09-20' : dupVal
       const existing = { _id: 'known', ...spec.payload, ...options, [spec.editField]: dupVal, createdByMe: true }
       cloudRoute(app, spec, 'list').reply({ code: 0, data: [existing] })
       const { page, home } = await openEditor(app, spec, options)
-      assert.equal(cell(home)[spec.marker], true)
+      assert.equal(cell(home, targetDate)[spec.marker], true)
       await applyEdit(app, page, spec, existing[spec.editField])
       app.hide()
       app.show()
@@ -2791,6 +2705,7 @@ for (const spec of records) {
         const refresh = cloudRoute(app, spec, 'list').defer()
         await app.advance(1000)
         assert.equal(app.currentPage, home)
+        if (targetDate !== '2026-09-20') await app.dispatch(home, 'onDayTap', dataset({ date: targetDate }))
         await app.dispatch(home, 'openSelectedDay')
         await app.settle()
         const rows = app.rendered(home).selectedDayDetail[spec.collection]
@@ -2820,7 +2735,9 @@ for (const spec of records) {
   test(`${spec.kind}: a timed-out add confirmed by read-back ignores the late response and returns only once`, async t => {
     const app = setup(t)
     const { home, page } = await openEditor(app, spec)
-    const saved = { _id: 'confirmed', ...spec.payload, [spec.editField]: spec.kind === 'period' ? 'heavy' : '迟到应答' }
+    const editVal = spec.kind === 'period' ? 'heavy' : '2026-09-19'
+    const checkDate = spec.kind === 'period' ? '2026-09-20' : editVal
+    const saved = { _id: 'confirmed', ...spec.payload, [spec.editField]: editVal }
     await applyEdit(app, page, spec, saved[spec.editField])
     const before = app.cloud.calls.length
     const pending = cloudRoute(app, spec, 'add').defer()
@@ -2833,7 +2750,7 @@ for (const spec of records) {
     check.resolve({ code: 0, data: [saved] })
     await saving
     assert.equal(page.data.submitted, true)
-    assert.equal(cell(home)[spec.marker], true)
+    assert.equal(cell(home, checkDate)[spec.marker], true)
     pending.resolve({ code: 0, record: saved })
     await app.settle()
     assert.deepEqual(app.wx.toasts.map(toast => toast.title), ['已保存'])
@@ -2850,7 +2767,9 @@ for (const spec of records) {
     test(`${spec.kind}: an old Room add with a late ${response} never lands in the new Room`, async t => {
       const app = setup(t)
       const { home, page } = await openEditor(app, spec)
-      const saved = { _id: 'room-a', ...spec.payload, [spec.editField]: spec.kind === 'period' ? 'heavy' : '原房间内容' }
+      const editVal = spec.kind === 'period' ? 'heavy' : '2026-09-18'
+      const oldDate = spec.kind === 'period' ? '2026-09-20' : editVal
+      const saved = { _id: 'room-a', ...spec.payload, [spec.editField]: editVal }
       await applyEdit(app, page, spec, saved[spec.editField])
       const pending = cloudRoute(app, spec, 'add').defer()
       const saving = app.dispatch(page, 'save')
@@ -2872,7 +2791,7 @@ for (const spec of records) {
       await app.dispatch(page, 'goBack')
       await app.settle()
       assert.equal(cell(home, '2026-09-19')[spec.marker], true)
-      assert.equal(cell(home)[spec.marker], false)
+      assert.equal(cell(home, oldDate)[spec.marker], false)
       const before = app.cloud.calls.length
       if (check) check.resolve({ code: 0, data: [saved] })
       else if (response === 'success') pending.resolve({ code: 0, record: saved })
@@ -2880,7 +2799,7 @@ for (const spec of records) {
       await saving
       await app.advance(1000)
       assert.equal(app.cloud.calls.length, before, 'never check an old write against the new Room')
-      assert.equal(cell(home)[spec.marker], false, 'the old record is not a change in the new Room')
+      assert.equal(cell(home, oldDate)[spec.marker], false, 'the old record is not a change in the new Room')
       assert.equal(cell(home, '2026-09-19')[spec.marker], true)
       assert.equal(app.storage.recordTabSegment, undefined)
       assert.deepEqual(app.wx.toasts, [])
@@ -2890,8 +2809,9 @@ for (const spec of records) {
 
   test(`${spec.kind}: a late save updates the calendar without clearing or closing the next editor`, async t => {
     const app = setup(t)
-    const firstVal = spec.kind === 'period' ? 'heavy' : '第一条'
-    const nextVal = spec.kind === 'period' ? 'light' : '另一条草稿'
+    const firstVal = spec.kind === 'period' ? 'heavy' : '2026-09-19'
+    const nextVal = spec.kind === 'period' ? 'light' : '2026-09-17'
+    const firstDate = spec.kind === 'period' ? '2026-09-20' : firstVal
     const { home, page } = await openEditor(app, spec)
     await applyEdit(app, page, spec, firstVal)
     const pending = cloudRoute(app, spec, 'add').defer()
@@ -2909,7 +2829,7 @@ for (const spec of records) {
     app.show()
     pending.resolve({ code: 0, record: { _id: 'first', ...spec.payload, [spec.editField]: firstVal } })
     await saving
-    assert.equal(cell(home)[spec.marker], true)
+    assert.equal(cell(home, firstDate)[spec.marker], true)
     assert.equal(writes(app).length, 1)
     assert.equal(app.storage.recordTabSegment, spec.kind)
     await app.advance(1000)
@@ -2921,7 +2841,8 @@ for (const spec of records) {
 
   test(`${spec.kind}: business rejection and acknowledged room repair preserve input without touching home`, async (t) => {
     const app = setup(t)
-    const keptVal = spec.kind === 'period' ? 'heavy' : '失败后仍保留'
+    const keptVal = spec.kind === 'period' ? 'heavy' : '2026-09-18'
+    const checkDate = spec.kind === 'period' ? '2026-09-20' : keptVal
     const { home, page } = await openEditor(app, spec)
     await applyEdit(app, page, spec, keptVal)
     cloudRoute(app, spec, 'add').reply({ code: -9, msg: '保存失败，请稍后重试' })
@@ -2936,7 +2857,7 @@ for (const spec of records) {
     assert.equal(app.wx.modals.at(-1).showCancel, false)
     app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
     await saving
-    assert.equal(cell(home)[spec.marker], false)
+    assert.equal(cell(home, checkDate)[spec.marker], false)
     assert.equal(page.data.saving, false)
     assert.equal(page.data.submitted, false)
     assert.equal(app.storage.recordTabSegment, undefined)
@@ -2950,9 +2871,9 @@ for (const spec of records) {
     const app = setup(t)
     const fields = spec.kind === 'period'
       ? { ...spec.fields, startDate: '2026-09-18', endDate: '2026-09-20', status: 'known-end' }
-      : spec.fields
+      : spec.editFields
     const saved = { _id: 'deleted', ...fields }
-    const draftVal = spec.kind === 'period' ? 'heavy' : '删除前的草稿'
+    const draftVal = spec.kind === 'period' ? 'heavy' : '2026-09-18'
     cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
     const { home, page } = await openEditor(app, spec, { id: 'deleted', ...fields })
     await applyEdit(app, page, spec, draftVal)
@@ -2965,7 +2886,7 @@ for (const spec of records) {
     else assert.equal(page.data.confirmationDateText, '9月20⁠日')
     assert.equal(page.data.confirmationContent, spec.kind === 'period'
       ? '3\xA0天；删除后各同步设备都将移除这条记录'
-      : '未写正文；删除后，你和 TA 都将看不到这条记录')
+      : '删除后各同步设备都将移除这条记录')
     assert.deepEqual(page.data.confirmationActions, [
       { id: 'confirm', text: '删除', kind: 'danger' },
       { id: 'cancel', text: '取消', kind: 'secondary' }
@@ -3033,13 +2954,13 @@ for (const spec of records) {
       ...(spec.kind === 'period' ? { status: 'unknown-end' } : {}) }
     const key = draftKey(spec, saved._id)
     const otherKey = draftKey(spec, other._id)
-    const otherVal = spec.kind === 'period' ? 'normal' : '另一条未保存'
-    const firstVal = spec.kind === 'period' ? 'heavy' : '保留这次修改'
-    const secondVal = spec.kind === 'period' ? 'light' : '还可以继续改'
-    const otherDraft = JSON.stringify({ ...spec.fields, [spec.editField]: otherVal })
+    const otherVal = spec.kind === 'period' ? 'normal' : '2026-09-16'
+    const firstVal = spec.kind === 'period' ? 'heavy' : '2026-09-18'
+    const secondVal = spec.kind === 'period' ? 'light' : '2026-09-17'
+    const otherDraft = JSON.stringify({ ...(spec.editFields || spec.fields), [spec.editField]: otherVal })
     const app = setup(t, { storage: { [otherKey]: otherDraft } })
     cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved, other] })
-    const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
+    const { home, page } = await openEditor(app, spec, { id: saved._id, ...(spec.editFields || spec.fields) })
     await applyEdit(app, page, spec, firstVal)
     app.hide()
     app.show()
@@ -3180,9 +3101,9 @@ for (const spec of records) {
       const saved = { _id: 'target-del', ...spec.payload }
       const other = { _id: 'other-keep', ...spec.payload, [spec.dateField]: '2026-09-18',
         ...(spec.kind === 'period' ? { status: 'unknown-end' } : {}) }
-      const draftVal = spec.kind === 'period' ? 'heavy' : '删除前草稿'
+      const draftVal = spec.kind === 'period' ? 'heavy' : '2026-09-17'
       cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved, other] })
-      const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
+      const { home, page } = await openEditor(app, spec, { id: saved._id, ...(spec.editFields || spec.fields) })
       await applyEdit(app, page, spec, draftVal)
       app.hide()
       app.show()
@@ -3248,8 +3169,8 @@ for (const spec of records) {
     const app = setup(t)
     const saved = { _id: 'timeout-del', ...spec.payload }
     cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
-    const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
-    await applyEdit(app, page, spec, spec.kind === 'period' ? 'heavy' : '超时待删草稿')
+    const { home, page } = await openEditor(app, spec, { id: saved._id, ...(spec.editFields || spec.fields) })
+    await applyEdit(app, page, spec, spec.kind === 'period' ? 'heavy' : '2026-09-18')
     app.hide()
     app.show()
     const key = draftKey(spec, saved._id)
@@ -3316,8 +3237,8 @@ for (const spec of records) {
     const app = setup(t)
     const saved = { _id: 'leave-del', ...spec.payload }
     cloudRoute(app, spec, 'list').reply({ code: 0, data: [saved] })
-    const { home, page } = await openEditor(app, spec, { id: saved._id, ...spec.fields })
-    await applyEdit(app, page, spec, spec.kind === 'period' ? 'heavy' : '离页草稿')
+    const { home, page } = await openEditor(app, spec, { id: saved._id, ...(spec.editFields || spec.fields) })
+    await applyEdit(app, page, spec, spec.kind === 'period' ? 'heavy' : '2026-09-18')
     const key = draftKey(spec, saved._id)
     const pending = cloudRoute(app, spec, 'remove').defer()
     const { deleting } = await startDelete(app, page)
@@ -3351,8 +3272,8 @@ for (const spec of records) {
     assert.equal(page.route, `pages/${spec.kind}/edit/edit`)
     assert.deepEqual(form(page, spec), spec.fields)
     assert.equal(page.data.maxDate, '2026-09-20')
-    const formVal = spec.kind === 'period' ? 'light' : '表单备注'
-    const canonicalVal = spec.kind === 'period' ? 'normal' : '云端确认的备注'
+    const formVal = spec.kind === 'period' ? 'light' : '2026-09-18'
+    const canonicalVal = spec.kind === 'period' ? 'normal' : '2026-09-19'
     await applyEdit(app, page, spec, formVal)
     app.hide()
     app.show()
@@ -3627,20 +3548,19 @@ test('period: delete confirmation describes the saved record summary and date ra
   })
 })
 
-test('memory: delete confirmation shows saved date, object, truncated note summary and consequence while keeping unsaved draft on cancel', async (t) => {
+test('memory: delete confirmation shows saved date and neutral consequence while keeping unsaved date draft on cancel', async (t) => {
   const app = setup(t)
   const saved = {
     _id: 'm-rich',
     date: '2026-09-16',
-    note: '傍晚一起去江边散步\n买了冰美式和草莓蛋糕超开心',
+    note: '历史遗留正文',
     createdByMe: false
   }
   const memory = records[1]
   cloudRoute(app, memory, 'list').reply({ code: 0, data: [saved], roomStatus: 'waiting' })
-  const { home, page } = await openEditor(app, memory, { id: saved._id, date: saved.date, note: saved.note })
+  const { home, page } = await openEditor(app, memory, { id: saved._id, date: saved.date })
 
   await changeEditorDate(app, page, 'onDateChange', '2026-09-19')
-  await app.dispatch(page, 'onNoteInput', value('尚未提交的新草稿'))
   app.hide()
   app.show()
 
@@ -3648,10 +3568,7 @@ test('memory: delete confirmation shows saved date, object, truncated note summa
   await app.settle()
   assert.equal(page.data.confirmationTitle, '删除这条欢乐时光？')
   assert.equal(page.data.confirmationDateText, '9月16\u2060日')
-  assert.equal(
-    page.data.confirmationContent,
-    '傍晚一起去江边散步 买了冰美式和草莓蛋糕…；删除后，你和 TA 都将看不到这条记录'
-  )
+  assert.equal(page.data.confirmationContent, '删除后各同步设备都将移除这条记录')
   assert.equal(page.data.confirmationHasDanger, true)
   assert.deepEqual(page.data.confirmationActions, [
     { id: 'confirm', text: '删除', kind: 'danger' },
@@ -3663,17 +3580,17 @@ test('memory: delete confirmation shows saved date, object, truncated note summa
   await cancelled
   assert.deepEqual(writes(app), [])
   assert.equal(page.data.date, '2026-09-19')
-  assert.equal(page.data.note, '尚未提交的新草稿')
-  assert.equal(JSON.parse(app.storage[draftKey(memory, 'm-rich')]).note, '尚未提交的新草稿')
+  assert.equal(page.data.note, undefined)
+  assert.equal(JSON.parse(app.storage[draftKey(memory, 'm-rich')]).date, '2026-09-19')
   assert.equal(cell(home, '2026-09-16').isMemory, true)
 })
 
-test('memory: delete confirmation includes same-day sequence from shared records without cloud reads, falls back to 未写正文, and cancels cleanly across all dismissals', async (t) => {
+test('memory: delete confirmation includes same-day sequence from shared records without cloud reads, omits note and author, and cancels cleanly across all dismissals', async (t) => {
   const app = setup(t)
   const memory = records[1]
-  const m1 = { _id: 'm-1', date: '2026-09-12', note: '下午茶', createdByMe: true }
-  const m2 = { _id: 'm-2', date: '2026-09-12', note: '   \n\t ', createdByMe: false }
-  const m3 = { _id: 'm-3', date: '2026-09-10', note: '', createdByMe: true }
+  const m1 = { _id: 'm-1', date: '2026-09-12', createdByMe: true }
+  const m2 = { _id: 'm-2', date: '2026-09-12', createdByMe: false }
+  const m3 = { _id: 'm-3', date: '2026-09-10', createdByMe: true }
   cloudRoute(app, memory, 'list').reply({ code: 0, data: [m1, m2, m3], roomStatus: 'paired' })
   const tab = app.launch(tabRoute)
   await app.flush()
@@ -3684,7 +3601,6 @@ test('memory: delete confirmation includes same-day sequence from shared records
   await app.settle()
   const page = app.currentPage
   await changeEditorDate(app, page, 'onDateChange', '2026-09-19')
-  await app.dispatch(page, 'onNoteInput', value('未提交的新草稿'))
 
   const dismissals = [
     { name: 'cancel', run: () => app.dispatch(page, 'onConfirmationAction', dataset({ action: 'cancel' })) },
@@ -3710,10 +3626,7 @@ test('memory: delete confirmation includes same-day sequence from shared records
     assert.equal(lists(app).length, listsBeforeOpen, `${dismissal.name}: opening delete confirmation reads no cloud list`)
     assert.equal(page.data.confirmationTitle, '删除这条欢乐时光？')
     assert.equal(page.data.confirmationDateText, '9月12\u2060日 · 第 2\xA0次')
-    assert.equal(
-      page.data.confirmationContent,
-      '未写正文；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录'
-    )
+    assert.equal(page.data.confirmationContent, '删除后各同步设备都将移除这条记录')
     assert.equal(page.data.confirmationHasDanger, true)
     await dismissal.run()
     await app.advance(200)
@@ -3722,7 +3635,6 @@ test('memory: delete confirmation includes same-day sequence from shared records
     assert.equal(page.data.pageObscured, false, `${dismissal.name}: background restores`)
     assert.deepEqual(writes(app), [], `${dismissal.name}: zero writes`)
     assert.equal(page.data.date, '2026-09-19', `${dismissal.name}: preserves unsaved date`)
-    assert.equal(page.data.note, '未提交的新草稿', `${dismissal.name}: preserves unsaved note`)
   }
 
   await app.dispatch(page, 'goBack')
@@ -3736,7 +3648,7 @@ test('memory: delete confirmation includes same-day sequence from shared records
   await app.settle()
   assert.equal(lists(app).length, listsAfterReturn)
   assert.equal(firstPage.data.confirmationDateText, '9月12\u2060日 · 第 1\xA0次')
-  assert.equal(firstPage.data.confirmationContent, '下午茶；这条是你记的；删除后，你和 TA 都将看不到这条记录')
+  assert.equal(firstPage.data.confirmationContent, '删除后各同步设备都将移除这条记录')
   await app.dispatch(firstPage, 'onConfirmationAction', dataset({ action: 'cancel' }))
   await app.advance(200)
   await firstPending
@@ -3749,7 +3661,7 @@ test('memory: delete confirmation includes same-day sequence from shared records
   const singlePending = app.dispatch(singlePage, 'delete')
   await app.settle()
   assert.equal(singlePage.data.confirmationDateText, '9月10\u2060日')
-  assert.equal(singlePage.data.confirmationContent, '未写正文；这条是你记的；删除后，你和 TA 都将看不到这条记录')
+  assert.equal(singlePage.data.confirmationContent, '删除后各同步设备都将移除这条记录')
   await app.dispatch(singlePage, 'onConfirmationAction', dataset({ action: 'cancel' }))
   await app.advance(200)
   await singlePending
@@ -3759,9 +3671,9 @@ test('memory: delete confirmation includes same-day sequence from shared records
 test('memory: moving a record date onto an occupied date saves without overlap confirmation, updates both dates and prunes the emptied month', async (t) => {
   const app = setup(t)
   const memory = records[1]
-  const mTarget = { _id: 'm-target', date: '2026-09-12', note: '先记的一次', createdByMe: true }
-  const mMove = { _id: 'm-move', date: '2026-08-10', note: '记错日期了', createdByMe: false }
-  const mJuly = { _id: 'm-july', date: '2026-07-05', note: '七月留念', createdByMe: true }
+  const mTarget = { _id: 'm-target', date: '2026-09-12', createdByMe: true }
+  const mMove = { _id: 'm-move', date: '2026-08-10', createdByMe: false }
+  const mJuly = { _id: 'm-july', date: '2026-07-05', createdByMe: true }
   const moved = { ...mMove, date: '2026-09-12' }
   cloudRoute(app, memory, 'list').reply({ code: 0, data: [mTarget, mMove, mJuly], roomStatus: 'paired' })
 
@@ -3800,7 +3712,8 @@ test('memory: moving a record date onto an occupied date saves without overlap c
   const editor = app.currentPage
   assert.equal(editor.data.isEdit, true)
   assert.equal(editor.data.date, '2026-08-10')
-  assert.equal(editor.data.authorLabel, 'TA 记的')
+  assert.equal(editor.data.authorLabel, undefined)
+  assert.equal(editor.data.memorySequenceNotice, '单次日期打点')
 
   await changeEditorDate(app, editor, 'onDateChange', '2026-09-12')
   cloudRoute(app, memory, 'update').reply({ code: 0, record: moved })
@@ -3808,10 +3721,10 @@ test('memory: moving a record date onto an occupied date saves without overlap c
   assert.equal(editor.data.confirmationMounted, false, 'moving memory onto an occupied date has no overlap confirmation')
   assert.deepEqual(app.wx.modals, [])
   assert.deepEqual(writes(app).map(call => [call.action, call.id, call.data]), [
-    ['update', 'm-move', { date: '2026-09-12', note: '记错日期了' }]
+    ['update', 'm-move', { date: '2026-09-12' }]
   ])
   assert.equal(editor.data.submitted, true)
-  assert.equal(app.wx.toasts.at(-1).title, '已存进你们的欢乐时光')
+  assert.equal(app.wx.toasts.at(-1).title, '已记录')
 
   cloudRoute(app, memory, 'list').reply({ code: 0, data: [mTarget, moved, mJuly], roomStatus: 'paired' })
   await app.advance(1000)
@@ -3824,10 +3737,10 @@ test('memory: moving a record date onto an occupied date saves without overlap c
     ['2026-07', false]
   ])
   assert.deepEqual(
-    tabView.memoryGroups[0].records.map(row => [row._id, row.sequenceLabel, row.authorLabel]),
+    tabView.memoryGroups[0].records.map(row => [row._id, row.sequenceLabel]),
     [
-      ['m-target', '第 1\xA0次', '我记的'],
-      ['m-move', '第 2\xA0次', 'TA 记的']
+      ['m-target', '第 1\xA0次'],
+      ['m-move', '第 2\xA0次']
     ]
   )
 
@@ -3835,10 +3748,11 @@ test('memory: moving a record date onto an occupied date saves without overlap c
   await app.dispatch(tab, 'editMemory', dataset({ id: 'm-move' }))
   await app.settle()
   const movedEditor = app.currentPage
+  assert.equal(movedEditor.data.memorySequenceNotice, '当天第 2\xA0次')
   const cancelDelete = app.dispatch(movedEditor, 'delete')
   await app.settle()
   assert.equal(movedEditor.data.confirmationDateText, '9月12\u2060日 · 第 2\xA0次')
-  assert.equal(movedEditor.data.confirmationContent, '记错日期了；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录')
+  assert.equal(movedEditor.data.confirmationContent, '删除后各同步设备都将移除这条记录')
   await app.dispatch(movedEditor, 'onConfirmationAction', dataset({ action: 'cancel' }))
   await app.advance(200)
   await cancelDelete
@@ -3858,55 +3772,14 @@ test('memory: moving a record date onto an occupied date saves without overlap c
   assert.equal(app.rendered(home).selectedDaySummary, '欢乐时光 2\xA0条')
 })
 
-test('memory edit clamps 500-char notes without splitting UTF-16 surrogate pairs', async (t) => {
-  const spec = records[1]
-  const app = setup(t)
-  const { page } = await openEditor(app, spec)
-
-  const straddlingEmojiPrefix = '字'.repeat(499)
-  await app.dispatch(page, 'onNoteInput', value(`${straddlingEmojiPrefix}😊尾巴`))
-  assert.equal(page.data.note, straddlingEmojiPrefix)
-  assert.equal(page.data.note.length, 499)
-  assert.equal(page.data.note.isWellFormed(), true)
-  assert.equal(page.data.noteCountText, '499 / 500')
-
-  await app.dispatch(page, 'onNoteInput', value(`${straddlingEmojiPrefix}𠮷`))
-  assert.equal(page.data.note, straddlingEmojiPrefix)
-  assert.equal(page.data.note.isWellFormed(), true)
-  assert.equal(page.data.noteCountText, '499 / 500')
-
-  // Native <textarea maxlength="500"> pre-truncation can pass an exact 500-code-unit string ending in a lone high surrogate.
-  const nativePreTruncated = `${straddlingEmojiPrefix}${'😊'[0]}`
-  assert.equal(nativePreTruncated.length, 500)
-  await app.dispatch(page, 'onNoteInput', value(nativePreTruncated))
-  assert.equal(page.data.note, straddlingEmojiPrefix)
-  assert.equal(page.data.note.length, 499)
-  assert.equal(page.data.note.isWellFormed(), true)
-  assert.equal(page.data.noteCountText, '499 / 500')
-
-  const exactEmojiNote = `${'字'.repeat(498)}😊`
-  await app.dispatch(page, 'onNoteInput', value(`${exactEmojiNote}溢出`))
-  assert.equal(page.data.note, exactEmojiNote)
-  assert.equal(page.data.note.length, 500)
-  assert.equal(page.data.note.isWellFormed(), true)
-  assert.equal(page.data.noteCountText, '500 / 500')
-
-  const saved = { _id: 'clamped-note', ...spec.payload, note: exactEmojiNote }
-  cloudRoute(app, spec, 'add').reply({ code: 0, record: saved })
-  await app.dispatch(page, 'save')
-  assert.equal(writes(app).length, 1)
-  assert.equal(writes(app)[0].data.note, exactEmojiNote)
-  assert.equal(writes(app)[0].data.note.isWellFormed(), true)
-})
-
 test('edit pages guard save and delete against re-entry while confirmation, date picker, or save is active', async (t) => {
   for (const spec of records) {
     await t.test(spec.kind, async (t) => {
       const app = setup(t)
-      const existing = { _id: 'guarded', ...spec.fields }
-      const editVal = spec.kind === 'period' ? 'heavy' : '防重入测试'
+      const existing = { _id: 'guarded', ...(spec.editFields || spec.fields) }
+      const editVal = spec.kind === 'period' ? 'heavy' : '2026-09-18'
       cloudRoute(app, spec, 'list').reply({ code: 0, data: [existing] })
-      const { page } = await openEditor(app, spec, { id: existing._id, ...spec.fields })
+      const { page } = await openEditor(app, spec, { id: existing._id, ...(spec.editFields || spec.fields) })
       await applyEdit(app, page, spec, editVal)
 
       // 1. Confirmation sheet mounted (open and leaving): save must be synchronously blocked.
@@ -4068,7 +3941,7 @@ test('edit pages block openEditDatePicker while pageHidden, deleting, or submitt
       assert.equal(page.data.deleting, false)
 
       // 4. submitted (awaiting navigateBack) blocks opening the date picker.
-      const submitVal = spec.kind === 'period' ? 'heavy' : '已提交前变更'
+      const submitVal = spec.kind === 'period' ? 'heavy' : '2026-09-18'
       await applyEdit(app, page, spec, submitVal)
       cloudRoute(app, spec, 'update').replyOnce({ code: 0, record: { _id: existing._id, ...spec.payload, [spec.editField]: submitVal } })
       await app.dispatch(page, 'save', { timeStamp: 300 })
@@ -4077,4 +3950,420 @@ test('edit pages block openEditDatePicker while pageHidden, deleting, or submitt
       assert.equal(page.data.datePickerMounted, false, 'submitted must block openEditDatePicker')
     })
   }
+})
+
+test('memory count stepper: new mode defaults to 1, enforces 1..9 bounds, persists and restores room+date drafts, ignores legacy note-only drafts, and discards back to 1', async (t) => {
+  const memory = records[1]
+  const key = draftKey(memory, 'new')
+  const app = setup(t)
+  const { page } = await openEditor(app, memory, { date: '2026-09-20' })
+
+  assert.equal(page.data.isEdit, false)
+  assert.equal(page.data.count, 1)
+  assert.equal(page.data.note, undefined)
+  assert.equal(page.data.authorLabel, undefined)
+  assert.equal(page.data.noteFocused, undefined)
+  assert.equal(page.data.keyboardHeight, undefined)
+  assert.equal(page.data.noteCountText, undefined)
+  assert.equal(page.data.memorySequenceNotice, '')
+
+  // Lower bound: decreasing at 1 is a no-op.
+  await app.dispatch(page, 'decreaseCount')
+  assert.equal(page.data.count, 1)
+
+  // Step up to 9 and clamp at upper bound 9.
+  for (let expected = 2; expected <= 9; expected += 1) {
+    await app.dispatch(page, 'increaseCount')
+    assert.equal(page.data.count, expected)
+  }
+  await app.dispatch(page, 'increaseCount')
+  assert.equal(page.data.count, 9)
+
+  // Step down to 3 and leave to persist { roomCode, date, count }.
+  for (let i = 0; i < 6; i += 1) await app.dispatch(page, 'decreaseCount')
+  assert.equal(page.data.count, 3)
+  await app.dispatch(page, 'goBack')
+  await app.settle()
+  assert.deepEqual(JSON.parse(app.storage[key]), { roomCode: 'ROOM01', date: '2026-09-20', count: 3 })
+
+  // Different date does not claim 2026-09-20's draft.
+  app.wx.navigateTo({ url: editUrl(memory, { date: '2026-09-18' }) })
+  await app.settle()
+  assert.equal(app.currentPage.data.draftRestored, false)
+  assert.equal(app.currentPage.data.count, 1)
+  await app.dispatch(app.currentPage, 'goBack')
+  await app.settle()
+
+  // Same room + date restores count and discards cleanly back to initial date and 1.
+  app.wx.navigateTo({ url: editUrl(memory, { date: '2026-09-20' }) })
+  await app.settle()
+  const restored = app.currentPage
+  assert.equal(restored.data.draftRestored, true)
+  assert.equal(restored.data.count, 3)
+  await app.dispatch(restored, 'discardDraft')
+  assert.equal(restored.data.draftRestored, false)
+  assert.equal(restored.data.date, '2026-09-20')
+  assert.equal(restored.data.count, 1)
+  assert.equal(app.storage[key], undefined)
+  await app.dispatch(restored, 'goBack')
+  await app.settle()
+
+  // Legacy local draft containing only retired note is ignored.
+  app.wx.setStorageSync(key, JSON.stringify({ roomCode: 'ROOM01', date: '2026-09-20', note: '旧版文字草稿' }))
+  app.wx.navigateTo({ url: editUrl(memory, { date: '2026-09-20' }) })
+  await app.settle()
+  assert.equal(app.currentPage.data.draftRestored, false)
+  assert.equal(app.currentPage.data.count, 1)
+  assert.equal(app.currentPage.data.note, undefined)
+  await app.dispatch(app.currentPage, 'goBack')
+  await app.settle()
+
+  // Legacy mixed draft with count > 1 restores only structured date & count without note.
+  app.wx.setStorageSync(key, JSON.stringify({ roomCode: 'ROOM01', date: '2026-09-20', count: 4, note: '旧版混合' }))
+  app.wx.navigateTo({ url: editUrl(memory, { date: '2026-09-20' }) })
+  await app.settle()
+  assert.equal(app.currentPage.data.draftRestored, true)
+  assert.equal(app.currentPage.data.count, 4)
+  assert.equal(app.currentPage.data.note, undefined)
+})
+
+test('memory multi-count save: count=1 sends date-only payload with 已记录 toast and preserves synced/unsynced timeout read-back', async (t) => {
+  const memory = records[1]
+
+  await t.test('normal single add sends { date } only and toasts 已记录', async (t) => {
+    const app = setup(t)
+    const { home, page } = await openEditor(app, memory, { date: '2026-09-20' })
+    const saved = { _id: 'm-single', date: '2026-09-20', createdByMe: true }
+    cloudRoute(app, memory, 'add').replyOnce({ code: 0, record: saved })
+    cloudRoute(app, memory, 'list').reply({ code: 0, data: [saved] })
+    await app.dispatch(page, 'save')
+    assert.deepEqual(writes(app), [{ action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date: '2026-09-20' } }])
+    assert.deepEqual(app.wx.toasts.at(-1), { title: '已记录', icon: 'none' })
+    assert.equal(app.platformCalls.vibrateShort.length, 1)
+    assert.equal(page.data.submitted, true)
+    assert.equal(cell(home, '2026-09-20').isMemory, true)
+    assert.equal(cell(home, '2026-09-20').memoryCountLabel, '')
+    assert.match(cell(home, '2026-09-20').ariaLabel, /欢乐时光/)
+    await app.advance(1000)
+    assert.equal(app.currentPage, home)
+    assert.equal(cell(home, '2026-09-20').isMemory, true)
+  })
+
+  await t.test('synced single add timeout reconciles unique new record to success', async (t) => {
+    const app = setup(t)
+    const existing = { _id: 'm-old', date: '2026-09-20', createdByMe: true }
+    const reconciled = { _id: 'm-reconciled', date: '2026-09-20', createdByMe: true }
+    cloudRoute(app, memory, 'list').reply({ code: 0, data: [existing] })
+    const { home, page } = await openEditor(app, memory, { date: '2026-09-20' })
+    cloudRoute(app, memory, 'add').reject(new Error('timeout'))
+    cloudRoute(app, memory, 'list').reply({ code: 0, data: [existing, reconciled] })
+    await app.dispatch(page, 'save')
+    assert.equal(page.data.submitted, true)
+    assert.equal(app.wx.modals.length, 0)
+    assert.equal(cell(home, '2026-09-20').memoryCountLabel, '2')
+    assert.match(cell(home, '2026-09-20').ariaLabel, /欢乐时光 2\xA0条/)
+    await app.advance(1000)
+    assert.equal(app.currentPage, home)
+    assert.equal(cell(home, '2026-09-20').memoryCountLabel, '2')
+  })
+
+  await t.test('unsynced single add timeout stays conservative and never guesses success', async (t) => {
+    const app = setup(t)
+    cloudRoute(app, memory, 'list').reject(new Error('offline'))
+    const { home, page } = await openEditor(app, memory, { date: '2026-09-20' })
+    cloudRoute(app, memory, 'add').reject(new Error('timeout'))
+    cloudRoute(app, memory, 'list').replyOnce({ code: 0, data: [{ _id: 'm-ambiguous', date: '2026-09-20', createdByMe: true }] })
+    const saving = app.dispatch(page, 'save')
+    await app.settle()
+    assert.equal(page.data.submitted, false)
+    assert.equal(app.wx.modals.at(-1).title, '保存失败')
+    app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+    await saving
+    assert.equal(app.currentPage, page)
+    assert.equal(cell(home, '2026-09-20').isMemory, false)
+  })
+})
+
+test('memory multi-count save: count=3 writes 3 sequential independent memories, reconciles mid-batch timeout with rolling knownIds, disables stepper while saving, updates calendar & vinyl, and toasts 已记录 3 次', async (t) => {
+  const memory = records[1]
+  const app = setup(t)
+  const existing = { _id: 'm-existing', date: '2026-09-15', createdByMe: true }
+  const m1 = { _id: 'm-1', date: '2026-09-20', createdByMe: true }
+  const m2 = { _id: 'm-2', date: '2026-09-20', createdByMe: true }
+  const m3 = { _id: 'm-3', date: '2026-09-20', createdByMe: true }
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: [existing] })
+  const { home, page } = await openEditor(app, memory, { date: '2026-09-20' })
+
+  await app.dispatch(page, 'increaseCount')
+  await app.dispatch(page, 'increaseCount')
+  assert.equal(page.data.count, 3)
+
+  const addRoute = cloudRoute(app, memory, 'add')
+  const step1 = addRoute.defer()
+  const step2 = addRoute.defer()
+  addRoute.replyOnce({ code: 0, record: m3 })
+
+  const saving = app.dispatch(page, 'save')
+  await app.settle()
+
+  // While saving: stepper buttons and repeated save are blocked.
+  assert.equal(page.data.saving, true)
+  assert.equal(writes(app).length, 1, 'sequential dispatch waits for step 1 before sending step 2')
+  await app.dispatch(page, 'increaseCount')
+  await app.dispatch(page, 'decreaseCount')
+  assert.equal(page.data.count, 3)
+  assert.equal(app.dispatch(page, 'save'), undefined)
+
+  // Step 2 times out; rolling knownIds includes m-existing + m-1, uniquely identifying m-2!
+  const listRoute = cloudRoute(app, memory, 'list')
+  listRoute.replyOnce({ code: 0, data: [existing, m1, m2] })
+  listRoute.reply({ code: 0, data: [existing, m1, m2, m3] })
+
+  step1.resolve({ code: 0, record: m1 })
+  await app.settle()
+  assert.equal(writes(app).length, 2, 'step 2 dispatched only after step 1 resolved')
+  assert.equal(cell(home, '2026-09-20').isMemory, true, 'step 1 immediately synced to calendar')
+  step2.reject(new Error('timeout'))
+  await saving
+  await app.settle()
+
+  assert.deepEqual(writes(app), [
+    { action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date: '2026-09-20' } },
+    { action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date: '2026-09-20' } },
+    { action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date: '2026-09-20' } }
+  ])
+  assert.deepEqual(app.wx.toasts.at(-1), { title: '已记录 3 次', icon: 'none' })
+  assert.equal(app.platformCalls.vibrateShort.length, 1)
+  assert.equal(page.data.saving, false)
+  assert.equal(page.data.submitted, true)
+  assert.equal(app.wx.modals.length, 0)
+
+  await app.advance(1000)
+  assert.equal(app.currentPage, home)
+  assert.equal(cell(home, '2026-09-20').memoryCountLabel, '3')
+  assert.match(cell(home, '2026-09-20').ariaLabel, /欢乐时光 3\xA0条/)
+
+  // Verify monthly recap & vinyl projection receive the updated 3-count day.
+  await app.dispatch(home, 'openMonthlyRecap', dataset({ revision: home.data.recapEntryRevision }))
+  await app.settle()
+  assert.equal(home.data.monthlyRecap.memoryCount, 4)
+  assert.deepEqual(home.recapContent().vinyl.hearts, [{ day: 15, count: 1 }, { day: 20, count: 3 }])
+})
+
+test('memory multi-count save: step 2 failure stops step 3, keeps step 1, updates count to remaining 2, clears total draft, and retrying saves only remaining 2 without duplicates', async (t) => {
+  const memory = records[1]
+  const key = draftKey(memory, 'new')
+
+  for (const mode of ['save-not-applied', 'unconfirmed-timeout']) {
+    await t.test(mode, async (t) => {
+      const app = setup(t)
+      const { home, page } = await openEditor(app, memory, { date: '2026-09-20' })
+      await app.dispatch(page, 'increaseCount')
+      await app.dispatch(page, 'increaseCount')
+      assert.equal(page.data.count, 3)
+      // Persist total-count draft (count=3) via hide before saving.
+      app.hide()
+      app.show()
+      assert.deepEqual(JSON.parse(app.storage[key]), { roomCode: 'ROOM01', date: '2026-09-20', count: 3 })
+
+      // Step 1 succeeds; step 2 fails.
+      const m1 = { _id: 'm-step1', date: '2026-09-20', createdByMe: true }
+      const m2 = { _id: 'm-step2', date: '2026-09-20', createdByMe: true }
+      const m3 = { _id: 'm-step3', date: '2026-09-20', createdByMe: true }
+      const addRoute = cloudRoute(app, memory, 'add')
+      addRoute.replyOnce({ code: 0, record: m1 })
+      const step2 = addRoute.defer()
+      if (mode === 'save-not-applied') {
+        cloudRoute(app, memory, 'list').replyOnce({ code: 0, data: [m1] })
+      } else {
+        cloudRoute(app, memory, 'list').reject(new Error('list offline'))
+      }
+
+      const firstAttempt = app.dispatch(page, 'save')
+      await app.settle()
+      assert.equal(writes(app).length, 2, 'step 2 is in flight after step 1 succeeded')
+      step2.reject(new Error('network blip'))
+      await app.settle()
+
+      // Step 3 was NEVER dispatched; step 1 is preserved in Home; total-count draft cleared; form shows remaining 2.
+      assert.equal(writes(app).length, 2, 'must stop immediately after step 2 fails and never dispatch step 3')
+      assert.equal(cell(home, '2026-09-20').isMemory, true, 'step 1 remains synced without rollback')
+      assert.equal(cell(home, '2026-09-20').memoryCountLabel, '')
+      assert.match(cell(home, '2026-09-20').ariaLabel, /欢乐时光/)
+      assert.equal(app.storage[key], undefined, 'original total-count draft must be cleared immediately')
+      assert.equal(page.data.count, 2, 'form count updated to remaining 2')
+      assert.equal(page.data.draftRestored, false)
+      assert.equal(page.data.saving, false)
+      assert.equal(page.data.submitted, false)
+      const modal = app.wx.modals.at(-1)
+      assert.ok(modal, 'partial failure shows an explicit modal')
+      assert.match(modal.content, /已记录 1 次，剩余 2 次未保存/)
+
+      app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+      await firstAttempt
+      assert.equal(app.currentPage, page)
+
+      // Tapping Save again dispatches ONLY the remaining 2 adds without duplicating step 1.
+      const retryAdd = cloudRoute(app, memory, 'add')
+      retryAdd.replyOnce({ code: 0, record: m2 })
+      retryAdd.replyOnce({ code: 0, record: m3 })
+      cloudRoute(app, memory, 'list').reply({ code: 0, data: [m1, m2, m3] })
+      await app.dispatch(page, 'save')
+      assert.equal(writes(app).length, 4, 'only 2 additional adds dispatched on retry')
+      assert.deepEqual(app.wx.toasts.at(-1), { title: '已记录 2 次', icon: 'none' })
+      assert.equal(page.data.submitted, true)
+      await app.advance(1000)
+      assert.equal(app.currentPage, home)
+      assert.equal(cell(home, '2026-09-20').memoryCountLabel, '3', 'exact total of 3 records with zero duplicates')
+      assert.match(cell(home, '2026-09-20').ariaLabel, /欢乐时光 3\xA0条/)
+    })
+  }
+})
+
+test('memory multi-count save: unloading or switching Rooms mid-batch immediately stops dispatching remaining writes', async (t) => {
+  const memory = records[1]
+  const key = draftKey(memory, 'new')
+
+  await t.test('unloading during step 1 stops steps 2 and 3 and clears original total-count draft', async (t) => {
+    const app = setup(t)
+    const { home, page } = await openEditor(app, memory, { date: '2026-09-20' })
+    await app.dispatch(page, 'increaseCount')
+    await app.dispatch(page, 'increaseCount')
+    const step1 = cloudRoute(app, memory, 'add').defer()
+    const saving = app.dispatch(page, 'save')
+    await app.settle()
+    await app.dispatch(page, 'goBack')
+    await app.settle()
+    assert.deepEqual(JSON.parse(app.storage[key]), { roomCode: 'ROOM01', date: '2026-09-20', count: 3 })
+
+    step1.resolve({ code: 0, record: { _id: 'm-unload-1', date: '2026-09-20', createdByMe: true } })
+    await saving
+    await app.settle()
+
+    assert.equal(writes(app).length, 1, 'must not dispatch step 2 or 3 after page unload')
+    assert.equal(cell(home, '2026-09-20').isMemory, true)
+    assert.match(cell(home, '2026-09-20').ariaLabel, /欢乐时光/)
+    assert.equal(app.storage[key], undefined, 'total-count draft cleared after partial save on unload')
+    assert.deepEqual(app.wx.toasts, [])
+  })
+
+  await t.test('switching Rooms after step 1 succeeds stops steps 2 and 3 without leaking to the new Room', async (t) => {
+    const app = setup(t)
+    const { page } = await openEditor(app, memory, { date: '2026-09-20' })
+    await app.dispatch(page, 'increaseCount')
+    await app.dispatch(page, 'increaseCount')
+    const step1 = cloudRoute(app, memory, 'add').defer()
+    const saving = app.dispatch(page, 'save')
+    await app.settle()
+
+    app.wx.setStorageSync('roomCode', 'ROOM02')
+    step1.resolve({ code: 0, record: { _id: 'm-room-1', date: '2026-09-20', createdByMe: true } })
+    await saving
+    await app.settle()
+
+    assert.equal(writes(app).length, 1, 'must not dispatch step 2 or 3 after Room switch')
+    assert.deepEqual(writes(app).map(w => w.roomCode), ['ROOM01'])
+  })
+})
+
+test('memory edit mode: hides stepper, shows same-day sequence notice, zero-write unchanged save, moves to occupied date, and neutral delete with 3-way timeout read-back', async (t) => {
+  const memory = records[1]
+
+  await t.test('same-day sequence notice reflects multi-entry day vs single-entry day', async (t) => {
+    const app = setup(t)
+    const initial = [
+      { _id: 'm-a', date: '2026-09-12', createdByMe: true },
+      { _id: 'm-b', date: '2026-09-12', createdByMe: false },
+      { _id: 'm-solo', date: '2026-09-15', createdByMe: true }
+    ]
+    cloudRoute(app, memory, 'list').reply({ code: 0, data: initial, roomStatus: 'paired' })
+    const { home, page: second } = await openEditor(app, memory, { id: 'm-b', date: '2026-09-12' })
+    assert.equal(second.data.isEdit, true)
+    assert.equal(second.data.count, undefined)
+    assert.equal(second.data.memorySequenceNotice, '当天第 2\xA0次')
+
+    // Saving unchanged date triggers zero cloud writes and returns immediately.
+    const backBefore = app.navigation.filter(item => item.method === 'navigateBack').length
+    await app.dispatch(second, 'save')
+    assert.deepEqual(writes(app), [])
+    assert.deepEqual(app.wx.toasts, [])
+    assert.equal(app.navigation.filter(item => item.method === 'navigateBack').length, backBefore + 1)
+    assert.equal(app.currentPage, home)
+
+    // Single-entry day shows 单次日期打点.
+    app.wx.navigateTo({ url: editUrl(memory, { id: 'm-solo', date: '2026-09-15' }) })
+    await app.settle()
+    assert.equal(app.currentPage.data.memorySequenceNotice, '单次日期打点')
+
+    // Moving m-solo onto occupied 2026-09-12 succeeds without overlap confirmation and updates both dates.
+    const moved = { _id: 'm-solo', date: '2026-09-12', createdByMe: true }
+    await changeEditorDate(app, app.currentPage, 'onDateChange', '2026-09-12')
+    cloudRoute(app, memory, 'update').replyOnce({ code: 0, record: moved })
+    cloudRoute(app, memory, 'list').reply({ code: 0, data: [initial[0], initial[1], moved], roomStatus: 'paired' })
+    await app.dispatch(app.currentPage, 'save')
+    assert.equal(app.currentPage.data.confirmationMounted, false)
+    assert.deepEqual(writes(app), [{ action: 'update', collection: 'memories', id: 'm-solo', roomCode: 'ROOM01', data: { date: '2026-09-12' } }])
+    await app.advance(1000)
+    assert.equal(cell(home, '2026-09-15').isMemory, false)
+    assert.equal(cell(home, '2026-09-12').memoryCountLabel, '3')
+    assert.match(cell(home, '2026-09-12').ariaLabel, /欢乐时光 3\xA0条/)
+
+    // Opening m-solo again on 2026-09-12 now derives 当天第 3 次.
+    app.wx.navigateTo({ url: editUrl(memory, { id: 'm-solo', date: '2026-09-12' }) })
+    await app.settle()
+    assert.equal(app.currentPage.data.memorySequenceNotice, '当天第 3\xA0次')
+  })
+
+  await t.test('delete confirmation has neutral copy without note or author and preserves 3-way timeout read-back', async (t) => {
+    for (const outcomeCase of ['removed', 'still-present', 'refetch-failed']) {
+      await t.test(outcomeCase, async (t) => {
+        const app = setup(t)
+        const listData = [
+          { _id: 'm-1', date: '2026-09-12', createdByMe: true },
+          { _id: 'm-2', date: '2026-09-12', createdByMe: false }
+        ]
+        cloudRoute(app, memory, 'list').reply({ code: 0, data: listData, roomStatus: 'paired' })
+        const { home, page } = await openEditor(app, memory, { id: 'm-2', date: '2026-09-12' })
+
+        cloudRoute(app, memory, 'remove').reject(new Error('timeout'))
+        if (outcomeCase === 'removed') {
+          cloudRoute(app, memory, 'list').reply({ code: 0, data: [listData[0]], roomStatus: 'paired' })
+        } else if (outcomeCase === 'still-present') {
+          cloudRoute(app, memory, 'list').reply({ code: 0, data: listData, roomStatus: 'paired' })
+        } else {
+          cloudRoute(app, memory, 'list').reject(new Error('list down'))
+        }
+
+        const pending = app.dispatch(page, 'delete')
+        await app.settle()
+        assert.equal(page.data.confirmationDateText, '9月12\u2060日 · 第 2\xA0次')
+        assert.equal(page.data.confirmationContent, '删除后各同步设备都将移除这条记录')
+        await app.dispatch(page, 'onConfirmationAction', dataset({ action: 'confirm' }))
+        await app.advance(200)
+        await app.settle()
+
+        if (outcomeCase === 'removed') {
+          await pending
+          assert.equal(page.data.submitted, true)
+          assert.equal(app.wx.toasts.at(-1).title, '已删除')
+          assert.equal(cell(home, '2026-09-12').isMemory, true)
+          assert.equal(cell(home, '2026-09-12').memoryCountLabel, '')
+          assert.match(cell(home, '2026-09-12').ariaLabel, /欢乐时光/)
+        } else {
+          const modal = app.wx.modals.at(-1)
+          assert.equal(modal.title, '删除失败')
+          assert.equal(
+            modal.content,
+            outcomeCase === 'still-present'
+              ? '没有删除成功，请重试'
+              : '还不确定有没有删掉。回到列表刷新看看'
+          )
+          app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+          await pending
+          assert.equal(page.data.submitted, false)
+          assert.equal(cell(home, '2026-09-12').memoryCountLabel, '2')
+        }
+      })
+    }
+  })
 })

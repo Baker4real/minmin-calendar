@@ -62,7 +62,7 @@ const EDITOR_PAGES = { periods: 'period', memories: 'memory' }
 // 编辑页的打开参数：新增不带 id，结束日期已知的经期不带 status
 function editorQuery({ collection, mode, record }) {
   const fields = collection === 'memories'
-    ? { date: record.date, note: record.note }
+    ? { date: record.date }
     : {
         startDate: record.startDate,
         endDate: record.endDate,
@@ -107,7 +107,6 @@ async function applyEditorChanges(app, collection, before, record) {
   const page = app.currentPage
   if (collection === 'memories') {
     if (record.date !== before.date) await changeEditorDate(app, page, 'onDateChange', record.date)
-    if (record.note !== before.note) await app.dispatch(page, 'onNoteInput', { detail: { value: record.note } })
     return
   }
   if (record.startDate !== before.startDate) await changeEditorDate(app, page, 'onStartChange', record.startDate)

@@ -2,6 +2,8 @@ const { getPeriodStatus } = require('./periodCoverage')
 
 const PERIOD_EDIT_PATH = '/pages/period/edit/edit'
 const MEMORY_EDIT_PATH = '/pages/memory/edit/edit'
+const MEMORY_COUNT_MIN = 1
+const MEMORY_COUNT_MAX = 9
 
 function buildPeriodEditUrl(record = {}, context = {}) {
   const completing = context.intent === 'complete'
@@ -48,23 +50,28 @@ function parsePeriodEditOptions(options = {}, context = {}) {
 function buildMemoryEditUrl(record = {}) {
   return buildUrl(MEMORY_EDIT_PATH, {
     id: record.id || record._id || '',
-    date: record.date || '',
-    note: record.note || '',
-    authorLabel: record.authorLabel || ''
+    date: record.date || ''
   })
 }
 
 function parseMemoryEditOptions(options = {}, context = {}) {
   const today = context.today || ''
-  const authorLabel = decodeOption(options.authorLabel, { fallback: 'raw' })
+  const isEdit = !!options.id
   return {
     id: options.id || '',
     date: options.date || today,
-    note: decodeOption(options.note, { fallback: 'raw' }),
-    isEdit: !!options.id,
-    ...(authorLabel ? { authorLabel } : {}),
+    ...(isEdit ? {} : { count: parseMemoryCount(options.count) }),
+    isEdit,
     maxDate: today
   }
+}
+
+function parseMemoryCount(value) {
+  const numeric = Number(value)
+  if (!Number.isInteger(numeric) || numeric < MEMORY_COUNT_MIN || numeric > MEMORY_COUNT_MAX) {
+    return MEMORY_COUNT_MIN
+  }
+  return numeric
 }
 
 function buildUrl(path, query) {

@@ -54,7 +54,6 @@ async function startRace(t) {
   await app.dispatch(home, 'quickMemory')
   await app.settle()
   const edit = app.currentPage
-  await app.dispatch(edit, 'onNoteInput', { detail: { value: local.note } })
   const write = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).defer()
   const saving = app.dispatch(edit, 'save')
   await app.settle()
@@ -286,7 +285,6 @@ test('browsing sheen performs zero writes while confirmed period saves fade in a
   await app.dispatch(home, 'quickMemory')
   await app.settle()
   const memEdit = app.currentPage
-  await app.dispatch(memEdit, 'onNoteInput', { detail: { value: 'will-fail' } })
   const addMem = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
   addMem.replyOnce({ code: -9, msg: '保存失败，请稍后重试' }).reply({ code: 0, id: local._id, record: local })
   await app.dispatch(memEdit, 'save')

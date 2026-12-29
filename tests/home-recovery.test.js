@@ -169,7 +169,6 @@ test('two failed first reads keep confirmed local records with inline retry, but
   app.cloud.when({ name: 'dataOp', data: { action: 'add', roomCode: ROOM_A, collection: 'memories' } })
     .reply({ code: 0, id: saved._id, record: saved })
   const editor = app.currentPage
-  await app.dispatch(editor, 'onNoteInput', { detail: { value: saved.note } })
   await app.dispatch(editor, 'save')
   await app.advance(1000)
   assert.deepEqual(recordNotes(), [saved.note], 'the write was confirmed and is readable before access loss')

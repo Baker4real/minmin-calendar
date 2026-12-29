@@ -243,7 +243,6 @@ const TEXT_WEIGHT_ROLES = [
   ['pages/period/edit/edit.wxss', '.form-label', 'assist'],
   ['pages/period/edit/edit.wxss', '.form-hint', 'assist'],
   ['pages/period/edit/edit.wxss', '.form-picker', 'body'],
-  ['pages/period/edit/edit.wxss', '.form-input', 'body'],
   ['pages/period/edit/edit.wxss', '.symptom-group-label', 'assist'],
   ['pages/period/edit/edit.wxss', '.flow-chip', 'control'],
   ['pages/period/edit/edit.wxss', '.symptom-chip', 'control'],
@@ -251,7 +250,11 @@ const TEXT_WEIGHT_ROLES = [
   ['pages/memory/edit/edit.wxss', '.form-picker', 'body'],
   ['pages/memory/edit/edit.wxss', '.memory-date-value', 'body'],
   ['pages/memory/edit/edit.wxss', '.memory-date-action', 'assist'],
-  ['pages/memory/edit/edit.wxss', '.form-input', 'body']
+  ['pages/memory/edit/edit.wxss', '.memory-count-btn', 'control'],
+  ['pages/memory/edit/edit.wxss', '.memory-count-value', 'title'],
+  ['pages/memory/edit/edit.wxss', '.memory-count-hint', 'assist'],
+  ['pages/memory/edit/edit.wxss', '.memory-sequence-label', 'assist'],
+  ['pages/memory/edit/edit.wxss', '.memory-sequence-value', 'control']
 ]
 
 // 心形留在装饰字形槽里，不进文字字重角色；折角、叉号与加号已改用共享矢量。
@@ -277,12 +280,16 @@ const TABULAR_NUMERIC = [
   ['pages/period/period.wxss', '.memory-date'],
   ['pages/settings/settings.wxss', '.settings-version'],
   ['pages/settings/settings.wxss', '.room-code-value'],
-  ['pages/bind/bind.wxss', '.room-code-value']
+  ['pages/bind/bind.wxss', '.room-code-value'],
+  ['pages/memory/edit/edit.wxss', '.memory-count-value'],
+  ['pages/memory/edit/edit.wxss', '.memory-sequence-value']
 ]
 
 const ASSIST_TRACKING = [
   ['pages/period/edit/edit.wxss', '.form-label'],
   ['pages/memory/edit/edit.wxss', '.form-label'],
+  ['pages/memory/edit/edit.wxss', '.memory-count-hint'],
+  ['pages/memory/edit/edit.wxss', '.memory-sequence-label'],
   ['pages/period/edit/edit.wxss', '.form-hint'],
   ['pages/period/edit/edit.wxss', '.symptom-group-label'],
   ['pages/settings/settings.wxss', '.settings-group-title'],

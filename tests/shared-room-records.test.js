@@ -340,11 +340,10 @@ test('a save that lands after the device moved to another Room drops the previou
   const edit = app.currentPage
   // While the editor is open, another flow leaves this device holding Room B.
   app.wx.setStorageSync('roomCode', B)
-  const saved = memory('b-saved', '2026-06-26', { note: '测试新记录', createdByMe: true })
+  const saved = memory('b-saved', '2026-06-26', { createdByMe: true })
   app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories', roomCode: B } }).reply({ code: 0, id: saved._id, record: saved })
   const periods = listRoute(app, 'periods', B).defer()
   listRoute(app, 'memories', B).reply(listed([saved]))
-  await app.dispatch(edit, 'onNoteInput', { detail: { value: saved.note } })
   await app.dispatch(edit, 'save')
   await app.advance(1000)
   assert.equal(app.currentPage, home)
@@ -515,8 +514,7 @@ test('adding a same-day memory places it after existing records of that date bef
 
   await app.dispatch(tab, 'addMemory')
   await changeEditorDate(app, app.currentPage, 'onDateChange', '2026-06-12')
-  await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: '晚' } })
-  const second = memory('m-second', '2026-06-12', { note: '晚', createdByMe: false })
+  const second = memory('m-second', '2026-06-12', { createdByMe: false })
   app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories', roomCode: A } })
     .reply({ code: 0, id: second._id, record: second })
   await app.dispatch(app.currentPage, 'save')

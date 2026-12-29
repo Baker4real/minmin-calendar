@@ -12,29 +12,31 @@ function openEditor(t, query = '') {
   return { app, page }
 }
 
-test('memory letter ignores a late save while hidden and saves the retained note once on return', async t => {
+test('memory edit ignores a late save while hidden and saves the retained count once on return', async t => {
   const { app, page } = openEditor(t)
-  const note = '一起散步\n还没写完'
-  app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
-    .reply({ code: 0, record: { _id: 'saved', date, note } })
-  await app.dispatch(page, 'onNoteFocus', { detail: { height: 280 } })
-  await app.dispatch(page, 'onNoteInput', { detail: { value: note } })
+  const addRoute = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
+  addRoute.replyOnce({ code: 0, record: { _id: 'saved-1', date } })
+  addRoute.replyOnce({ code: 0, record: { _id: 'saved-2', date } })
+  await app.dispatch(page, 'increaseCount')
   app.hide()
   await app.dispatch(page, 'save')
   await app.settle()
   assert.deepEqual(writes(app), [])
-  assert.equal(JSON.parse(app.storage['recordDraft:memories:new:bound']).note, note)
+  assert.deepEqual(JSON.parse(app.storage['recordDraft:memories:new:bound']), { roomCode: 'ROOM01', date, count: 2 })
 
   app.show()
   await app.settle()
-  assert.equal(app.rendered(page).note, note)
+  assert.equal(app.rendered(page).count, 2)
   await app.dispatch(page, 'save')
-  assert.deepEqual(writes(app), [{ action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date, note } }])
+  assert.deepEqual(writes(app), [
+    { action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date } },
+    { action: 'add', collection: 'memories', id: '', roomCode: 'ROOM01', data: { date } }
+  ])
   assert.equal(app.storage['recordDraft:memories:new:bound'], undefined)
 })
 
-test('memory letter ignores a late delete while hidden and allows cancellation after return', async t => {
-  const { app, page } = openEditor(t, '&id=kept&note=original')
+test('memory edit ignores a late delete while hidden and allows cancellation after return', async t => {
+  const { app, page } = openEditor(t, '&id=kept')
   app.hide()
   const late = app.dispatch(page, 'delete')
   await app.settle()
@@ -52,14 +54,14 @@ test('memory letter ignores a late delete while hidden and allows cancellation a
   assert.deepEqual(writes(app), [])
 })
 
-test('memory: a hidden cancel keeps a late confirmation from deleting the letter on return', async t => {
-  const { app, page } = openEditor(t, '&id=kept&note=original')
+test('memory: a hidden cancel keeps a late confirmation from deleting the record on return', async t => {
+  const { app, page } = openEditor(t, '&id=kept')
   await cancelHiddenConfirmation(app, page, 'delete', ['confirm'])
-  assert.equal(app.rendered(page).note, 'original')
+  assert.equal(app.rendered(page).date, date)
 })
 
 test('memory: a foreground delete choice survives a hidden cancel during exit', async t => {
-  const { app, page } = openEditor(t, '&id=chosen&note=original')
+  const { app, page } = openEditor(t, '&id=chosen')
   app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } }).reply({ code: 0 })
   const pending = app.dispatch(page, 'delete')
   await app.settle()
@@ -73,8 +75,8 @@ test('memory: a foreground delete choice survives a hidden cancel during exit', 
   assert.deepEqual(writes(app).map(({ action, id }) => [action, id]), [['remove', 'chosen']])
 })
 
-test('memory letter ignores a hidden delete confirmation until the user confirms on return', async t => {
-  const { app, page } = openEditor(t, '&id=kept&note=original')
+test('memory edit ignores a hidden delete confirmation until the user confirms on return', async t => {
+  const { app, page } = openEditor(t, '&id=kept')
   app.cloud.when({ name: 'dataOp', data: { action: 'remove', collection: 'memories' } }).reply({ code: 0 })
   const confirm = () => app.dispatch(page, 'onConfirmationAction', { currentTarget: { dataset: { action: 'confirm' } } })
   const pending = app.dispatch(page, 'delete')
@@ -94,20 +96,21 @@ test('memory letter ignores a hidden delete confirmation until the user confirms
   assert.deepEqual(writes(app).map(({ action, id }) => [action, id]), [['remove', 'kept']])
 })
 
-test('memory letter ignores late focus and keyboard height while hidden until the next visible focus', async t => {
+test('memory edit ignores stepper changes while hidden until the page is visible again', async t => {
   const { app, page } = openEditor(t)
-  const focus = () => app.dispatch(page, 'onNoteFocus', { detail: { height: 280 } })
-  await focus()
+  await app.settle()
+  await app.dispatch(page, 'increaseCount')
+  await app.settle()
+  assert.equal(app.rendered(page).count, 2)
   app.hide()
-  await focus()
-  await app.dispatch(page, 'onNoteKeyboardHeightChange', { detail: { height: 315 } })
+  await app.dispatch(page, 'increaseCount')
+  await app.dispatch(page, 'decreaseCount')
+  await app.settle()
+  assert.equal(app.rendered(page).count, 2)
+
   app.show()
   await app.settle()
-  assert.equal(app.rendered(page).noteFocused, false)
-  assert.equal(app.rendered(page).keyboardHeight, 0)
-
-  await focus()
+  await app.dispatch(page, 'increaseCount')
   await app.settle()
-  assert.equal(app.rendered(page).noteFocused, true)
-  assert.equal(app.rendered(page).keyboardHeight, 280)
+  assert.equal(app.rendered(page).count, 3)
 })

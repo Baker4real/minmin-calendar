@@ -1,24 +1,17 @@
 @import '../../shared/confirmation-sheet.wxss';
 @import '../../shared/record-form.wxss';
 
+/* 给固定保存栏留出底部滚动空间。 */
 .content {
-  padding: var(--space-page-first-block) var(--space-page-gutter) calc(144rpx + var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + var(--keyboard-inset, 0px));
+  padding: var(--space-page-first-block) var(--space-page-gutter) calc(144rpx + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   position: relative;
   z-index: 1;
 }
 
-.content .record-actions-fixed {
-  bottom: var(--keyboard-inset);
-}
-
-/* 空信笺的抬头、页尾和保存区由 memoryEditorLayout 一起预留。 */
 .premium-card {
   margin: 0 calc(0rpx - var(--space-page-gutter));
   padding: var(--space-sm) 36rpx 12rpx;
   box-sizing: border-box;
-}
-.record-author {
-  margin: var(--space-sm) var(--space-sm) 0;
 }
 .memory-date-letter {
   gap: var(--space-sm);
@@ -43,7 +36,7 @@
   line-height: var(--line-height-body);
   color: var(--color-memory);
 }
-/* 交织的曲线只占页尾，随正文一起滚动。每束内层逐步收放，转向处汇合。 */
+/* 交织的曲线只占页尾。每束内层逐步收放，转向处汇合。 */
 .memory-letter-threads {
   margin: var(--space-xs) -36rpx 0;
   height: 174rpx;
@@ -70,23 +63,110 @@
   line-height: var(--line-height-assist);
   color: var(--aurora-pink);
 }
-.memory-note-meta {
+.memory-count-section {
+  margin-bottom: var(--space-md);
+}
+.memory-count-stepper {
   display: flex;
-  justify-content: flex-end;
-  margin: var(--space-sm) var(--space-sm) 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: 12rpx;
+  border-radius: var(--radius-card);
+  background: rgba(10,27,27,0.88);
+  border: 1px solid rgba(255,255,255,0.08);
+  box-shadow: inset 0 2rpx 6rpx rgba(0,0,0,0.28);
+  box-sizing: border-box;
 }
-.memory-note-input {
-  min-height: 280rpx;
+.memory-count-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  min-width: 88rpx;
+  min-height: 88rpx;
+  border-radius: var(--radius-md);
+  background-color: var(--glass-bg);
+  border: 1px solid rgba(157,226,207,0.38);
+  color: var(--color-memory);
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-control);
+  line-height: 1;
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-press) ease, border-color var(--duration-press) ease;
+}
+@media (max-width: 374px) {
+  .memory-count-stepper .memory-count-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.memory-count-btn:active,
+.memory-count-btn.memory-count-btn-hover {
+  transform: scale(0.95);
+  background-color: rgba(157,226,207,0.14);
+  border-color: rgba(157,226,207,0.62);
+  transition: transform var(--duration-press-in) var(--ease-out), background-color var(--duration-press-in) ease, border-color var(--duration-press-in) ease;
+}
+.memory-count-btn.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+  transform: none;
+  transition: none;
+}
+.memory-count-btn:active.disabled,
+.memory-count-btn.memory-count-btn-hover.disabled {
+  transform: none;
+  transition: none;
+  background-color: var(--glass-bg);
+  border-color: rgba(157,226,207,0.38);
+}
+.memory-count-value {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: var(--font-size-title);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-title);
+  line-height: var(--line-height-title);
   color: var(--text-primary);
-  line-height: 68rpx;
-  padding: var(--space-sm);
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
 }
-.form-control.form-control-focused {
-  background: rgba(10,27,27,0.12);
-  box-shadow: 0 0 0 4rpx rgba(255,171,159,0.14);
+.memory-count-hint {
+  display: block;
+  margin-top: var(--space-sm);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
+  letter-spacing: var(--letter-spacing-assist);
+  color: var(--text-secondary);
+}
+.memory-sequence-section {
+  margin-bottom: var(--space-md);
+}
+.memory-sequence-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: 22rpx 24rpx;
+  border-radius: var(--radius-md);
+  background: rgba(10,27,27,0.88);
+  border: 1px solid rgba(255,255,255,0.08);
+  box-sizing: border-box;
+}
+.memory-sequence-label {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-assist);
+  line-height: var(--line-height-assist);
+  letter-spacing: var(--letter-spacing-assist);
+  color: var(--text-secondary);
+}
+.memory-sequence-value {
+  font-size: var(--font-size-body);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-control);
+  line-height: var(--line-height-assist);
+  color: var(--color-memory);
 }
 .memory-date-letter:active,
 .memory-date-letter.memory-date-letter-hover {
@@ -102,11 +182,14 @@
   box-shadow: none;
 }
 
-/* 共享表单继续承担输入焦点的双向过渡；本页只补眉题按压的减弱动效覆盖。 */
+/* 共享表单继续承担输入焦点的双向过渡；本页补齐眉题与次数按钮的减弱动效覆盖。 */
 @media (prefers-reduced-motion: reduce) {
   .memory-date-letter,
   .memory-date-letter:active,
-  .memory-date-letter.memory-date-letter-hover {
+  .memory-date-letter.memory-date-letter-hover,
+  .memory-count-btn,
+  .memory-count-btn:active,
+  .memory-count-btn.memory-count-btn-hover {
     transition: none;
   }
 }

@@ -430,7 +430,6 @@ test('R10 focused form controls keep the rose border at least 3:1 on their field
   const rose = layerPaint(focus)
   for (const [file, selector] of [
     ['pages/bind/bind.wxss', '.code-input'],
-    ['pages/shared/record-form.wxss', '.form-input'],
     ['pages/shared/record-form.wxss', '.form-picker']
   ]) {
     for (const surface of stackSurfaces([[file, selector]])) {
@@ -438,10 +437,29 @@ test('R10 focused form controls keep the rose border at least 3:1 on their field
       assert.ok(ratio >= 3, `${selector} focused border on ${toHex(surface)} = ${ratio.toFixed(2)}:1`)
     }
   }
-  const memoryFocus = ['pages/memory/edit/edit.wxss', '.form-control.form-control-focused']
-  for (const surface of stackSurfaces([['app.wxss', '.premium-card'], memoryFocus])) {
+  const memoryDateFocus = ['pages/memory/edit/edit.wxss', '.memory-date-letter.form-control-focused']
+  for (const surface of stackSurfaces([['app.wxss', '.premium-card'], memoryDateFocus])) {
     const ratio = contrastOn(rose, surface)
-    assert.ok(ratio >= 3, `memory focused border on its letter surface ${toHex(surface)} = ${ratio.toFixed(2)}:1`)
+    assert.ok(ratio >= 3, `memory focused date border on its letter surface ${toHex(surface)} = ${ratio.toFixed(2)}:1`)
+  }
+})
+
+test('memory count stepper buttons, value, hint and edit sequence notice clear 4.5:1 across rest and pressed surfaces', () => {
+  const file = 'pages/memory/edit/edit.wxss'
+  const checks = [
+    { selector: '.memory-count-btn', stack: [['app.wxss', '.premium-card'], [file, '.memory-count-stepper'], [file, '.memory-count-btn']], label: 'stepper button rest' },
+    { selector: '.memory-count-btn', stack: [['app.wxss', '.premium-card'], [file, '.memory-count-stepper'], [file, '.memory-count-btn:active']], label: 'stepper button pressed' },
+    { selector: '.memory-count-value', stack: [['app.wxss', '.premium-card'], [file, '.memory-count-stepper']], label: 'stepper count value' },
+    { selector: '.memory-count-hint', stack: [['app.wxss', '.premium-card']], label: 'stepper quiet hint' },
+    { selector: '.memory-sequence-label', stack: [['app.wxss', '.premium-card'], [file, '.memory-sequence-row']], label: 'edit sequence label' },
+    { selector: '.memory-sequence-value', stack: [['app.wxss', '.premium-card'], [file, '.memory-sequence-row']], label: 'edit sequence value' }
+  ]
+  for (const { selector, stack, label } of checks) {
+    const fg = layerPaint(exactDeclaration(file, selector, 'color'))
+    for (const surface of stackSurfaces(stack)) {
+      const ratio = contrastOn(fg, surface)
+      assert.ok(ratio >= 4.5, `${label} (${selector}) on ${toHex(surface)} = ${ratio.toFixed(2)}:1`)
+    }
   }
 })
 

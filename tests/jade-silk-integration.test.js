@@ -621,22 +621,17 @@ test('AC2 unified build: danger confirmation cancel across all 5 dismissals (0 w
   app.wx.navigateBack()
   await app.settle()
 
-  // 2. Memory letter editor: placeholder, 349/350/500 char counter threshold, draft recovery, and delete cancel
-  const textareaNode = memoryEditTags.find(node => node.tag === 'textarea')
-  assert.equal(textareaNode.attrs.placeholder, '记下想留住的小事…')
+  // 2. Memory count-stepper editor: zero textarea, 1..9 stepper, draft recovery, and neutral delete cancel
+  assert.equal(memoryEditTags.some(node => node.tag === 'textarea'), false)
 
   app.wx.navigateTo({ url: '/pages/memory/edit/edit?date=2026-06-16' })
   await app.settle()
   const mEdit = app.currentPage
-  await app.dispatch(mEdit, 'onNoteInput', { detail: { value: '字'.repeat(349) } })
+  assert.equal(mEdit.data.count, 1)
+  await app.dispatch(mEdit, 'increaseCount')
+  await app.dispatch(mEdit, 'increaseCount')
   await app.settle()
-  assert.equal(mEdit.data.noteCountText, '', '349 chars keeps counter hidden')
-  await app.dispatch(mEdit, 'onNoteInput', { detail: { value: '字'.repeat(350) } })
-  await app.settle()
-  assert.equal(mEdit.data.noteCountText, '350 / 500', '350 chars shows counter')
-  await app.dispatch(mEdit, 'onNoteInput', { detail: { value: '字'.repeat(500) } })
-  await app.settle()
-  assert.equal(mEdit.data.noteCountText, '500 / 500', '500 chars shows max counter')
+  assert.equal(mEdit.data.count, 3)
 
   // Leave and re-open same date -> draft restores with clear banner
   app.wx.navigateBack()
@@ -645,15 +640,15 @@ test('AC2 unified build: danger confirmation cancel across all 5 dismissals (0 w
   await app.settle()
   const mEditReopen = app.currentPage
   assert.equal(mEditReopen.data.draftRestored, true)
-  assert.equal(mEditReopen.data.note.length, 500)
+  assert.equal(mEditReopen.data.count, 3)
   await app.dispatch(mEditReopen, 'discardDraft')
   await app.settle()
   assert.equal(mEditReopen.data.draftRestored, false)
-  assert.equal(mEditReopen.data.note, '')
+  assert.equal(mEditReopen.data.count, 1)
   app.wx.navigateBack()
   await app.settle()
 
-  // Memory delete confirmation cancel via real Home day detail -> 0 writes
+  // Memory delete confirmation cancel via real Home day detail -> 0 writes, neutral consequence
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: '2026-06-12' } } })
   await app.settle()
   await app.dispatch(home, 'onDayTap', { currentTarget: { dataset: { date: '2026-06-12' } } })
@@ -667,8 +662,8 @@ test('AC2 unified build: danger confirmation cancel across all 5 dismissals (0 w
   const cancelMemDelete = app.dispatch(mExisting, 'delete')
   await app.settle()
   assert.equal(mExisting.data.confirmationHasDanger, true)
-  assert.match(mExisting.data.confirmationContent, /旧书店/)
-  assert.match(mExisting.data.confirmationContent, /删除后，你和 TA 都将看不到这条记录/)
+  assert.equal(mExisting.data.confirmationContent, '删除后各同步设备都将移除这条记录')
+  assert.doesNotMatch(mExisting.data.confirmationContent, /旧书店|删除后，你和 TA/)
   await app.dispatch(mExisting, 'onConfirmationAction', { currentTarget: { dataset: { action: 'cancel' } } })
   await app.advance(200)
   await cancelMemDelete

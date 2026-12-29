@@ -94,7 +94,7 @@ async function prepare(t, { operation, record }, failure, { missingModal = false
       if (record.kind === 'period') {
         await app.dispatch(page, 'selectFlow', { currentTarget: { dataset: { value: 'heavy' } } })
       } else {
-        await app.dispatch(page, 'onNoteInput', { detail: { value: '失败矩阵中的真实修改' } })
+        page.onDateChange({ detail: { value: '2026-06-02' } })
       }
     }
   } else if (operation === 'export') {

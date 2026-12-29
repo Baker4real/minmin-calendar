@@ -580,57 +580,6 @@ function checkMonthSwipeConsistency(indexWxmlSource, decideMonthSwipe) {
   return { ok: errors.length === 0, swipePx, errors }
 }
 
-// 护栏 6b：欢乐时光备注字数上限一致性（前端计数与截断、欢乐时光编辑页 textarea maxlength；
-// 云端 roomRecords 与经期编辑页已由 #365 退役备注，待 #366 退役欢乐时光备注后替换）
-function checkNoteLimitConsistency({
-  recordCommandsSource,
-  memoryEditJsSource,
-  memoryEditWxmlSource
-}) {
-  const errors = []
-  const limits = []
-
-  const commandsNoComments = stripJsComments(recordCommandsSource)
-  const commandsConstMatch = /\bconst\s+(?:NOTE_LIMIT|MAX_NOTE_LENGTH)\s*=\s*(\d+)\b/.exec(commandsNoComments)
-  const memoryJsNoComments = stripJsComments(memoryEditJsSource)
-  const memoryConstMatch = /\bconst\s+(?:NOTE_LIMIT|MAX_NOTE_LENGTH)\s*=\s*(\d+)\b/.exec(memoryJsNoComments)
-
-  if (memoryConstMatch) {
-    limits.push({ source: 'pages/memory/edit/edit.js (NOTE_LIMIT)', value: Number(memoryConstMatch[1]) })
-  }
-  if (commandsConstMatch) {
-    limits.push({ source: 'utils/recordCommands.js (NOTE_LIMIT/MAX_NOTE_LENGTH)', value: Number(commandsConstMatch[1]) })
-  }
-  if (!memoryConstMatch && !commandsConstMatch) {
-    errors.push('前端缺少备注截断上限常量（pages/memory/edit/edit.js 或 utils/recordCommands.js 均未声明 NOTE_LIMIT/MAX_NOTE_LENGTH）')
-  }
-
-  const counterMatch = /noteCountText[\s\S]*?\/\s*(?:(\d+)|\$\{\s*(NOTE_LIMIT|MAX_NOTE_LENGTH)\s*\})/.exec(commandsNoComments)
-  if (!counterMatch) {
-    errors.push('utils/recordCommands.js 未找到 noteCountText 的字数上限分母')
-  } else if (counterMatch[1]) {
-    limits.push({ source: 'utils/recordCommands.js (noteCountText)', value: Number(counterMatch[1]) })
-  } else if (commandsConstMatch) {
-    limits.push({ source: `utils/recordCommands.js (noteCountText -> ${counterMatch[2]})`, value: Number(commandsConstMatch[1]) })
-  } else {
-    errors.push(`utils/recordCommands.js 的 noteCountText 引用了 ${counterMatch[2]} 但未在同文件定义常量`)
-  }
-
-  const textareaMatch = /<textarea\b[^>]*\bmaxlength=["'](\d+)["']/.exec(memoryEditWxmlSource)
-  if (!textareaMatch) errors.push('pages/memory/edit/edit.wxml 的 textarea 缺少数字 maxlength')
-  else limits.push({ source: 'pages/memory/edit/edit.wxml (textarea maxlength)', value: Number(textareaMatch[1]) })
-
-  const distinct = [...new Set(limits.map(item => item.value))]
-  if (distinct.length > 1) {
-    errors.push(`前后端备注字数上限不一致：${limits.map(item => `${item.source}=${item.value}`).join(', ')}`)
-  }
-  if (distinct.length === 1 && !(distinct[0] > 0)) {
-    errors.push(`备注字数上限必须为正整数，当前为 ${distinct[0]}`)
-  }
-
-  return { ok: errors.length === 0, limit: distinct.length === 1 ? distinct[0] : null, limits, errors }
-}
-
 function walkRepoFiles(rootDir, startDirs, predicate) {
   const out = []
   const walk = relDir => {
@@ -782,18 +731,10 @@ test('guardrail 5: non-cycle presentation and geometry modules do not require ut
   assert.deepEqual(removed, [], `以下模块已解耦 utils/cycle.js，请从 CYCLE_COUPLING_BUDGET 移除：${removed.join(', ')}`)
 })
 
-test('guardrail 6: cross-layer month swipe threshold and 500-char note limit stay aligned', () => {
+test('guardrail 6: cross-layer month swipe threshold stays aligned', () => {
   const swipe = checkMonthSwipeConsistency(readRepoFile('pages/index/index.wxml'), util.decideMonthSwipe)
   assert.equal(swipe.ok, true, swipe.errors.join('\n'))
   assert.equal(swipe.swipePx, 48)
-
-  const note = checkNoteLimitConsistency({
-    recordCommandsSource: readRepoFile('utils/recordCommands.js'),
-    memoryEditJsSource: readRepoFile('pages/memory/edit/edit.js'),
-    memoryEditWxmlSource: readRepoFile('pages/memory/edit/edit.wxml')
-  })
-  assert.equal(note.ok, true, note.errors.join('\n'))
-  assert.equal(note.limit, 500)
 })
 
 test('guardrail budgets and exemptions stay clean, tracked, non-overlapping and accurately justified', () => {
@@ -1035,7 +976,7 @@ test('synthetic violations: cycle coupling detector flags direct and transitive 
   )
 })
 
-test('synthetic violations: cross-layer swipe threshold and note limit checks fail on any mismatch', () => {
+test('synthetic violations: cross-layer swipe threshold check fails on any mismatch', () => {
   const wxml48 = '<wxs module="monthSwipe">var SWIPE_PX = 48</wxs>'
   const wxml64 = '<wxs module="monthSwipe">var SWIPE_PX = 64</wxs>'
   assert.equal(checkMonthSwipeConsistency(wxml48, util.decideMonthSwipe).ok, true)
@@ -1044,25 +985,6 @@ test('synthetic violations: cross-layer swipe threshold and note limit checks fa
 
   const driftedDecider = dx => (Math.abs(dx) > 32 ? (dx < 0 ? 'next' : 'prev') : 'none')
   assert.equal(checkMonthSwipeConsistency(wxml48, driftedDecider).ok, false)
-
-  const alignedNoteInputs = {
-    recordCommandsSource: 'const out = { noteCountText: n >= 350 ? `${n} / 500` : "" }',
-    memoryEditJsSource: 'const NOTE_LIMIT = 500',
-    memoryEditWxmlSource: '<textarea maxlength="500" />'
-  }
-  assert.equal(checkNoteLimitConsistency(alignedNoteInputs).ok, true)
-
-  // 统一编辑页后（#357）：NOTE_LIMIT 收归 utils/recordCommands.js 且模板字符串引用该常量依然绿灯。
-  assert.equal(checkNoteLimitConsistency({
-    ...alignedNoteInputs,
-    recordCommandsSource: 'const NOTE_LIMIT = 500\nconst out = { noteCountText: n >= 350 ? `${n} / ${NOTE_LIMIT}` : "" }',
-    memoryEditJsSource: 'Page({})'
-  }).ok, true)
-
-  // 任一层改歪（前端截断、计数器、欢乐时光 WXML maxlength）都必须红灯。
-  assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, memoryEditJsSource: 'const NOTE_LIMIT = 600' }).ok, false)
-  assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, recordCommandsSource: 'const out = { noteCountText: `${n} / 450` }' }).ok, false)
-  assert.equal(checkNoteLimitConsistency({ ...alignedNoteInputs, memoryEditWxmlSource: '<textarea maxlength="300" />' }).ok, false)
 })
 
 test('synthetic violations: default on-disk discovery catches untracked production and shared files before git add', t => {

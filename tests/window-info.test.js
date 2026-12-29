@@ -33,7 +33,6 @@ test('wxWindow prefers getWindowInfo and falls back to getSystemInfoSync only wh
   }
 
   assert.equal(wxWindow.getWindowWidth(), 390)
-  assert.equal(wxWindow.getWindowHeight(), 844)
   assert.equal(wxWindow.getStatusBarHeight(), 47)
   assert.equal(wxWindow.getSafeBottomInset(), 34)
   assert.deepEqual(wxWindow.getViewportMetrics(), { viewportWidth: 390, viewportHeight: 844, pixelRatio: 3 })
@@ -47,11 +46,10 @@ test('wxWindow prefers getWindowInfo and falls back to getSystemInfoSync only wh
     screenHeight: 800
   })
   assert.equal(wxWindow.getWindowWidth(), 320)
-  assert.equal(wxWindow.getWindowHeight(), 568)
   assert.equal(wxWindow.getStatusBarHeight(), 20)
   assert.equal(wxWindow.getSafeBottomInset(), 20)
   assert.deepEqual(wxWindow.getViewportMetrics(), { viewportWidth: 320, viewportHeight: 568, pixelRatio: 2 })
-  assert.equal(legacyCalls, 5)
+  assert.equal(legacyCalls, 4)
 
   // Modern throws -> still falls back to getSystemInfoSync.
   global.wx.getWindowInfo = () => { throw new Error('getWindowInfo unavailable') }
@@ -59,7 +57,7 @@ test('wxWindow prefers getWindowInfo and falls back to getSystemInfoSync only wh
   assert.equal(wxWindow.getStatusBarHeight(), 20)
   assert.equal(wxWindow.getSafeBottomInset(), 20)
   assert.deepEqual(wxWindow.getViewportMetrics(), { viewportWidth: 320, viewportHeight: 568, pixelRatio: 2 })
-  assert.equal(legacyCalls, 9)
+  assert.equal(legacyCalls, 8)
 })
 
 test('wxWindow treats zero bottom inset as valid without falling back and returns null when unavailable', (t) => {
@@ -84,14 +82,12 @@ test('wxWindow treats zero bottom inset as valid without falling back and return
     })
   }
   assert.equal(wxWindow.getWindowWidth(), null)
-  assert.equal(wxWindow.getWindowHeight(), null)
   assert.equal(wxWindow.getStatusBarHeight(), null)
   assert.equal(wxWindow.getSafeBottomInset(), null)
   assert.equal(wxWindow.getViewportMetrics(), null)
 
   delete global.wx
   assert.equal(wxWindow.getWindowWidth(), null)
-  assert.equal(wxWindow.getWindowHeight(), null)
   assert.equal(wxWindow.getStatusBarHeight(), null)
   assert.equal(wxWindow.getSafeBottomInset(), null)
   assert.equal(wxWindow.getViewportMetrics(), null)

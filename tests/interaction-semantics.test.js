@@ -151,23 +151,67 @@ test('memory letter heads its single date button with the silent optical pair', 
   assert.ok(header.indexOf(mark) < header.findIndex(node => node.classes.includes('memory-date-value')))
 })
 
-test('memory letter ends with silent threads after the growing note and its optional count', () => {
+test('memory edit omits textarea, exposes a structured 1-9 count stepper for new entries, a sequence notice for edits, and silent footer threads', () => {
   const nodes = elementsOf('pages/memory/edit/edit.wxml')
-  const input = nodes.find(node => node.tag === 'textarea')
-  const counter = nodes.find(node => node.classes.includes('memory-note-meta'))
+  assert.equal(nodes.some(node => node.tag === 'textarea' || node.tag === 'input'), false, 'zero free-text inputs on memory edit')
+  assert.equal(nodes.some(node => node.classes.includes('record-author') || node.classes.includes('memory-note-meta')), false)
+
+  const countSection = nodes.find(node => node.classes.includes('memory-count-section'))
+  assert.ok(countSection, 'new mode renders the count stepper section')
+  assert.equal(countSection.attrs['wx:if'], '{{!isEdit}}')
+
+  const decrease = nodes.find(node => node.attrs.bindtap === 'decreaseCount')
+  const increase = nodes.find(node => node.attrs.bindtap === 'increaseCount')
+  const countValue = nodes.find(node => node.classes.includes('memory-count-value'))
+  const hint = nodes.find(node => node.classes.includes('memory-count-hint'))
+  assert.ok(decrease && increase && countValue && hint)
+  assert.equal(decrease.attrs['aria-role'], 'button')
+  assert.equal(decrease.attrs['aria-label'], '减少次数')
+  assert.equal(decrease.attrs['hover-class'], 'memory-count-btn-hover')
+  assert.equal(decrease.attrs['aria-disabled'], '{{count <= 1 || saving}}')
+  assert.equal(increase.attrs['aria-role'], 'button')
+  assert.equal(increase.attrs['aria-label'], '增加次数')
+  assert.equal(increase.attrs['hover-class'], 'memory-count-btn-hover')
+  assert.equal(increase.attrs['aria-disabled'], '{{count >= 9 || saving}}')
+  assert.equal(countValue.attrs['aria-role'], 'status')
+  assert.equal(countValue.attrs['aria-label'], '已选 {{count}} 次')
+  assert.match(readPage('pages/memory/edit/edit.wxml'), />只记录日期与次数，不存文字内容</)
+
+  // Verify disabled boundary conditions at count = 1, 5, 9 and saving = true.
+  for (const [scope, decDisabled, incDisabled] of [
+    [{ count: 1, saving: false }, true, false],
+    [{ count: 5, saving: false }, false, false],
+    [{ count: 9, saving: false }, false, true],
+    [{ count: 5, saving: true }, true, true]
+  ]) {
+    assert.equal(renderWxmlAttribute(decrease.attrs['aria-disabled'], scope), String(decDisabled))
+    assert.equal(renderWxmlAttribute(decrease.attrs.class, scope).includes('disabled'), decDisabled)
+    assert.equal(renderWxmlAttribute(increase.attrs['aria-disabled'], scope), String(incDisabled))
+    assert.equal(renderWxmlAttribute(increase.attrs.class, scope).includes('disabled'), incDisabled)
+  }
+
+  const sequenceSection = nodes.find(node => node.classes.includes('memory-sequence-section'))
+  assert.ok(sequenceSection, 'edit mode renders the read-only sequence notice')
+  assert.equal(sequenceSection.attrs['wx:elif'], '{{isEdit}}')
+  const sequenceRow = nodes.find(node => node.classes.includes('memory-sequence-row'))
+  assert.ok(sequenceRow)
+  assert.equal(sequenceRow.attrs['aria-role'], 'status')
+  assert.equal(sequenceRow.attrs['aria-label'], '{{memorySequenceNotice}}')
+
   const threads = nodes.filter(node => node.classes.includes('memory-letter-threads'))
   assert.equal(threads.length, 1)
   assert.equal(threads[0].attrs['aria-hidden'], 'true')
-  assert.equal(threads[0].parent, input.parent)
-  assert.ok(nodes.indexOf(input) < nodes.indexOf(counter) && nodes.indexOf(counter) < nodes.indexOf(threads[0]))
-  assert.equal(input.attrs.maxlength, '500')
-  for (const noteCountText of ['', '350 / 500', '500 / 500']) {
-    assert.equal(Boolean(renderWxmlAttribute(counter.attrs['wx:if'], { noteCountText })), Boolean(noteCountText))
-  }
+  assert.ok(nodes.indexOf(countSection) < nodes.indexOf(threads[0]) && nodes.indexOf(sequenceSection) < nodes.indexOf(threads[0]))
+
   const rules = parseWxssRules(readPage('pages/memory/edit/edit.wxss'))
   const footer = rules.find(rule => rule.selectors.includes('.memory-letter-threads'))
   assert.equal(footer.decls['pointer-events'], 'none')
   assert.ok(!['absolute', 'fixed', 'sticky'].includes(footer.decls.position))
+
+  const stepperBtn = declsOf('pages/memory/edit/edit.wxss', '.memory-count-btn')
+  assert.ok(rpx(stepperBtn['min-width']) >= TOUCH_FLOOR_RPX, 'stepper min-width meets 88rpx floor')
+  assert.ok(rpx(stepperBtn['min-height']) >= TOUCH_FLOOR_RPX, 'stepper min-height meets 88rpx floor')
+  assertPressScaleInBand('pages/memory/edit/edit.wxss', '.memory-count-btn')
 })
 
 test('pickers and text inputs expose accessible names', () => {
@@ -943,6 +987,7 @@ test('buttons inside cards press within the registered 0.94-0.98 band', () => {
   // 经量/症状芯片共用一条 :active 规则（.flow-chip:active, .symptom-chip:active），经 .symptom-chip 锚定
   for (const [file, selector] of [
     ['pages/period/edit/edit.wxss', '.symptom-chip'],
+    ['pages/memory/edit/edit.wxss', '.memory-count-btn'],
     ['pages/settings/settings.wxss', '.copy-btn'],
     ['pages/settings/settings.wxss', '.room-action-btn'],
     ['pages/settings/settings.wxss', '.density-option']

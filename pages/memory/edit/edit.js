@@ -1,26 +1,7 @@
 const recordCommands = require('../../../utils/recordCommands')
-const safeArea = require('../../../utils/safeArea')
-const { getWindowWidth, getWindowHeight } = require('../../../utils/wxWindow')
-const { memoryNoteCursorSpacingPx, memoryNoteMinHeightPx } = require('../../../utils/memoryEditorLayout')
-
-function resolveNoteLayout(isEdit = false) {
-  const width = getWindowWidth() || 375
-  return {
-    noteCursorSpacing: memoryNoteCursorSpacingPx(width),
-    noteMinHeightPx: memoryNoteMinHeightPx({
-      windowWidth: width,
-      windowHeight: getWindowHeight() || 844,
-      navBarHeight: safeArea.getNavBarHeight(),
-      safeBottom: safeArea.getSafeBottom(),
-      isEdit
-    })
-  }
-}
 
 Page(recordCommands.withRecordEditPage({
   kind: 'memory',
-  data: resolveNoteLayout(false),
-  initialLoadData: options => resolveNoteLayout(Boolean(options && options.id)),
   datePickers: {
     openMemoryDatePicker: page => ({
       label: '日期',
@@ -31,6 +12,16 @@ Page(recordCommands.withRecordEditPage({
   methods: {
     onDateChange(e, session) {
       session.changeField('date', e.detail.value)
+    },
+    decreaseCount(_, session) {
+      if (this.data.saving || this.data.deleting || this.data.submitted || this.data.pageHidden || this.data.isEdit) return
+      if (this.data.count <= 1) return
+      session.changeField('count', this.data.count - 1)
+    },
+    increaseCount(_, session) {
+      if (this.data.saving || this.data.deleting || this.data.submitted || this.data.pageHidden || this.data.isEdit) return
+      if (this.data.count >= 9) return
+      session.changeField('count', this.data.count + 1)
     }
   }
 }))

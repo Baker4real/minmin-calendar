@@ -6,7 +6,6 @@ const { createRoomRecords } = require('../cloudfunctions/dataOp/roomRecords')
 const { drawMonthlyVinyl } = require('../pages/index/monthlyVinyl')
 const { computeCalendarRowHeight } = require('../utils/calendarRowHeight')
 const { buildHomeCalendarState } = require('../utils/homeCalendarState')
-const { memoryNoteMinHeightPx } = require('../utils/memoryEditorLayout')
 const { buildDraftKey } = require('../utils/recordDraft')
 const { contrastRatio } = require('./contrast')
 const { createCloudDatabase } = require('./helpers/cloudDatabase')
@@ -738,7 +737,7 @@ test('Stories S9-S13, S23: empty/populated today & past quick-add, busy lock, em
   assert.equal(dayCell(home, '2026-06-16').isMemory, true)
   assert.equal(dayCell(home, '2026-06-16').memoryCountLabel, '')
   assert.equal(afterFirst.recordFeedback['2026-06-16'], 'memory')
-  assert.deepEqual(app.wx.toasts.at(-1), { title: '已存进你们的欢乐时光', icon: 'none' })
+  assert.deepEqual(app.wx.toasts.at(-1), { title: '已记录', icon: 'none' })
   assert.deepEqual(app.platformCalls.vibrateShort, [{ type: 'light' }])
 
   // S23 (synced timeout reconciliation):
@@ -895,28 +894,11 @@ test('Stories S14, S15, S17, S20, S21: existing Memory editor first-screen layou
   const fixture = createPairedHappyTimeFixture()
   const { periodsRes, memoriesRes } = await listFromCloud(fixture)
 
-  // S14 & S20: Pure layout ledger across 320/375/390/430px proves header + writing well (>=280rpx) + delete-zone fit above fixed save-only bar
-  const NON_TEXTAREA_RPX = 726.4
-  const BORDER_PX = 3
-  const FIXED_SAVE_BAR_RPX = 138
-  for (const vp of [
-    { windowWidth: 320, windowHeight: 568, navBarHeight: 64, safeBottom: 0 },
-    { windowWidth: 375, windowHeight: 667, navBarHeight: 64, safeBottom: 0 },
-    { windowWidth: 390, windowHeight: 844, navBarHeight: 88, safeBottom: 34 },
-    { windowWidth: 430, windowHeight: 932, navBarHeight: 98, safeBottom: 34 }
-  ]) {
-    const scale = vp.windowWidth / 750
-    const floorPx = Math.round(280 * scale * 100) / 100
-    const createPx = memoryNoteMinHeightPx({ ...vp, isEdit: false })
-    const editPx = memoryNoteMinHeightPx({ ...vp, isEdit: true })
-    assert.ok(editPx < createPx && editPx >= floorPx)
-    const deleteBottomY = vp.navBarHeight + NON_TEXTAREA_RPX * scale + BORDER_PX + editPx
-    const saveBarTopY = vp.windowHeight - vp.safeBottom - FIXED_SAVE_BAR_RPX * scale
-    assert.ok(deleteBottomY <= saveBarTopY, `${vp.windowWidth}x${vp.windowHeight}: 改日期 + 删除此记录 fit above fixed save bar`)
-  }
-
-  // WXML structural check (S14 & S20): auto-height textarea, delete in scroll flow, fixed save bar has save only
-  assert.match(rawMemoryEditWxml, /<textarea\b[^>]*\bauto-height\b/)
+  // WXML structural check: zero textarea, stepper for new mode, sequence notice for edit mode, delete in scroll flow, fixed save bar has save only
+  assert.doesNotMatch(rawMemoryEditWxml, /<textarea\b|<input\b/)
+  assert.match(rawMemoryEditWxml, /bindtap="decreaseCount"/)
+  assert.match(rawMemoryEditWxml, /bindtap="increaseCount"/)
+  assert.match(rawMemoryEditWxml, /memorySequenceNotice/)
   assert.ok(rawMemoryEditWxml.indexOf('sharedRecordDelete') < rawMemoryEditWxml.indexOf('sharedRecordActions'))
   assert.match(rawMemoryEditWxml, /actionsClass:\s*'record-actions-fixed'/)
   assert.equal(memoryEditTags.filter(node => node.classes.includes('record-actions')).length, 1)
@@ -935,14 +917,15 @@ test('Stories S14, S15, S17, S20, S21: existing Memory editor first-screen layou
 
   const home = app.launch('/pages/index/index')
   await app.settle()
-  // Measure create vs edit noteMinHeightPx on real Memory editor page
+  // New Memory editor exposes 1..9 count stepper without note or textarea
   app.wx.navigateTo({ url: `/pages/memory/edit/edit?date=${TODAY}` })
   await app.settle()
-  const createMinHeight = app.currentPage.data.noteMinHeightPx
+  assert.equal(app.currentPage.data.isEdit, false)
+  assert.equal(app.currentPage.data.count, 1)
   app.wx.navigateBack()
   await app.settle()
 
-  // Navigate to Record tab -> open existing empty-note 2nd memory on 2026-06-12 (S14, S17, S20)
+  // Navigate to Record tab -> open existing 2nd memory on 2026-06-12
   app.wx.switchTab({ url: '/pages/period/period' })
   await app.settle()
   const recordTab = app.currentPage
@@ -953,19 +936,12 @@ test('Stories S14, S15, S17, S20, S21: existing Memory editor first-screen layou
   await app.settle()
   const memEdit = app.currentPage
   assert.equal(memEdit.data.isEdit, true)
-  assert.ok(memEdit.data.noteMinHeightPx < createMinHeight, 'existing editor tightens empty writing well for first-screen delete visibility')
+  assert.equal(memEdit.data.count, undefined)
+  assert.equal(memEdit.data.memorySequenceNotice, `当天第 2${NBSP}次`)
 
-  // S20: Long note input + keyboard height updates cleanly while preserving scroll-flow delete
-  const longNote = '一起散步记下的长文。'.repeat(40)
-  await app.dispatch(memEdit, 'onNoteFocus')
-  await app.dispatch(memEdit, 'onNoteKeyboardHeightChange', { detail: { height: 280 } })
-  await app.dispatch(memEdit, 'onNoteInput', { detail: { value: longNote } })
-  await app.settle()
-  assert.equal(memEdit.data.noteFocused, true)
-  assert.equal(memEdit.data.keyboardHeight, 280)
-  assert.equal(memEdit.data.noteCountText, `${longNote.length} / 500`)
-  await app.dispatch(memEdit, 'onNoteBlur')
-  await app.settle()
+  // Change date before delete cancel to verify unsaved date edit survives cancellation
+  await changeEditorDate(app, memEdit, 'onDateChange', '2026-06-11')
+  assert.equal(memEdit.data.date, '2026-06-11')
 
   // S17: Edit-page delete confirmation reads same-day sequence without extra cloud list & all 5 cancel paths write nothing
   for (const dismiss of sheetDismissals(app, memEdit)) {
@@ -973,12 +949,12 @@ test('Stories S14, S15, S17, S20, S21: existing Memory editor first-screen layou
     await app.settle()
     assert.equal(app.cloud.calls.filter(c => c.data?.action === 'list').length, listsBeforeEdit, `${dismiss.name}: zero extra list reads`)
     assert.equal(memEdit.data.confirmationDateText, `6月12${WJ}日 · 第 2${NBSP}次`)
-    assert.equal(memEdit.data.confirmationContent, '未写正文；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录')
+    assert.equal(memEdit.data.confirmationContent, '删除后各同步设备都将移除这条记录')
     await dismiss.run()
     await app.advance(200)
     await pending
     assert.equal(memEdit.data.confirmationMounted, false)
-    assert.equal(memEdit.data.note, longNote, `${dismiss.name}: unsaved long draft preserved`)
+    assert.equal(memEdit.data.date, '2026-06-11', `${dismiss.name}: unsaved date draft preserved`)
   }
   assert.equal(writeCalls(app).length, 0)
   app.wx.navigateBack()
@@ -1001,7 +977,7 @@ test('Stories S14, S15, S17, S20, S21: existing Memory editor first-screen layou
   await app.dispatch(moveEditor, 'save')
   assert.equal(moveEditor.data.confirmationMounted, false, 'moving memory to occupied date triggers zero overlap prompt')
   assert.deepEqual(app.wx.modals, [])
-  assert.equal(app.wx.toasts.at(-1).title, '已存进你们的欢乐时光')
+  assert.equal(app.wx.toasts.at(-1).title, '已记录')
 
   const afterMoveMemories = memoriesRes.data.map(m => (m._id === 'm-wrong-may' ? movedRecord : m))
   listRoute(app, 'memories').reply({ code: 0, data: afterMoveMemories, roomStatus: 'paired' })
@@ -1061,7 +1037,7 @@ test('Stories S14, S15, S17, S20, S21: existing Memory editor first-screen layou
     if (target.kind === 'period') {
       await app.dispatch(editor, 'selectFlow', { currentTarget: { dataset: { value: 'heavy' } } })
     } else {
-      await app.dispatch(editor, 'onNoteInput', { detail: { value: '删除前未存草稿' } })
+      await changeEditorDate(app, editor, 'onDateChange', '2026-04-17')
     }
     app.hide()
     app.show()
@@ -1226,7 +1202,7 @@ test('Stories S16-S19, S21, S22, S24: Home inline Memory delete (Period protecte
     assert.equal(app.rendered(home).confirmationPhase, 'open')
     assert.equal(isDayActionsCovered(), true, `${dismiss.name}: confirmation obscures dayActions`)
     assert.equal(app.rendered(home).confirmationDateText, `6月12${WJ}日 · 第 2${NBSP}次`)
-    assert.equal(app.rendered(home).confirmationContent, '未写正文；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录')
+    assert.equal(app.rendered(home).confirmationContent, '删除后各同步设备都将移除这条记录')
     await dismiss.run()
     await app.advance(200)
     await pending
@@ -1336,7 +1312,7 @@ test('Stories S16-S19, S21, S22, S24: Home inline Memory delete (Period protecte
     })
     await sApp.settle()
     assert.equal(sApp.rendered(sHome).confirmationMounted, true, `${interruption}: confirmation mounted`)
-    assert.match(sApp.rendered(sHome).confirmationContent, /未写正文/)
+    assert.equal(sApp.rendered(sHome).confirmationContent, '删除后各同步设备都将移除这条记录')
     assert.equal(sApp.tabBar.visible, false)
 
     if (interruption === 'onHide') {

@@ -49,10 +49,6 @@ function getWindowWidth() {
   return readWindowInfo(info => positiveNumber(info && info.windowWidth))
 }
 
-function getWindowHeight() {
-  return readWindowInfo(info => positiveNumber(info && info.windowHeight))
-}
-
 function getStatusBarHeight() {
   return readWindowInfo(info => positiveNumber(info && info.statusBarHeight))
 }
@@ -91,7 +87,6 @@ function getViewportMetrics() {
 
 module.exports = {
   getWindowWidth,
-  getWindowHeight,
   getStatusBarHeight,
   getSafeBottomInset,
   getViewportMetrics

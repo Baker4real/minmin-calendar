@@ -711,11 +711,8 @@ const GRADIENT_FILL_ALLOWLIST = new Set(
     ['pages/period/edit/edit.wxss', '.symptom-chip.active'],
     // #236：共享表单规则及两个 @import 调用页核对同一份既有平涂登记。
     ['pages/shared/record-form.wxss', '.form-picker'],
-    ['pages/shared/record-form.wxss', '.form-input'],
     ['pages/period/edit/edit.wxss', '.form-picker'],
-    ['pages/period/edit/edit.wxss', '.form-input'],
     ['pages/memory/edit/edit.wxss', '.form-picker'],
-    ['pages/memory/edit/edit.wxss', '.form-input'],
     // #253：两个编辑页的单保存固定栏使用不透字的海军实底渐变。
     ['pages/shared/record-form.wxss', '.record-actions-fixed'],
     ['pages/period/edit/edit.wxss', '.record-actions-fixed'],

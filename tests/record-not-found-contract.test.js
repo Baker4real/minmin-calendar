@@ -369,9 +369,9 @@ test('recordCommands logs unconfirmed save and delete reconciliation failures ex
     app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } })
       .reject(new Error('list save refetch timeout'))
 
-    const editor = app.launch('/pages/memory/edit/edit?id=m-save-1&date=2026-06-20&note=%E6%97%A7%E6%AD%A3%E6%96%87')
+    const editor = app.launch('/pages/memory/edit/edit?id=m-save-1&date=2026-06-20')
     await app.settle()
-    await app.dispatch(editor, 'onNoteInput', { detail: { value: '修改后的正文' } })
+    editor.onDateChange({ detail: { value: '2026-06-19' } })
 
     const activeRoomAccess = require('../utils/roomAccessOutcome')
     const originalPresent = activeRoomAccess.presentUserFailure

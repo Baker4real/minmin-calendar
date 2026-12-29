@@ -451,7 +451,6 @@ async function saveMemory(app, home, record) {
   app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reply({ code: 0, id: record._id, record })
   await app.dispatch(home, 'quickMemory')
   const edit = app.currentPage
-  await app.dispatch(edit, 'onNoteInput', { detail: { value: record.note } })
   await app.dispatch(edit, 'save')
   await app.settle()
   return edit

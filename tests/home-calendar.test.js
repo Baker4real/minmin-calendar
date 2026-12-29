@@ -483,9 +483,9 @@ test('Jade day summary routes past backfill, same-day twin memories, today with 
   assert.equal(text('day-summary-count', app.rendered(home)), '欢乐时光 2 条')
   assert.equal(text('day-summary-link', app.rendered(home)), '详情与补记')
   assert.doesNotMatch(JSON.stringify(app.rendered(home)), /午后公园散步|晚上一起吃西瓜/)
-  for (const [entry, id, note] of [
-    [tagWith('day-summary').attrs.bindtap, 'example-3', '午后公园散步'],
-    [tagWith('date-dial').attrs.bindtap, 'example-4', '晚上一起吃西瓜']
+  for (const [entry, id, seq] of [
+    [tagWith('day-summary').attrs.bindtap, 'example-3', '当天第 1\xA0次'],
+    [tagWith('date-dial').attrs.bindtap, 'example-4', '当天第 2\xA0次']
   ]) {
     await tap(app, home, entry)
     const detail = app.rendered(home).selectedDayDetail
@@ -493,7 +493,8 @@ test('Jade day summary routes past backfill, same-day twin memories, today with 
     await tap(app, home, 'onDayRecordTap', { kind: 'memory', id, revision: detail.revision })
     assert.equal(app.currentPage.route, 'pages/memory/edit/edit')
     assert.equal(app.rendered(app.currentPage).id, id)
-    assert.equal(app.rendered(app.currentPage).note, note)
+    assert.equal(app.rendered(app.currentPage).memorySequenceNotice, seq)
+    assert.equal(app.rendered(app.currentPage).note, undefined)
     await tap(app, app.currentPage, 'goBack')
     await app.advance(200)
     assert.equal(app.rendered(home).selectedDate, '2026-06-12')
@@ -824,15 +825,18 @@ test('record notifications refresh the day details and removed rows do not leak 
   assert.equal(app.rendered(home).selectedDayDetail.memories[0].note, '只有四号的备注')
   await closeSheet(app, home, 'dayActions')
   holdRefresh(app)
-  await confirmInEditor(app, { collection: 'memories', mode: 'update', before: memory('m1', '2026-06-04', '只有四号的备注'), record: memory('m1', '2026-06-04', '修改后的备注') })
+  await confirmInEditor(app, { collection: 'memories', mode: 'update', before: memory('m1', '2026-06-04', '只有四号的备注'), record: memory('m1', '2026-06-05', '只有四号的备注') })
   await returnHome(app)
   await confirmInEditor(app, { collection: 'periods', mode: 'update', before: period('p1', '2026-06-01', '2026-06-03'), record: period('p1', '2026-06-01', '2026-06-04') })
   await returnHome(app)
   await day(app, home, '2026-06-04')
-  assert.equal(app.rendered(home).selectedDayDetail.memories[0].note, '修改后的备注')
+  assert.deepEqual(app.rendered(home).selectedDayDetail.memories, [])
   assert.equal(app.rendered(home).selectedDayDetail.periods[0].range, '6月1⁠日–6月4⁠日')
   await closeSheet(app, home, 'dayActions')
-  await confirmInEditor(app, { collection: 'memories', mode: 'remove', record: { _id: 'm1' } })
+  await day(app, home, '2026-06-05')
+  assert.equal(app.rendered(home).selectedDayDetail.memories[0].recordId, 'm1')
+  await closeSheet(app, home, 'dayActions')
+  await confirmInEditor(app, { collection: 'memories', mode: 'remove', record: { _id: 'm1', date: '2026-06-05' } })
   await confirmInEditor(app, { collection: 'periods', mode: 'remove', record: { _id: 'p1' } })
   await day(app, home, '2026-06-04')
   assert.deepEqual(app.rendered(home).selectedDayDetail.periods, [])
@@ -1224,7 +1228,7 @@ test('real day rows open their own editor and blank days offer dated actions', a
   const home = await launch(app)
   for (const [date, kind, id, expected] of [
     ['2026-06-03', 'period', 'p1', '/pages/period/edit/edit?id=p1&startDate=2026-06-01&endDate=2026-06-05&status=known-end'],
-    ['2026-06-20', 'memory', 'm1', '/pages/memory/edit/edit?id=m1&date=2026-06-20&note=' + encodeURIComponent('散步')]
+    ['2026-06-20', 'memory', 'm1', '/pages/memory/edit/edit?id=m1&date=2026-06-20']
   ]) {
     await day(app, home, date)
     assert.equal(visible('day-detail-list', app.rendered(home)), true)
@@ -1274,7 +1278,7 @@ test('same-day rows edit only their own identity and reject deleted, moved or mi
     })
     assert.equal(app.currentPage.route, 'pages/' + kind + '/edit/edit')
     assert.equal(app.rendered(app.currentPage).id, id)
-    assert.equal(app.rendered(app.currentPage).authorLabel, author)
+    assert.equal(app.rendered(app.currentPage).authorLabel, undefined)
     assertRedacted(app.rendered(home))
     await back(app)
   }
@@ -2724,7 +2728,6 @@ test('a pending partner arrival and a later saved memory both bloom on the same 
   const saved = { ...memory('own', '2026-06-10'), createdByMe: true }
   app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } })
     .reply({ code: 0, id: saved._id, record: saved })
-  await app.dispatch(edit, 'onNoteInput', { detail: { value: '一起晚饭' } })
   await app.dispatch(edit, 'save')
   await app.settle()
   assert.deepEqual(feedback(app, home), [['2026-06-10', 'record-feedback-memory']])

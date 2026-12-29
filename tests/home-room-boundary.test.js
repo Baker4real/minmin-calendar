@@ -73,7 +73,9 @@ test('same-Room browsing opens the selected day and edits the displayed memory w
   const { memories, revision } = data().selectedDayDetail
   await tap('memory-detail', { kind: 'memory', id: memories[0].recordId, revision })
   assert.equal(app.currentPage.route, 'pages/memory/edit/edit')
-  assert.equal(app.rendered(app.currentPage).note, '合成私密标记')
+  assert.equal(app.rendered(app.currentPage).id, memories[0].recordId)
+  assert.equal(app.rendered(app.currentPage).date, chosen)
+  assert.equal(app.rendered(app.currentPage).note, undefined)
   assert.equal(app.cloud.calls.length, requests)
 })
 

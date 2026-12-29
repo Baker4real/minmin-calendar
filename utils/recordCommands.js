@@ -21,15 +21,15 @@ const { datePickerSheet, datePickerSheetData } = require('./datePickerSheet')
 const { probeReducedMotion } = require('./sheetLifecycle')
 const { withPageVisibility } = require('./pageVisibility')
 
-const NOTE_LIMIT = 500
+const MEMORY_COUNT_MIN = 1
+const MEMORY_COUNT_MAX = 9
 
-function clampNote(value) {
-  const text = String(value == null ? '' : value)
-  if (text.length < NOTE_LIMIT) return text
-  const capped = text.length > NOTE_LIMIT ? text.slice(0, NOTE_LIMIT) : text
-  // 与云端 500 字 UTF-16 截断一致：第 500 位置（含原生 maxlength=500 预截断结果）落在高代理（0xD800-0xDBFF）时退回 499，避免切碎表情符号。
-  const lastCode = capped.charCodeAt(NOTE_LIMIT - 1)
-  return lastCode >= 0xd800 && lastCode <= 0xdbff ? capped.slice(0, NOTE_LIMIT - 1) : capped
+function normalizeMemoryCount(value) {
+  const numeric = Number(value)
+  if (!Number.isInteger(numeric) || numeric < MEMORY_COUNT_MIN || numeric > MEMORY_COUNT_MAX) {
+    return MEMORY_COUNT_MIN
+  }
+  return numeric
 }
 
 // 编辑页字段错误：提交校验失败时滚动到顶栏下方的首个报错字段；编辑期间只重查已显错误，不提前报新错。
@@ -143,21 +143,45 @@ const EDIT_KINDS = {
       return state.date < state.maxDate ? '补记欢乐时光' : '记欢乐时光'
     },
     dateField: 'date',
-    draftFields: ['date', 'note'],
+    draftFields: ['date', 'count'],
+    editDraftFields: ['date'],
     fieldOrder: ['date'],
     parseRoute: recordEditRoute.parseMemoryEditOptions,
-    validate({ date }, today) {
-      if (!date) return { date: '请选择日期' }
-      if (!util.isValidDateString(date)) return { date: '请选择有效日期' }
-      if (date > today) return { date: '日期不能晚于今天' }
-      return null
+    normalizeForm(form) {
+      if (form.isEdit) return form
+      return { ...form, count: normalizeMemoryCount(form.count) }
     },
-    buildPayload: ({ date, note }) => ({ date, note }),
-    describeForm: ({ date }, today) => ({
-      dateLabel: util.formatDisplayDate(date, { today }),
-      dateJournalLabel: util.formatDisplayDate(date, { today, fullWeekday: true })
-    }),
-    successTitle: '已存进你们的欢乐时光',
+    changeField(state, field, value) {
+      if (field === 'count') {
+        if (state.isEdit) return null
+        const numeric = Number(value)
+        if (!Number.isInteger(numeric)) return null
+        const clamped = Math.min(MEMORY_COUNT_MAX, Math.max(MEMORY_COUNT_MIN, numeric))
+        if (clamped === state.count) return null
+        return { count: clamped }
+      }
+      return { [field]: value }
+    },
+    validate({ date, count, isEdit }, today) {
+      const errors = {}
+      if (!date) errors.date = '请选择日期'
+      else if (!util.isValidDateString(date)) errors.date = '请选择有效日期'
+      else if (date > today) errors.date = '日期不能晚于今天'
+      if (!isEdit && (!Number.isInteger(count) || count < MEMORY_COUNT_MIN || count > MEMORY_COUNT_MAX)) {
+        errors.count = '次数需在 1 到 9 次之间'
+      }
+      return Object.keys(errors).length ? errors : null
+    },
+    buildPayload: ({ date }) => ({ date }),
+    describeForm(state, today) {
+      const sequence = state.isEdit ? resolveMemorySameDaySequence(state.id, state.date) : ''
+      return {
+        dateLabel: util.formatDisplayDate(state.date, { today }),
+        dateJournalLabel: util.formatDisplayDate(state.date, { today, fullWeekday: true }),
+        memorySequenceNotice: state.isEdit ? (sequence ? `当天${sequence}` : '单次日期打点') : ''
+      }
+    },
+    successTitle: '已记录',
     successIcon: 'none',
     confirmName: '删除欢乐时光确认',
     confirmTitle: '删除这条欢乐时光？',
@@ -166,20 +190,13 @@ const EDIT_KINDS = {
       const sequenceLabel = resolveMemorySameDaySequence(id, record.date)
       return sequenceLabel ? `${formattedDate} · ${sequenceLabel}` : formattedDate
     },
-    confirmSummary: ({ note }) => recordPresentation.recordNoteSummary(note) || recordPresentation.MEMORY_EMPTY_NOTE
+    confirmSummary: () => ''
   }
 }
 
-const DELETE_CONSEQUENCE = '删除后，你和 TA 都将看不到这条记录'
-const PERIOD_DELETE_CONSEQUENCE = '删除后各同步设备都将移除这条记录'
-function deleteContent(summary, authorLabel, { kind } = {}) {
-  if (kind === 'period') {
-    return [summary, PERIOD_DELETE_CONSEQUENCE].filter(Boolean).join('；')
-  }
-  const authorSentence = authorLabel === 'TA 记的'
-    ? '这条是 TA 记的'
-    : authorLabel === '我记的' ? '这条是你记的' : ''
-  return [summary, authorSentence, DELETE_CONSEQUENCE].filter(Boolean).join('；')
+const DELETE_CONSEQUENCE = '删除后各同步设备都将移除这条记录'
+function deleteContent(summary) {
+  return [summary, DELETE_CONSEQUENCE].filter(Boolean).join('；')
 }
 const DELETE_ACTIONS = [
   { id: 'confirm', text: '删除', kind: 'danger' },
@@ -197,14 +214,14 @@ function resolveMemorySameDaySequence(id, date) {
 }
 
 // 统一构造删除确认面板参数，供编辑会话与后续首页快捷删除复用。
-function buildDeleteConfirmation({ kind, id, record, authorLabel, today }) {
+function buildDeleteConfirmation({ kind, id, record, today }) {
   const config = EDIT_KINDS[kind]
   const targetId = id !== undefined ? id : (record && (record._id || record.id))
   return {
     name: config.confirmName,
     title: config.confirmTitle,
     dateText: config.confirmDate(record, today, targetId),
-    content: deleteContent(config.confirmSummary(record, today), authorLabel, { kind }),
+    content: deleteContent(config.confirmSummary(record, today)),
     actions: DELETE_ACTIONS
   }
 }
@@ -223,10 +240,14 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   const storage = recordDraft.createWxDraftStorage(wx)
   const draftRoom = room.getRoomCode()
   let draftKey = recordDraft.buildDraftKey({ collection: config.collection, id: routeState.id })
+  function activeDraftFields(isEdit) {
+    return isEdit && config.editDraftFields ? config.editDraftFields : config.draftFields
+  }
   function normalizedDraftFields(form) {
     const normalized = config.normalizeForm ? config.normalizeForm({ ...form }) : form
-    return recordDraft.pickDraftFields(normalized, config.draftFields)
+    return recordDraft.pickDraftFields(normalized, activeDraftFields(normalized.isEdit))
   }
+  const initialDraftFields = activeDraftFields(routeState.isEdit)
   let baseline = normalizedDraftFields(routeState)
   let deleteBaseline = kind === 'period' && route.intent === 'complete'
     ? { ...baseline, status: 'ongoing', endDate: '' }
@@ -236,15 +257,15 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     && storedDraft[config.dateField] === routeState[config.dateField]))
     ? storedDraft
     : null
-  const candidateValues = matchedDraft ? recordDraft.pickDraftFields(matchedDraft, config.draftFields) : {}
+  const candidateValues = matchedDraft ? recordDraft.pickDraftFields(matchedDraft, initialDraftFields) : {}
   if (kind === 'period' && route.intent === 'complete') {
     candidateValues.status = routeState.status
     candidateValues.endDate = routeState.endDate
   }
   const hasRetiredDraftField = matchedDraft && Object.keys(matchedDraft).some(
-    key => key !== 'roomCode' && !config.draftFields.includes(key)
+    key => key !== 'roomCode' && !initialDraftFields.includes(key)
   )
-  // 忽略只含已退役字段（如旧版经期草稿中的 note）且结构化字段与初值一致的本地残留草稿。
+  // 忽略只含已退役字段（如旧版草稿中的 note）且结构化字段与初值一致的本地残留草稿。
   const restoredDraft = matchedDraft && (!hasRetiredDraftField || !sameDraftFields(normalizedDraftFields({ ...routeState, ...candidateValues }), baseline))
     ? matchedDraft
     : null
@@ -252,7 +273,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   // 新建表单共用一个存储键，只有本次恢复或写入的草稿才属于当前会话。
   let ownedDraft = restoredDraft
   // 新建空表单允许在换房后才开始输入；原稿、已有记录和首次输入都归属其来源房间。
-  let formRoom = routeState.isEdit || restoredDraft || routeState.note ? draftRoom : ''
+  let formRoom = routeState.isEdit || restoredDraft || (!routeState.isEdit && routeState.count > MEMORY_COUNT_MIN) ? draftRoom : ''
   const pending = pendingDraftAdds.get(draftKey)
   let restoredAdd = pending && JSON.stringify(restoredDraft) === pending.draft ? pending : null
   let savingAdd = null
@@ -281,11 +302,9 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   function publish(update = {}) {
     if (unloaded) return
     state = { ...state, ...update }
-    const noteLength = String(state.note || '').length
     render({
       ...state,
-      ...config.describeForm(state, today(), heldPeriods()),
-      noteCountText: noteLength >= 350 ? `${noteLength} / ${NOTE_LIMIT}` : ''
+      ...config.describeForm(state, today(), heldPeriods())
     })
   }
 
@@ -306,12 +325,12 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   }
 
   function matchesRestoredAdd() {
-    return restoredAdd && !state.isEdit && sameDraftFields(config.buildPayload(state), restoredAdd.payload)
+    return restoredAdd && !state.isEdit && sameDraftFields(normalizedDraftFields(state), restoredAdd.draftValues)
   }
 
   function persistDraft() {
     if (draftDiscarded || (restoredAdd?.saved && matchesRestoredAdd())) return
-    const values = recordDraft.pickDraftFields(state, config.draftFields)
+    const values = recordDraft.pickDraftFields(state, activeDraftFields(state.isEdit))
     if (!state.isEdit) {
       if (!formRoom || room.getRoomCode() !== formRoom) return
       values.roomCode = formRoom
@@ -419,11 +438,92 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   publish()
   if (config.overlapOwner) loadUnsyncedPeriods()
 
+  async function saveMultiMemory({ payload, targetCount }) {
+    const syncedIds = roomRecordsSync.getSyncedRecordIds(config.collection)
+    const knownIds = syncedIds ? new Set(syncedIds) : null
+    const { client, isCurrentRoom } = createMutationClient(formRoom)
+    let savedCount = 0
+    let stepOutcome = null
+    for (let step = 0; step < targetCount; step += 1) {
+      if (unloaded || changedRoom() || !isCurrentRoom()) {
+        if (savedCount > 0) clearOwnedDraft()
+        if (savingAdd) savingAdd.saved = false
+        if (!unloaded && (changedRoom() || !isCurrentRoom())) return leaveStaleForm()
+        return { kind: unloaded ? 'cancelled' : 'superseded', savedCount }
+      }
+      stepOutcome = await executeSingleAddStep({
+        client,
+        collection: config.collection,
+        payload,
+        knownIds,
+        isCurrentRoom
+      })
+      if (stepOutcome.kind !== 'success') {
+        if (savingAdd) savingAdd.saved = false
+        if (stepOutcome.kind !== 'room-repair' && !isCurrentRoom()) {
+          if (savedCount > 0) clearOwnedDraft()
+          publish({ saving: false })
+          return { kind: 'superseded', savedCount }
+        }
+        if (unloaded) {
+          if (savedCount > 0) clearOwnedDraft()
+          return { ...stepOutcome, savedCount }
+        }
+        if (savedCount > 0) {
+          const remaining = targetCount - savedCount
+          clearOwnedDraft()
+          restoredAdd = null
+          publish({ saving: false, count: remaining, draftRestored: false })
+          const basePresentation = roomAccessOutcome.presentRoomAccessFailure(stepOutcome, 'save')
+          const partialSummary = `已记录 ${savedCount} 次，剩余 ${remaining} 次未保存`
+          return wxPrompts.present({
+            ...basePresentation,
+            mode: basePresentation.mode === 'navigate-to-bind' ? 'navigate-to-bind' : 'acknowledge',
+            title: basePresentation.mode === 'navigate-to-bind' ? basePresentation.title : '部分已记录',
+            content: `${partialSummary}。${basePresentation.content}`,
+            result: { ...basePresentation.result, savedCount, remainingCount: remaining }
+          }, {
+            wx,
+            navigateToBind: createNavigateToBind(wx)
+          })
+        }
+        publish({ saving: false })
+        return handleFailureOutcome({
+          outcome: stepOutcome,
+          operation: 'save',
+          wxApi: wx,
+          navigateToBind: createNavigateToBind(wx)
+        })
+      }
+      if (!isCurrentRoom()) {
+        if (savingAdd) savingAdd.saved = false
+        if (savedCount > 0) clearOwnedDraft()
+        publish({ saving: false })
+        return { kind: 'superseded', savedCount }
+      }
+      savedCount += 1
+      const change = recordPageSync.savedRecordChange({ collection: config.collection, isEdit: false, outcome: stepOutcome })
+      if (change) roomRecordsSync.applyRecordChange(change)
+      const savedRecord = recordPageSync.getSavedRecord(stepOutcome)
+      if (knownIds && savedRecord && savedRecord._id) knownIds.add(String(savedRecord._id))
+    }
+    const current = isCurrentRoom()
+    if (savingAdd) savingAdd.saved = current
+    if (!current) return { kind: 'superseded', savedCount }
+    clearDraftAndStopPersistence()
+    if (!unloaded) {
+      wx.vibrateShort({ type: 'light' })
+      safeShowToast(wx, { title: `已记录 ${targetCount} 次`, ...(config.successIcon ? { icon: config.successIcon } : {}) })
+      setTimeout(() => { if (!unloaded) wx.navigateBack() }, 1000)
+      publish({ saving: false, submitted: true })
+    }
+    return { kind: 'success', savedCount, result: stepOutcome && stepOutcome.result }
+  }
+
   return {
     changeField(field, value) {
-      if (state.saving || !config.draftFields.includes(field)) return
-      const nextValue = field === 'note' ? clampNote(value) : value
-      const update = config.changeField ? config.changeField(state, field, nextValue, today()) : { [field]: nextValue }
+      if (state.saving || !activeDraftFields(state.isEdit).includes(field)) return
+      const update = config.changeField ? config.changeField(state, field, value, today()) : { [field]: value }
       if (!update) return
       const next = { ...state, ...update }
       if (!formRoom) formRoom = room.getRoomCode()
@@ -468,6 +568,25 @@ function openRecordEditSession({ kind, route, render, confirm }) {
             wx.navigateBack()
             return { kind: 'unchanged' }
           }
+          if (kind === 'memory' && original.kind === 'cancelled' && original.savedCount > 0) {
+            const remaining = Math.max(0, state.count - original.savedCount)
+            clearOwnedDraft()
+            restoredAdd = null
+            if (remaining === 0) {
+              wx.navigateBack()
+              return { kind: 'unchanged' }
+            }
+            publish({ saving: false, count: remaining, draftRestored: false })
+            return wxPrompts.present({
+              mode: 'acknowledge',
+              title: '部分已记录',
+              content: `已记录 ${original.savedCount} 次，剩余 ${remaining} 次未保存。再次点击保存可继续记录剩余次数`,
+              result: { kind: 'partial', savedCount: original.savedCount, remainingCount: remaining }
+            }, {
+              wx,
+              navigateToBind: createNavigateToBind(wx)
+            })
+          }
           return handleFailureOutcome({ outcome: original, operation: 'save', wxApi: wx, navigateToBind: createNavigateToBind(wx) })
         }
         const overlap = await resolveNewPeriodOverlap()
@@ -482,6 +601,12 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         }
         const { id, isEdit } = state
         const payload = config.buildPayload(state)
+        const currentDraftValues = normalizedDraftFields(state)
+        if (kind === 'memory' && !isEdit && state.count > MEMORY_COUNT_MIN) {
+          const request = saveMultiMemory({ payload, targetCount: state.count })
+          savingAdd = { request, draftValues: currentDraftValues }
+          return await request
+        }
         // 只在新增前留本房间的身份快照。未同步时无法排除同日同内容的历史记录。
         const knownIds = isEdit ? null : roomRecordsSync.getSyncedRecordIds(config.collection)
         const { client, isCurrentRoom } = createMutationClient(formRoom)
@@ -500,7 +625,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
           mergedContent: config.mergedContent,
           successDelay: 1000
         })
-        if (!isEdit) savingAdd = { request, payload }
+        if (!isEdit) savingAdd = { request, draftValues: currentDraftValues }
         const outcome = await request
         // 合并说明弹窗也可能跨过换房，交回共享记录前再核实一次。
         const current = isCurrentRoom()
@@ -534,7 +659,6 @@ function openRecordEditSession({ kind, route, render, confirm }) {
           kind,
           id: state.id,
           record: deleteBaseline,
-          authorLabel: state.authorLabel,
           today: currentToday
         }))
         if (unloaded || confirmed !== 'confirm') return { kind: 'cancelled' }
@@ -592,17 +716,17 @@ async function runQuickOperation({ originRoom, onBusyChange = () => {}, task }) 
   }
 }
 
-// 无表单快速记一次（ADR-0008 / ADR-0010）：原地直接写入一条当日无正文欢乐时光，不跳转也不返回。
+// 无表单快速记一次（ADR-0008 / ADR-0010）：原地直接写入一条当日欢乐时光打点，不跳转也不返回。
 function quickAddMemory({ date, isActive = () => true, onBusyChange = () => {} } = {}) {
   const config = EDIT_KINDS.memory
-  const fieldErrors = config.validate({ date }, util.formatDate(new Date()))
+  const fieldErrors = config.validate({ date, count: MEMORY_COUNT_MIN, isEdit: false }, util.formatDate(new Date()))
   if (fieldErrors) return Promise.resolve({ kind: 'validation', fieldErrors })
   const originRoom = room.getRoomCode()
   return runQuickOperation({
     originRoom,
     onBusyChange,
     async task() {
-      const payload = config.buildPayload({ date, note: '' })
+      const payload = config.buildPayload({ date })
       // 只在新增前留本房间的身份快照。未同步时无法排除同日同内容的历史记录。
       const knownIds = roomRecordsSync.getSyncedRecordIds(config.collection)
       const { client, isCurrentRoom } = createMutationClient(originRoom)
@@ -641,7 +765,6 @@ function quickDeleteMemory({ record, authorLabel = '', confirm, isActive = () =>
         kind: 'memory',
         id: targetId,
         record,
-        authorLabel,
         today: util.formatDate(new Date())
       }))
       if (!isActive() || confirmed !== 'confirm') return { kind: 'cancelled' }
@@ -699,6 +822,32 @@ function createMutationClient(formRoom) {
       return false
     }
   }
+}
+
+// 单条串行新增步骤（供欢乐时光多次打点按步执行并复用对称未确认回读核对）。
+async function executeSingleAddStep({ client, collection, payload, knownIds, isCurrentRoom }) {
+  let outcome
+  try {
+    outcome = await client.add(collection, payload)
+  } catch (error) {
+    outcome = {
+      kind: 'retryable-failure',
+      message: roomAccessOutcome.presentUserFailure(getErrorMessage(error))
+    }
+  }
+  if (outcome.kind === 'retryable-failure' && isCurrentRoom()) {
+    const resolved = await reconcileUnconfirmedMutation({
+      operation: 'save',
+      outcome,
+      refetch: () => client.list(collection),
+      reconcile: { id: '', fields: payload, knownIds }
+    })
+    outcome = resolved.outcome
+  }
+  if (outcome.kind === 'room-repair' || outcome.kind === 'no-room') {
+    roomRecordsSync.readCurrentRoom()
+  }
+  return outcome
 }
 
 async function runCommand(options) {
@@ -893,12 +1042,10 @@ function getErrorMessage(error) {
 }
 
 // 统一经期与欢乐时光两个编辑页的共享适配接线：顶栏与安全区、会话创建、减弱动效探测、
-// 日期选择器、应用内确认与防误触时间戳、键盘焦点与 500 字代理对安全截断、保存/删除防重入与返回。
+// 日期选择器、应用内确认与防误触时间戳、保存/删除防重入与返回。
 function withRecordEditPage({
   kind,
   data = {},
-  initialLoadData,
-  blockSaveWhileNoteFocused = false,
   datePickers = {},
   methods = {}
 }) {
@@ -930,33 +1077,21 @@ function withRecordEditPage({
       navBarHeight: safeArea.getNavBarHeight(),
       capsuleRight: safeArea.getCapsuleRightInset(),
       ...safeArea.getNavTitlePadding('back'),
-      noteFocused: false,
-      keyboardHeight: 0,
       ...data,
       ...confirmationSheetData(),
       ...datePickerSheetData()
     },
 
     onLoad(options) {
-      const extraData = typeof initialLoadData === 'function' ? initialLoadData.call(this, options) : null
-      let extraApplied = !extraData
       this._editSession = openRecordEditSession({
         kind,
         route: options,
-        render: state => {
-          if (!extraApplied) {
-            extraApplied = true
-            this.setData({ ...extraData, ...state })
-            return
-          }
-          this.setData(state)
-        },
+        render: state => this.setData(state),
         confirm: confirmation => confirmationSheet(this).open(confirmation)
       })
     },
 
     onHide() {
-      if (this.data.noteFocused) this.onNoteBlur()
       this._editSession.onHide()
     },
 
@@ -988,23 +1123,6 @@ function withRecordEditPage({
       datePickerSheet(this).confirm(event)
     },
 
-    onNoteInput(e) {
-      this._editSession.changeField('note', e.detail.value)
-    },
-
-    onNoteFocus(e) {
-      if (this.data.pageHidden) return
-      this.setData({ noteFocused: true, keyboardHeight: e.detail.height || 0 })
-    },
-
-    onNoteKeyboardHeightChange(e) {
-      if (this.data.noteFocused) this.setData({ keyboardHeight: e.detail.height })
-    },
-
-    onNoteBlur() {
-      this.setData({ noteFocused: false, keyboardHeight: 0 })
-    },
-
     discardDraft() {
       this._editSession.discardDraft()
     },
@@ -1021,7 +1139,6 @@ function withRecordEditPage({
         this.data.deleting ||
         this.data.datePickerMounted
       ) return
-      if (blockSaveWhileNoteFocused && this.data.noteFocused) return
       this._confirmationStartedAt = event?.timeStamp
       return this._editSession.save()
     },

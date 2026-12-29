@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const { createMiniProgram } = require('./helpers/miniProgram')
+const { changeEditorDate } = require('./helpers/recordPages')
 
 const value = value => ({ detail: { value } })
 const dataset = dataset => ({ currentTarget: { dataset } })
@@ -16,9 +17,13 @@ function setup(t, storage) {
   return app
 }
 
-async function openNew(app, kind) {
+async function openNew(app, kind, date) {
   assert.equal(app.currentPage.route, 'pages/index/index')
-  await app.dispatch(app.currentPage, kind === 'memory' ? 'quickMemory' : 'quickPeriod')
+  if (kind === 'memory' && date) {
+    app.wx.navigateTo({ url: `/pages/memory/edit/edit?date=${date}` })
+  } else {
+    await app.dispatch(app.currentPage, kind === 'memory' ? 'quickMemory' : 'quickPeriod')
+  }
   await app.settle()
   assert.equal(app.currentPage.route, `pages/${kind}/edit/edit`)
   assert.equal(app.currentPage.data.isEdit, false)
@@ -27,13 +32,13 @@ async function openNew(app, kind) {
 
 test('memory: an unread collection cannot confirm a lost add from one identical historical record', async t => {
   const app = setup(t)
-  const previous = { _id: 'historical', date: today, note: '同日同内容', createdByMe: true }
+  const previous = { _id: 'historical', date: '2026-09-18', createdByMe: true }
   route(app, 'memories', 'list').reject(new Error('offline'))
   const home = app.launch('/pages/index/index')
   await app.flush()
   const before = app.cloud.calls.length
   const editor = await openNew(app, 'memory')
-  await app.dispatch(editor, 'onNoteInput', value(previous.note))
+  await changeEditorDate(app, editor, 'onDateChange', previous.date)
   app.hide()
   app.show()
   const draft = { ...app.storage }
@@ -50,8 +55,8 @@ test('memory: an unread collection cannot confirm a lost add from one identical 
   await app.advance(1000)
   assert.equal(app.currentPage, editor)
   assert.equal(editor.data.saving, false)
-  assert.equal(editor.data.note, previous.note)
-  assert.equal(home.data.days.find(day => day.date === today).isMemory, false)
+  assert.equal(editor.data.date, previous.date)
+  assert.equal(home.data.days.find(day => day.date === previous.date).isMemory, false)
   assert.equal(app.platformCalls.vibrateShort, undefined)
   assert.equal(adds(app).length, 1)
 })
@@ -64,10 +69,9 @@ test('memory: a failed background refresh leaves the previous snapshot unsafe fo
   await home.onPullDownRefresh()
   await app.settle()
   const editor = await openNew(app, 'memory')
-  await app.dispatch(editor, 'onNoteInput', value('相同正文'))
   route(app, 'memories', 'add').reject(new Error('not delivered'))
   route(app, 'memories', 'list').reply({ code: 0, data: [
-    { _id: 'not-in-old-snapshot', date: today, note: '相同正文', createdByMe: true }
+    { _id: 'not-in-old-snapshot', date: today, createdByMe: true }
   ] })
   const saving = app.dispatch(editor, 'save')
   await app.settle()
@@ -84,10 +88,10 @@ test('memory: switching Rooms before save cannot reuse synchronized IDs from the
   await app.flush()
   const editor = await openNew(app, 'memory')
   app.wx.setStorageSync('roomCode', 'ROOM02')
-  await app.dispatch(editor, 'onNoteInput', value('新房间的输入'))
+  await changeEditorDate(app, editor, 'onDateChange', '2026-09-19')
   route(app, 'memories', 'add').reject(new Error('not delivered'))
   route(app, 'memories', 'list').reply({ code: 0, data: [
-    { _id: 'historical-b', date: today, note: '新房间的输入', createdByMe: true }
+    { _id: 'historical-b', date: '2026-09-19', createdByMe: true }
   ] })
   const saving = app.dispatch(editor, 'save')
   await app.settle()
@@ -105,7 +109,8 @@ test('memory: a Room repair cannot resend first input from the still-open editor
   await app.flush()
   const editor = await openNew(app, 'memory')
   assert.equal(editor.data.draftRestored, false)
-  await app.dispatch(editor, 'onNoteInput', value('A-only-note'))
+  await app.dispatch(editor, 'increaseCount')
+  assert.equal(editor.data.count, 2)
   route(app, 'memories', 'add').reply({ code: -1, errorCode: 'ROOM_ACCESS_DENIED', msg: '无权访问该房间' })
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
   const saving = app.dispatch(editor, 'save')
@@ -115,8 +120,8 @@ test('memory: a Room repair cannot resend first input from the still-open editor
   assert.equal(app.storage.roomCode, 'ROOM02')
   route(app, 'memories', 'add').reply({ code: 0, record: { _id: 'leak' } })
   await app.dispatch(editor, 'save')
-  assert.deepEqual(adds(app).map(call => [call.roomCode, call.data.note]), [['ROOM01', 'A-only-note']])
-  assert.equal(editor.data.note, '')
+  assert.deepEqual(adds(app).map(call => [call.roomCode, call.data.date]), [['ROOM01', today]])
+  assert.equal(editor.data.count, 1)
   assert.equal(app.storage.recordTabSegment, undefined)
 })
 
@@ -125,11 +130,12 @@ test('memory: a Room repair cannot send a restored draft to the newly discovered
   app.launch('/pages/index/index')
   await app.flush()
   const first = await openNew(app, 'memory')
-  await app.dispatch(first, 'onNoteInput', value('原房间草稿'))
+  await app.dispatch(first, 'increaseCount')
   await app.dispatch(first, 'goBack')
   await app.settle()
   const reopened = await openNew(app, 'memory')
   assert.equal(reopened.data.draftRestored, true)
+  assert.equal(reopened.data.count, 2)
   route(app, 'memories', 'add').reply({ code: -1, errorCode: 'ROOM_ACCESS_DENIED', msg: '无权访问该房间' })
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM02', status: 'waiting' } })
   const saving = app.dispatch(reopened, 'save')
@@ -140,7 +146,7 @@ test('memory: a Room repair cannot send a restored draft to the newly discovered
   route(app, 'memories', 'add').reply({ code: 0, record: { _id: 'leaked' } })
   await app.dispatch(reopened, 'save')
   assert.deepEqual(adds(app).map(call => call.roomCode), ['ROOM01'])
-  assert.equal(reopened.data.note, '')
+  assert.equal(reopened.data.count, 1)
   assert.equal(reopened.data.draftRestored, false)
 })
 
@@ -178,7 +184,7 @@ test('memory: a late Room repair immediately removes the previous Room from the 
   const home = app.launch('/pages/index/index')
   await app.flush()
   const editor = await openNew(app, 'memory')
-  await app.dispatch(editor, 'onNoteInput', value('旧房间新增'))
+  await changeEditorDate(app, editor, 'onDateChange', '2026-09-19')
   const pending = route(app, 'memories', 'add').defer()
   const saving = app.dispatch(editor, 'save')
   await app.settle()
@@ -228,7 +234,7 @@ test('memory: a cache miss resolving to a different Room cannot redirect an exis
   app.launch('/pages/index/index')
   await app.flush()
   const editor = await openNew(app, 'memory')
-  await app.dispatch(editor, 'onNoteInput', value('只写给原房间'))
+  await app.dispatch(editor, 'increaseCount')
   app.wx.removeStorageSync('roomCode')
   const lookup = app.cloud.when('getMyRoom').defer()
   route(app, 'memories', 'add').reply({ code: 0, record: { _id: 'leak' } })
@@ -247,7 +253,7 @@ test('memory: an unbound retry keeps the recovered form until the same Room reso
   app.launch('/pages/index/index')
   await app.flush()
   const first = await openNew(app, 'memory')
-  await app.dispatch(first, 'onNoteInput', value('待确认的原文'))
+  await app.dispatch(first, 'increaseCount')
   await app.dispatch(first, 'goBack')
   await app.settle()
   const editor = await openNew(app, 'memory')
@@ -261,13 +267,16 @@ test('memory: an unbound retry keeps the recovered form until the same Room reso
   app.respond('showModal', app.wx.modals.length - 1, { cancel: true, confirm: false })
   await saving
   assert.equal(app.currentPage, editor)
-  assert.equal(editor.data.note, '待确认的原文')
+  assert.equal(editor.data.count, 2)
   assert.equal(app.storage[key], before)
   assert.deepEqual(adds(app), [])
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01' } })
-  route(app, 'memories', 'add').reply({ code: 0, record: { _id: 'saved', date: today, note: editor.data.note } })
+  route(app, 'memories', 'add').reply({ code: 0, record: { _id: 'saved', date: today } })
   await app.dispatch(editor, 'save')
-  assert.deepEqual(adds(app).map(call => [call.roomCode, call.data.note]), [['ROOM01', '待确认的原文']])
+  assert.deepEqual(adds(app).map(call => [call.roomCode, call.data]), [
+    ['ROOM01', { date: today }],
+    ['ROOM01', { date: today }]
+  ])
   assert.equal(editor.data.submitted, true)
   assert.equal(app.storage[key], undefined)
 })
@@ -297,7 +306,7 @@ test('memory: same-Room verification and a failed leave preserve the draft for r
   app.launch('/pages/index/index')
   await app.flush()
   const page = await openNew(app, 'memory')
-  await app.dispatch(page, 'onNoteInput', value('仍在原房间'))
+  await app.dispatch(page, 'increaseCount')
   await app.dispatch(page, 'goBack')
   await app.settle()
   app.wx.switchTab({ url: '/pages/settings/settings' })
@@ -315,7 +324,7 @@ test('memory: same-Room verification and a failed leave preserve the draft for r
   await app.settle()
   const retry = await openNew(app, 'memory')
   assert.equal(retry.data.draftRestored, true)
-  assert.equal(retry.data.note, '仍在原房间')
+  assert.equal(retry.data.count, 2)
 })
 
 async function leaveAndJoin(app) {
@@ -343,13 +352,15 @@ async function leaveAndJoin(app) {
 
 const DRAFT_FIELD = {
   memory: {
-    name: 'note',
-    first: '第一笔草稿',
-    second: '第二笔草稿',
-    apply: (app, page, next) => app.dispatch(page, 'onNoteInput', value(next))
+    name: 'date',
+    initial: today,
+    first: '2026-09-18',
+    second: '2026-09-17',
+    apply: (app, page, next) => changeEditorDate(app, page, 'onDateChange', next)
   },
   period: {
     name: 'flow',
+    initial: '',
     first: 'heavy',
     second: 'light',
     apply: async (app, page, next) => {
@@ -357,6 +368,10 @@ const DRAFT_FIELD = {
       await app.dispatch(page, 'selectFlow', dataset({ value: next || page.data.flow }))
     }
   }
+}
+
+async function openForRestoredDraft(app, kind, draftDate) {
+  return openNew(app, kind, kind === 'memory' ? draftDate : undefined)
 }
 
 async function leaveSaving(app, kind, collection, initialValue) {
@@ -427,6 +442,72 @@ test('period: legacy local drafts with note-only edits are ignored while structu
   assert.deepEqual(mixed.data.symptoms, [])
 })
 
+test('memory: legacy local drafts with note-only edits are ignored while structured fields restore without note', async t => {
+  const newKey = 'recordDraft:memories:new:bound'
+  const editKey = 'recordDraft:memories:m-legacy'
+  const noteOnlyNew = JSON.stringify({
+    date: today, note: '旧版仅改了欢乐时光文字', roomCode: 'ROOM01'
+  })
+  const noteOnlyEdit = JSON.stringify({
+    date: '2026-09-12', note: '旧版仅改了编辑文字'
+  })
+  const app = setup(t, { [newKey]: noteOnlyNew, [editKey]: noteOnlyEdit })
+  app.launch('/pages/index/index')
+  await app.flush()
+
+  const newEditor = await openNew(app, 'memory')
+  assert.equal(newEditor.data.draftRestored, false)
+  assert.equal(newEditor.data.count, 1)
+  assert.equal(newEditor.data.note, undefined)
+  assert.doesNotMatch(JSON.stringify(newEditor.setDataCalls), /旧版仅改了欢乐时光文字/)
+  await app.dispatch(newEditor, 'goBack')
+  await app.settle()
+
+  app.wx.navigateTo({ url: '/pages/memory/edit/edit?id=m-legacy&date=2026-09-12' })
+  await app.settle()
+  const editEditor = app.currentPage
+  assert.equal(editEditor.data.draftRestored, false)
+  assert.equal(editEditor.data.date, '2026-09-12')
+  assert.equal(editEditor.data.note, undefined)
+  assert.doesNotMatch(JSON.stringify(editEditor.setDataCalls), /旧版仅改了编辑文字/)
+  await app.dispatch(editEditor, 'goBack')
+  await app.settle()
+
+  // Legacy draft with count change + retired note restores count only and drops note on persist
+  app.wx.setStorageSync(newKey, JSON.stringify({
+    date: today, count: 3, note: '旧版混合欢乐时光文字', roomCode: 'ROOM01'
+  }))
+  const mixed = await openNew(app, 'memory')
+  assert.equal(mixed.data.draftRestored, true)
+  assert.equal(mixed.data.date, today)
+  assert.equal(mixed.data.count, 3)
+  assert.equal(mixed.data.note, undefined)
+  assert.doesNotMatch(JSON.stringify(mixed.setDataCalls), /旧版混合欢乐时光文字/)
+  app.hide()
+  assert.equal(Object.hasOwn(JSON.parse(app.storage[newKey]), 'note'), false)
+  assert.equal(JSON.parse(app.storage[newKey]).count, 3)
+  app.show()
+  await app.dispatch(mixed, 'discardDraft')
+  assert.equal(app.storage[newKey], undefined)
+  assert.equal(mixed.data.draftRestored, false)
+  assert.equal(mixed.data.date, today)
+  assert.equal(mixed.data.count, 1)
+
+  // Legacy edit draft with date change + retired note restores date only and strips note
+  app.wx.setStorageSync(editKey, JSON.stringify({
+    date: '2026-09-15', note: '旧版编辑混合文字'
+  }))
+  app.wx.navigateTo({ url: '/pages/memory/edit/edit?id=m-legacy&date=2026-09-12' })
+  await app.settle()
+  const mixedEdit = app.currentPage
+  assert.equal(mixedEdit.data.draftRestored, true)
+  assert.equal(mixedEdit.data.date, '2026-09-15')
+  assert.equal(mixedEdit.data.note, undefined)
+  assert.doesNotMatch(JSON.stringify(mixedEdit.setDataCalls), /旧版编辑混合文字/)
+  app.hide()
+  assert.deepEqual(JSON.parse(app.storage[editKey]), { date: '2026-09-15' })
+})
+
 for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]) {
   const field = DRAFT_FIELD[kind]
 
@@ -435,7 +516,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
       const app = setup(t)
       app.launch('/pages/index/index')
       await app.flush()
-      const date = kind === 'memory' ? `date=${today}&note=original` : `startDate=${today}&status=ongoing`
+      const date = kind === 'memory' ? `date=${today}` : `startDate=${today}&status=ongoing`
       app.wx.navigateTo({ url: `/pages/${kind}/edit/edit?id=old-id&${date}` })
       await app.settle()
       const editor = app.currentPage
@@ -461,7 +542,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const home = app.launch('/pages/index/index')
     await app.flush()
     const finish = await leaveSaving(app, kind, collection, field.first)
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.first)
     assert.equal(reopened.data.draftRestored, true)
     assert.equal(reopened.data[field.name], field.first)
     await finish()
@@ -485,7 +566,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const home = app.launch('/pages/index/index')
     await app.flush()
     const finish = await leaveSaving(app, kind, collection, field.first)
-    const editor = await openNew(app, kind)
+    const editor = await openForRestoredDraft(app, kind, field.first)
     await field.apply(app, editor, field.second)
     await field.apply(app, editor, field.first)
     await finish()
@@ -506,7 +587,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     const home = app.launch('/pages/index/index')
     await app.flush()
     const finish = await leaveSaving(app, kind, collection, field.first)
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.first)
     route(app, collection, 'add').reply({ code: 0, record: { _id: 'duplicate', ...adds(app)[0].data } })
     const saving = app.dispatch(reopened, 'save')
     await app.settle()
@@ -525,7 +606,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     app.launch('/pages/index/index')
     await app.flush()
     const finish = await leaveSaving(app, kind, collection, field.first)
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.first)
     const waiting = app.dispatch(reopened, 'save')
     await app.settle()
     assert.equal(reopened.data.saving, true)
@@ -534,7 +615,8 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     await waiting
     await app.settle()
     assert.equal(reopened.data.submitted, false)
-    assert.equal(reopened.data[field.name], '')
+    assert.equal(reopened.data.draftRestored, false)
+    assert.equal(reopened.data[field.name], kind === 'memory' ? field.first : field.initial)
     assert.equal(app.storage.recordTabSegment, undefined)
     assert.deepEqual(app.wx.toasts, [])
     assert.equal(adds(app).length, 1)
@@ -545,7 +627,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     app.launch('/pages/index/index')
     await app.flush()
     const finish = await leaveSaving(app, kind, collection, field.first)
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.first)
     const waiting = app.dispatch(reopened, 'save')
     await app.settle()
     app.wx.removeStorageSync('roomCode')
@@ -570,7 +652,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     app.launch('/pages/index/index')
     await app.flush()
     const finish = await leaveSaving(app, kind, collection, field.first)
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.first)
     const check = route(app, collection, 'list').defer()
     const saving = app.dispatch(reopened, 'save')
     await app.advance(15000)
@@ -599,7 +681,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     app.launch('/pages/index/index')
     await app.flush()
     const finish = await leaveSaving(app, kind, collection, field.first)
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.first)
     await finish()
     await field.apply(app, reopened, field.second)
     route(app, collection, 'add').reply({ code: 0, record: { _id: 'next', ...adds(app)[0].data, [field.name]: field.second } })
@@ -618,12 +700,21 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     app.launch('/pages/index/index')
     await app.flush()
     const finish = await leaveSaving(app, kind, collection, field.first)
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.first)
     await app.dispatch(reopened, 'discardDraft')
-    await field.apply(app, reopened, field.first)
-    await app.dispatch(reopened, 'goBack')
-    await app.settle()
-    const fresh = await openNew(app, kind)
+    if (kind === 'memory') {
+      await app.dispatch(reopened, 'goBack')
+      await app.settle()
+      const next = await openNew(app, 'memory')
+      await field.apply(app, next, field.first)
+      await app.dispatch(next, 'goBack')
+      await app.settle()
+    } else {
+      await field.apply(app, reopened, field.first)
+      await app.dispatch(reopened, 'goBack')
+      await app.settle()
+    }
+    const fresh = await openForRestoredDraft(app, kind, field.first)
     assert.equal(fresh.data.draftRestored, true)
     assert.equal(fresh.data[field.name], field.first)
     const current = app.storage[`recordDraft:${collection}:new:bound`]
@@ -643,19 +734,21 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
 
   test(`${kind}: an unscoped legacy new draft is neither displayed nor claimed by the current Room`, async t => {
     const key = `recordDraft:${collection}:new`
-    const legacy = JSON.stringify({ [field.name]: field.first, ...(kind === 'memory' ? { date: today }
-      : { startDate: today, status: 'ongoing', endDate: '', symptoms: [], note: '无法核实归属' }) })
+    const legacy = JSON.stringify(kind === 'memory'
+      ? { date: today, count: 4, note: '无法核实归属' }
+      : { [field.name]: field.first, startDate: today, status: 'ongoing', endDate: '', symptoms: [], note: '无法核实归属' })
     const app = setup(t, { [key]: legacy })
     app.launch('/pages/index/index')
     await app.flush()
     const editor = await openNew(app, kind)
     assert.equal(editor.data.draftRestored, false)
-    assert.equal(editor.data[field.name], '')
+    assert.equal(editor.data[field.name], field.initial)
+    if (kind === 'memory') assert.equal(editor.data.count, 1)
     assert.doesNotMatch(JSON.stringify(editor.setDataCalls), /无法核实归属/)
     await field.apply(app, editor, field.second)
     await app.dispatch(editor, 'goBack')
     await app.settle()
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.second)
     assert.equal(reopened.data.draftRestored, true)
     assert.equal(reopened.data[field.name], field.second)
     await app.dispatch(reopened, 'discardDraft')
@@ -679,7 +772,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     assert.deepEqual(drafts(), before)
     await app.dispatch(current, 'goBack')
     await app.settle()
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.second)
     assert.equal(reopened.data[field.name], field.second)
     assert.doesNotMatch(JSON.stringify(drafts()), new RegExp(`ROOM01|${field.first}`))
   })
@@ -693,7 +786,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     await field.apply(app, editor, field.first)
     await app.dispatch(editor, 'goBack')
     await app.settle()
-    const reopened = await openNew(app, kind)
+    const reopened = await openForRestoredDraft(app, kind, field.first)
     assert.equal(reopened.data.draftRestored, true)
     assert.equal(reopened.data[field.name], field.first)
     await app.dispatch(reopened, 'goBack')
@@ -704,7 +797,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     await app.settle()
     const originalRoom = await openNew(app, kind)
     assert.equal(originalRoom.data.draftRestored, false)
-    assert.equal(originalRoom.data[field.name], '')
+    assert.equal(originalRoom.data[field.name], field.initial)
     assert.deepEqual(adds(app), [])
   })
 
@@ -721,7 +814,7 @@ for (const [kind, collection] of [['memory', 'memories'], ['period', 'periods']]
     route(app, collection, 'add').reply({ code: 0, record: { _id: 'other' } })
     await app.dispatch(second, 'save')
     assert.deepEqual({ draftRestored, valueAfterRebind, writes: adds(app).map(call => [call.roomCode, call.data[field.name]]) }, {
-      draftRestored: false, valueAfterRebind: '', writes: [['ROOM01', field.first], ['ROOM02', '']]
+      draftRestored: false, valueAfterRebind: field.initial, writes: [['ROOM01', field.first], ['ROOM02', field.initial]]
     })
   })
 }

@@ -23,17 +23,23 @@ test('buildPeriodEditUrl builds add and edit routes with encoded optional fields
   }), '/pages/period/edit/edit?id=p1&startDate=2026-06-01&endDate=2026-06-05&flow=heavy&symptoms=cramps%2Cheadache')
 })
 
-test('period edit routes omit authorLabel and note while memory edit routes stay unchanged until #366', () => {
+test('both period and memory edit routes omit authorLabel and note', () => {
   const periodUrl = route.buildPeriodEditUrl({ id: 'p-partner', startDate: '2026-06-01', note: '旧备注', authorLabel: 'TA 记的' })
   assert.doesNotMatch(periodUrl, /[?&](?:authorLabel|note)=/)
   const periodState = route.parsePeriodEditOptions({ id: 'p-partner', startDate: '2026-06-01', note: '%E6%97%A7%E5%A4%87%E6%B3%A8', authorLabel: 'TA%20%E8%AE%B0%E7%9A%84' }, { today: '2026-06-26' })
   assert.equal(Object.hasOwn(periodState, 'authorLabel'), false)
   assert.equal(Object.hasOwn(periodState, 'note'), false)
 
-  const memoryUrl = route.buildMemoryEditUrl({ id: 'm-mine', date: '2026-06-03', authorLabel: '我记的' })
-  assert.match(memoryUrl, /[?&]authorLabel=%E6%88%91%E8%AE%B0%E7%9A%84(?:&|$)/)
-  assert.equal(route.parseMemoryEditOptions(Object.fromEntries(new URL(memoryUrl, 'https://example.test').searchParams), { today: '2026-06-26' }).authorLabel, '我记的')
-  assert.equal(route.parseMemoryEditOptions({ id: 'm-unpaired', date: '2026-06-03', createdByMe: false }, { today: '2026-06-26' }).authorLabel, undefined)
+  const memoryUrl = route.buildMemoryEditUrl({ id: 'm-mine', date: '2026-06-03', note: '旧正文', authorLabel: '我记的' })
+  assert.equal(memoryUrl, '/pages/memory/edit/edit?id=m-mine&date=2026-06-03')
+  assert.doesNotMatch(memoryUrl, /[?&](?:authorLabel|note)=/)
+  const memoryState = route.parseMemoryEditOptions(
+    { id: 'm-mine', date: '2026-06-03', note: '%E6%97%A7%E6%AD%A3%E6%96%87', authorLabel: '%E6%88%91%E8%AE%B0%E7%9A%84' },
+    { today: '2026-06-26' }
+  )
+  assert.equal(Object.hasOwn(memoryState, 'authorLabel'), false)
+  assert.equal(Object.hasOwn(memoryState, 'note'), false)
+  assert.equal(Object.hasOwn(memoryState, 'count'), false)
 })
 
 test('buildPeriodEditUrl carries the explicit status and omits the end date for incomplete records', () => {
@@ -201,7 +207,7 @@ test('parsePeriodEditOptions tolerates malformed encoded route options', () => {
   })
 })
 
-test('buildMemoryEditUrl builds add and edit routes with encoded notes', () => {
+test('buildMemoryEditUrl builds add and edit routes with date and id only', () => {
   assert.equal(route.buildMemoryEditUrl({
     date: '2026-06-03'
   }), '/pages/memory/edit/edit?date=2026-06-03')
@@ -209,19 +215,21 @@ test('buildMemoryEditUrl builds add and edit routes with encoded notes', () => {
   assert.equal(route.buildMemoryEditUrl({
     id: 'm1',
     date: '2026-06-03',
-    note: '电影 & 夜宵'
-  }), '/pages/memory/edit/edit?id=m1&date=2026-06-03&note=%E7%94%B5%E5%BD%B1%20%26%20%E5%A4%9C%E5%AE%B5')
+    note: '电影 & 夜宵',
+    authorLabel: 'TA 记的'
+  }), '/pages/memory/edit/edit?id=m1&date=2026-06-03')
 })
 
-test('parseMemoryEditOptions hydrates memory edit page state from route options', () => {
+test('parseMemoryEditOptions hydrates structured date and count without note or author', () => {
   assert.deepEqual(route.parseMemoryEditOptions({
     id: 'm1',
     date: '2026-06-03',
-    note: '%E7%94%B5%E5%BD%B1%20%26%20%E5%A4%9C%E5%AE%B5'
+    note: '%E7%94%B5%E5%BD%B1%20%26%20%E5%A4%9C%E5%AE%B5',
+    authorLabel: 'TA%20%E8%AE%B0%E7%9A%84',
+    count: '4'
   }, { today: '2026-06-26' }), {
     id: 'm1',
     date: '2026-06-03',
-    note: '电影 & 夜宵',
     isEdit: true,
     maxDate: '2026-06-26'
   })
@@ -229,10 +237,26 @@ test('parseMemoryEditOptions hydrates memory edit page state from route options'
   assert.deepEqual(route.parseMemoryEditOptions({}, { today: '2026-06-26' }), {
     id: '',
     date: '2026-06-26',
-    note: '',
+    count: 1,
     isEdit: false,
     maxDate: '2026-06-26'
   })
+
+  assert.deepEqual(route.parseMemoryEditOptions({ date: '2026-06-03', count: '3' }, { today: '2026-06-26' }), {
+    id: '',
+    date: '2026-06-03',
+    count: 3,
+    isEdit: false,
+    maxDate: '2026-06-26'
+  })
+
+  for (const invalidCount of ['0', '-2', '10', '2.5', 'abc', '']) {
+    assert.equal(
+      route.parseMemoryEditOptions({ date: '2026-06-03', count: invalidCount }, { today: '2026-06-26' }).count,
+      1,
+      `invalid count ${invalidCount} falls back to 1`
+    )
+  }
 })
 
 test('parseMemoryEditOptions keeps the original date when editing while clamping the picker to today', () => {
@@ -244,6 +268,7 @@ test('parseMemoryEditOptions keeps the original date when editing while clamping
   assert.equal(state.date, '2026-06-03')
   assert.equal(state.maxDate, '2026-06-26')
   assert.equal(state.isEdit, true)
+  assert.equal(Object.hasOwn(state, 'count'), false)
 })
 
 test('memory edit page routes its shared date field into the custom panel', () => {
@@ -257,14 +282,14 @@ test('memory edit page routes its shared date field into the custom panel', () =
   assert.match(raw, /<template is="sharedDateField" data="\{\{label: '日期', journal: true, value: date, displayValue: dateJournalLabel,[\s\S]*maxDate: maxDate, saving: saving, tapHandler: 'openMemoryDatePicker', focused: datePickerMounted && datePickerName === '日期'\}\}" \/>/)
 })
 
-test('parseMemoryEditOptions tolerates truncated UTF-8 in note', () => {
+test('parseMemoryEditOptions ignores malformed legacy note route parameters', () => {
   assert.deepEqual(route.parseMemoryEditOptions({
     date: '2026-06-03',
     note: '%E0%A4%A'
   }, { today: '2026-06-26' }), {
     id: '',
     date: '2026-06-03',
-    note: '%E0%A4%A',
+    count: 1,
     isEdit: false,
     maxDate: '2026-06-26'
   })

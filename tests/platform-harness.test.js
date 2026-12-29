@@ -13,14 +13,14 @@ test('navigation runs real page lifecycle and does not restore a previous-date d
   const edit = app.currentPage
   assert.equal(bind.data.pageHidden, true)
   assert.equal(edit.data.date, '2026-06-26')
-  await app.dispatch(edit, 'onNoteInput', { detail: { value: '测试草稿' } })
+  await app.dispatch(edit, 'increaseCount')
   await app.dispatch(edit, 'goBack')
   assert.deepEqual(app.pages.map(page => page.route), ['pages/bind/bind'])
   assert.equal(bind.data.pageHidden, false)
   setTimeout(() => app.wx.navigateTo({ url: '/pages/memory/edit/edit' }), 86400000)
   await app.advance(86400000)
   assert.equal(app.currentPage.data.maxDate, '2026-06-27')
-  assert.equal(app.currentPage.data.note, '')
+  assert.equal(app.currentPage.data.count, 1)
   assert.equal(app.currentPage.data.draftRestored, false)
   assert.deepEqual(app.lifecycle.filter(item => item.route === edit.route).map(item => item.name),
     ['onLoad', 'onShow', 'onReady', 'onUnload', 'onLoad', 'onShow', 'onReady'])
@@ -205,16 +205,15 @@ test('a confirmed edit reaches the real home through the shared records before t
   t.after(() => app.teardown())
   app.cloud.when('getMyRoom').reply({ code: 0, room: { roomCode: 'ROOM01' } })
   app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'periods' } }).reply({ code: 0, data: [] })
-  const memory = { _id: 'm1', date: '2026-06-26', note: '测试记录' }
+  const memory = { _id: 'm1', date: '2026-06-26' }
   app.cloud.when({ name: 'dataOp', data: { action: 'list', collection: 'memories' } })
     .replyOnce({ code: 0, data: [] }).reply({ code: 0, data: [memory] })
-  const save = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories', data: { date: '2026-06-26', note: '测试记录' } } }).defer()
+  const save = app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories', data: { date: '2026-06-26' } } }).defer()
   const home = app.launch('/pages/index/index')
   await app.settle()
   assert.equal(home.data.days.find(day => day.date === '2026-06-26').isMemory, false)
   await app.dispatch(home, 'quickMemory')
   const edit = app.currentPage
-  await app.dispatch(edit, 'onNoteInput', { detail: { value: '测试记录' } })
   app.dispatch(edit, 'save')
   await app.settle()
   assert.equal(edit.data.saving, true)
@@ -228,7 +227,7 @@ test('a confirmed edit reaches the real home through the shared records before t
   await app.flush()
   assert.equal(app.currentPage.data.segment, 'memory')
   await app.dispatch(app.currentPage, 'toggleMonth', { currentTarget: { dataset: { key: '2026-06' } } })
-  assert.equal(app.currentPage.data.memoryGroups[0].records[0].note, '测试记录')
+  assert.equal(app.currentPage.data.memoryGroups[0].records[0]._id, 'm1')
   assert.equal(app.storage.recordTabSegment, undefined)
 })
 

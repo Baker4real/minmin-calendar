@@ -560,7 +560,7 @@ test('quick-memory writes in-place on empty and occupied days with busy lock, se
   assert.deepEqual(addCalls()[0].data, {
     action: 'add',
     collection: 'memories',
-    data: { date: '2026-06-16', note: '' },
+    data: { date: '2026-06-16' },
     id: '',
     roomCode: 'ROOM01'
   })
@@ -592,7 +592,7 @@ test('quick-memory writes in-place on empty and occupied days with busy lock, se
   assert.equal(afterFirst.days.find(day => day.date === '2026-06-16').isMemory, true)
   assert.equal(afterFirst.days.find(day => day.date === '2026-06-16').memoryCountLabel, '')
   assert.equal(afterFirst.recordFeedback['2026-06-16'], 'memory')
-  assert.deepEqual(app.wx.toasts.at(-1), { title: '已存进你们的欢乐时光', icon: 'none' })
+  assert.deepEqual(app.wx.toasts.at(-1), { title: '已记录', icon: 'none' })
   assert.deepEqual(app.platformCalls.vibrateShort, [{ type: 'light' }])
 
   // 2. Occupied day (second quick-add on 2026-06-16): blocks row edit taps while busy, promotes to 第 1 次 → 第 2 次
@@ -629,7 +629,7 @@ test('quick-memory writes in-place on empty and occupied days with busy lock, se
   assert.equal(afterSecond.days.find(day => day.date === '2026-06-16').memoryCountLabel, '2')
   assert.equal(afterSecond.recordFeedback['2026-06-16'], 'memory')
   assert.equal(app.wx.toasts.length, 2)
-  assert.deepEqual(app.wx.toasts.at(-1), { title: '已存进你们的欢乐时光', icon: 'none' })
+  assert.deepEqual(app.wx.toasts.at(-1), { title: '已记录', icon: 'none' })
   assert.equal(app.platformCalls.vibrateShort.length, 2)
 })
 
@@ -890,7 +890,7 @@ test('day detail inline memory delete opens confirmation above dayActions, block
     assert.equal(open.confirmationName, '删除欢乐时光确认')
     assert.equal(open.confirmationTitle, '删除这条欢乐时光？')
     assert.equal(open.confirmationDateText, '6月12⁠日 · 第 2\u00a0次')
-    assert.equal(open.confirmationContent, '未写正文；这条是 TA 记的；删除后，你和 TA 都将看不到这条记录')
+    assert.equal(open.confirmationContent, '删除后各同步设备都将移除这条记录')
     assert.deepEqual(open.confirmationActions, [
       { id: 'confirm', text: '删除', kind: 'danger' },
       { id: 'cancel', text: '取消', kind: 'secondary' }
@@ -1110,7 +1110,7 @@ test('home confirmation open during onHide, onUnload, room switch, or room acces
     const pending = app.dispatch(home, 'onDayMemoryDeleteTap', { currentTarget: { dataset: { id: 'secret-1', revision: rev } } })
     await app.settle()
     assert.equal(app.rendered(home).confirmationMounted, true)
-    assert.match(app.rendered(home).confirmationContent, /切后台私密正文/)
+    assert.equal(app.rendered(home).confirmationContent, '删除后各同步设备都将移除这条记录')
     assert.equal(app.tabBar.visible, false)
 
     app.hide()

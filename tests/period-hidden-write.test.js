@@ -66,8 +66,7 @@ test('period: hidden save leaves structured input ready for an explicit foregrou
 
   app.show()
   await app.settle()
-  // Even if noteFocused were toggled directly on the shared page mixin, Period no longer blocks save while noteFocused.
-  page.onNoteFocus({ detail: { height: 260 } })
+  assert.equal(page.onNoteFocus, undefined, 'shared edit adapter retired note focus handlers')
   await app.dispatch(page, 'save')
   assert.deepEqual(writes(app).map(call => [call.action, call.data.status, call.data.flow, call.data.symptoms]), [['add', 'ongoing', 'normal', ['tired']]])
   assert.equal(Object.hasOwn(writes(app)[0].data, 'note'), false)

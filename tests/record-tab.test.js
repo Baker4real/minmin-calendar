@@ -512,7 +512,6 @@ test('a memory saved during the very first load does not leave the segment faile
   await app.dispatch(page, 'addMemory')
   const saved = { _id: 'm-new', date: '2026-10-20', note: '新的' }
   app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reply({ code: 0, id: saved._id, record: saved })
-  await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: saved.note } })
   await app.dispatch(app.currentPage, 'save')
   await app.advance(1000)
   assert.equal(app.currentPage, page, 'back on the tab, whose show joins the load still out')
@@ -566,7 +565,6 @@ test('unsynced memory retry keeps local rows readable above the fold without cla
   await app.flush()
   await app.dispatch(page, 'addMemory')
   const saved = { _id: 'local', date: '2026-10-20', note: '海边晚餐' }
-  await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: saved.note } })
   app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reply({ code: 0, record: saved })
   await app.dispatch(app.currentPage, 'save')
   await app.flush()
@@ -671,7 +669,7 @@ test('legacy memory navigation mounts its title only on failure and retries into
   assert.deepEqual(listCalls(app).map(call => call.data.collection), bothLists(1))
   assert.equal(app.storage.recordTabSegment, undefined)
   await app.dispatch(tab, 'editMemory', dataset({ id: 'evening' }))
-  assert.deepEqual([app.currentPage.data.id, app.currentPage.data.note], ['evening', '晚餐'])
+  assert.deepEqual([app.currentPage.data.id, app.currentPage.data.date, app.currentPage.data.memorySequenceNotice], ['evening', '2026-06-12', '当天第 2\xA0次'])
 })
 
 test('record tab restores the tab bar and resumes decorations before a delayed list settles', async (t) => {
@@ -950,10 +948,10 @@ test('June 12 keeps both Friday memories, authors and editor identities in the s
     ['jun20', '周六', undefined], ['morning', '周五', '我记的'], ['evening', '周五', 'TA 记的'], ['jun03', '周三', undefined]
   ])
   const row = allElements(tabTemplate).find(node => node.attrs.bindtap === 'editMemory')
-  for (const [item, id, note] of [[june.records[1], 'morning', '看海'], [june.records[2], 'evening', '晚餐']]) {
+  for (const [item, id, seq] of [[june.records[1], 'morning', '当天第 1\xA0次'], [june.records[2], 'evening', '当天第 2\xA0次']]) {
     await app.dispatch(page, 'editMemory', dataset({ id: renderWxmlAttribute(row.attrs['data-id'], { item }) }))
     const editor = app.currentPage
-    assert.deepEqual([editor.data.id, editor.data.date, editor.data.note], [id, '2026-06-12', note])
+    assert.deepEqual([editor.data.id, editor.data.date, editor.data.memorySequenceNotice], [id, '2026-06-12', seq])
     await app.dispatch(editor, 'goBack')
     await app.flush()
     assert.equal(app.currentPage, page)
@@ -980,7 +978,8 @@ test('500-character memory text keeps line breaks while blank rows show a fallba
   }
   assert.match(tabWxml, /class="memory-no-note">未写正文</)
   await app.dispatch(page, 'editMemory', dataset({ id: 'empty' }))
-  assert.equal(app.currentPage.data.note, '')
+  assert.equal(app.currentPage.data.id, 'empty')
+  assert.equal(app.currentPage.data.note, undefined)
 })
 
 test('memory month cards sort across years, preserve same-day records and match the calendar recap count', async (t) => {
@@ -1976,8 +1975,8 @@ test('memory rows open the chosen same-day or older record by id, while missing 
   const page = app.launch(route)
   await app.flush()
   for (const [id, url] of [
-    ['m2', '/pages/memory/edit/edit?id=m2&date=2026-10-08&note=hotpot'],
-    ['m3', '/pages/memory/edit/edit?id=m3&date=2025-12-31&note=newyear%20eve']
+    ['m2', '/pages/memory/edit/edit?id=m2&date=2026-10-08'],
+    ['m3', '/pages/memory/edit/edit?id=m3&date=2025-12-31']
   ]) {
     if (id === 'm3') await app.dispatch(page, 'toggleMonth', dataset({ key: '2025-12' }))
     await app.dispatch(page, 'editMemory', dataset({ id }))
@@ -2090,7 +2089,7 @@ test('500 records: moving one same-day memory across years survives retry and de
   const start = page.setDataCalls.length
   await tap(rows[1]._id)
   const editor = app.currentPage
-  assert.deepEqual([editor.data.id, editor.data.note], [chosen._id, chosen.note])
+  assert.deepEqual([editor.data.id, editor.data.date], [chosen._id, chosen.date])
   const moved = { ...chosen, date: '2023-12-28' }
   await changeEditorDate(app, editor, 'onDateChange', moved.date)
   app.cloud.when({ name: 'dataOp', data: { action: 'update', collection: 'memories', id: chosen._id } }).reply({ code: 0, record: moved })
@@ -2139,7 +2138,6 @@ test('memory add and move expand the saved older month after returning from the 
   assert.equal(page.data.memoryGroups.at(-1).expanded, false)
   await app.dispatch(page, 'addMemory')
   await changeEditorDate(app, app.currentPage, 'onDateChange', '2026-06-20')
-  await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: '补记的六月' } })
   const added = { _id: 'jun-added', date: '2026-06-20', note: '补记的六月' }
   app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reply({ code: 0, record: added })
   records = [...records, added]
@@ -2243,7 +2241,6 @@ test('same-day memory rows show chronological sequence labels, recompute across 
   ]) {
     await app.dispatch(page, 'addMemory')
     await changeEditorDate(app, app.currentPage, 'onDateChange', added.date)
-    if (added.note) await app.dispatch(app.currentPage, 'onNoteInput', { detail: { value: added.note } })
     app.cloud.when({ name: 'dataOp', data: { action: 'add', collection: 'memories' } }).reply({ code: 0, id: added._id, record: added })
     records = [...records, added]
     list(app, 'memories').reply(listed(records, 'paired'))

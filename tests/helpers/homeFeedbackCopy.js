@@ -40,13 +40,13 @@ async function homeFeedbackCopy() {
       await capture()
       const saved = failed === 'periods'
         ? { _id: 'p1', startDate: '2026-06-20', endDate: '2026-06-22', status: 'known-end' }
-        : { _id: 'm1', date: '2026-06-20', note: '' }
+        : { _id: 'm1', date: '2026-06-20' }
       const fields = failed === 'periods' ? { startDate: saved.startDate, endDate: saved.endDate } : { date: saved.date }
       await saveInEditor(saved, new URLSearchParams(fields))
       routes[failed].reply({ code: 0, data: [saved] })
       await returnHome()
       await saveInEditor(
-        failed === 'periods' ? { ...saved, flow: 'heavy' } : { ...saved, note: '补一句' },
+        failed === 'periods' ? { ...saved, flow: 'heavy' } : { ...saved, date: '2026-06-21' },
         new URLSearchParams({ id: saved._id, ...fields }),
         saved
       )
