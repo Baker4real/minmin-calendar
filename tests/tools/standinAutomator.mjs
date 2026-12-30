@@ -129,17 +129,20 @@ export function callTopPage(name, args) {
 
 // Viewport-relative rect of the first match (SelectorQuery boundingClientRect: right for fixed sheets and
 // transformed panels, unlike the automator's document offset), plus the page scroll offset.
+// Avoid selectViewport().fields(...) which throws "An object could not be cloned." across DevTools 2.02's bridge.
 export function selectorRect(selector) {
   var pages = getCurrentPages()
   var page = pages[pages.length - 1]
   var q = page && typeof page.createSelectorQuery === 'function' ? page.createSelectorQuery() : wx.createSelectorQuery()
   q.select(selector).boundingClientRect()
-  q.selectViewport().fields({ size: true, scrollOffset: true })
+  q.selectViewport().boundingClientRect()
+  q.selectViewport().scrollOffset()
   return new Promise(function (resolve) {
     q.exec(function (res) {
       var r = res && res[0]
       var v = (res && res[1]) || {}
-      resolve(r ? { left: r.left, top: r.top, width: r.width, height: r.height, scrollTop: v.scrollTop || 0, viewportHeight: v.height || 0 } : null)
+      var s = (res && res[2]) || {}
+      resolve(r ? { left: r.left, top: r.top, width: r.width, height: r.height, scrollTop: s.scrollTop || 0, viewportHeight: v.height || 0 } : null)
     })
   })
 }

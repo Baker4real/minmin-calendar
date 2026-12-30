@@ -726,6 +726,8 @@ function expectedMarks(session, periods, memories) {
 // through the in-app confirmation sheet, returning to the record tab each time.
 export async function editRoundTrip(h) {
   await h.goto(RECORD_TAB, { waitFor: d => d.hasLoaded === true && d.memoryHasLoaded === true })
+  await h.callMethod('selectSegment', { currentTarget: { dataset: { segment: 'memory' } } })
+  await h.until(async () => (await h.pageData()).segment === 'memory', 3000, 'memory segment active')
   const since = Math.max(0, ...(await h.stubLog()).map(e => e.seq))
   await h.openFrom('addMemory')
   await h.callMethod('save')
@@ -758,27 +760,34 @@ async function demo(args) {
   const outDir = args.out ? path.resolve(args.out) : DEFAULT_OUT
   mkdirSync(outDir, { recursive: true })
   writeFileSync(path.join(outDir, 'captures.jsonl'), '') // the demo regenerates its evidence set each run
-  const { result, report } = await withStandin({ ws: args.ws, outDir, runtimeProof: args['runtime-proof'] || null }, async h => {
+  const { result: first, report: firstReport } = await withStandin({ ws: args.ws, outDir, runtimeProof: args['runtime-proof'] || null }, async h => {
     const records = h.scenario.records
     await h.goto(HOME)
     const full = await h.screenshot('home-standin')
     const calendar = await h.screenshot('home-standin-calendar', { crop: '.calendar-swipe' })
     const okMarks = homeMarks(await h.pageData())
     const okExpected = expectedMarks(h, records.periods, records.memories)
-    const roundTrip = await editRoundTrip(h)
     if (args['simulate-reset']) {
       await h.simulateReset()
       log('simulated a lost stub; the next step must detect it, re-install and replay')
     }
-    await h.setScenario({ listFailure: 'periods' })
+    const roundTrip = await editRoundTrip(h)
+    const stub = await h.stubLog()
+    return { full, calendar, okMarks, okExpected, roundTrip, stub }
+  })
+  // Fresh stand-in session so roomRecordsSync starts cold on ABC123 (no cached periods from the first pass).
+  const { result: second, report } = await withStandin({ ws: args.ws, outDir, runtimeProof: args['runtime-proof'] || null, scenario: { listFailure: 'periods' } }, async h => {
+    const records = h.scenario.records
     await h.goto(HOME, { waitFor: d => d.loading === false && d.syncStatusPhase === 'open' })
     const failed = await h.screenshot('home-periods-list-failed')
     const failData = await h.pageData()
     const failMarks = homeMarks(failData)
     const failExpected = expectedMarks(h, [], records.memories)
     const stub = await h.stubLog()
-    return { full, calendar, failed, okMarks, okExpected, roundTrip, failMarks, failExpected, syncText: failData.syncStatusText, stub }
+    return { failed, failMarks, failExpected, syncText: failData.syncStatusText, stub }
   })
+  const result = { ...first, ...second, stub: [...first.stub, ...second.stub] }
+  report.resetsRecovered += firstReport.resetsRecovered
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   console.log('\n=== demo summary ===')
   for (const shot of [result.full, result.calendar, result.failed]) {

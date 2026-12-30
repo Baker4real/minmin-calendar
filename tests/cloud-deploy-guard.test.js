@@ -70,6 +70,41 @@ test('parseCloudDownloadOutput distinguishes confirmed downloads from Updating/e
   assert.equal(parseCloudDownloadOutput('').ok, false)
 })
 
+test('parseCloudDeployOutput and parseCloudDownloadOutput allow benign IDE already-started handoff preamble', () => {
+  const idePreamble = [
+    '- initialize',
+    '× IDE may already started at port 42895, trying to connect',
+    '√ IDE server started successfully, listening on http://127.0.0.1:42895'
+  ]
+  const downloadOk = parseCloudDownloadOutput([
+    ...idePreamble,
+    '- download cloudfunction',
+    '- fetching cloud env list',
+    '√ download cloudfunction'
+  ].join('\n'))
+  assert.equal(downloadOk.ok, true)
+
+  const deployOk = parseCloudDeployOutput([
+    ...idePreamble,
+    '- deploy cloudfunctions',
+    '√ [dataOp] upload cloud function dataOp - deploy',
+    '√ deploy cloudfunctions',
+    '┌─────────┬─────────┬────────────┬───────────┐',
+    '│ (index) │ success │ filesCount │ packSize  │',
+    '├─────────┼─────────┼────────────┼───────────┤',
+    "│ dataOp  │ true    │ 5          │ '20.6 KB' │",
+    '└─────────┴─────────┴────────────┴───────────┘'
+  ].join('\n'), ['dataOp'])
+  assert.equal(deployOk.ok, true)
+
+  const stillFailsWithoutRecovery = parseCloudDownloadOutput([
+    '- initialize',
+    '× IDE may already started at port 42895, trying to connect',
+    '√ download cloudfunction'
+  ].join('\n'))
+  assert.equal(stillFailsWithoutRecovery.ok, false)
+})
+
 test('waitForCloudFunctionActive polls past Updating to Active and fails when bounded attempts exhaust', async () => {
   const table = status => [
     '┌─────────┬──────────┬─────────┬───────────────┐',

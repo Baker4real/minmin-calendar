@@ -2,9 +2,17 @@
 // Keep devtoolsCli.mjs read-only; authorized deploy scripts import these pure validators and readiness helpers.
 
 const ANSI_PATTERN = /\u001b\[[0-9;?]*[A-Za-z]/g
+const BENIGN_IDE_HANDOFF_PATTERN = /^[×✖]\s+IDE may already started at port \d+, trying to connect$/
+const IDE_SERVER_READY_PATTERN = /^[√✔]\s+IDE server started successfully\b/
 
 function stripAnsi(text) {
   return String(text || '').replace(ANSI_PATTERN, '')
+}
+
+function errorCandidateLines(lines) {
+  const hasIdeReady = lines.some(line => IDE_SERVER_READY_PATTERN.test(line.trim()))
+  if (!hasIdeReady) return lines
+  return lines.filter(line => !BENIGN_IDE_HANDOFF_PATTERN.test(line.trim()))
 }
 
 function parseTableRows(clean) {
@@ -23,7 +31,8 @@ function parseCloudDeployOutput(output, expectedNames = []) {
   const clean = stripAnsi(output)
   const lines = clean.split(/\r?\n/)
   const hasSuccessBanner = lines.some(line => /^[√✔]\s+deploy cloudfunctions\b/.test(line.trim()))
-  const hasErrorMarker = lines.some(line => /^(?:[×✖‼⚠]\s+|\[error\])/.test(line.trim()))
+  const scanLines = errorCandidateLines(lines)
+  const hasErrorMarker = scanLines.some(line => /^(?:[×✖‼⚠]\s+|\[error\])/.test(line.trim()))
   const rows = parseTableRows(clean)
   const results = {}
   for (const [name, cols] of rows.entries()) {
@@ -49,10 +58,11 @@ function parseCloudDownloadOutput(output) {
   const clean = stripAnsi(output)
   const lines = clean.split(/\r?\n/)
   const hasSuccessBanner = lines.some(line => /^[√✔]\s+download cloudfunction\b/.test(line.trim()))
-  const hasErrorMarker = lines.some(line => /^(?:[×✖‼⚠]\s+|\[error\])/.test(line.trim()))
+  const scanLines = errorCandidateLines(lines)
+  const hasErrorMarker = scanLines.some(line => /^(?:[×✖‼⚠]\s+|\[error\])/.test(line.trim()))
   const ok = hasSuccessBanner && !hasErrorMarker
-  const errorLine = lines.find(line => /FailedOperation|\[error\]/i.test(line))
-    || lines.find(line => /^[×✖‼⚠]\s+/.test(line.trim()))
+  const errorLine = scanLines.find(line => /FailedOperation|\[error\]/i.test(line))
+    || scanLines.find(line => /^[×✖‼⚠]\s+/.test(line.trim()))
     || ''
   return { ok, errorSummary: errorLine.trim().slice(0, 300) }
 }

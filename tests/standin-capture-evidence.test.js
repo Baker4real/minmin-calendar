@@ -576,22 +576,34 @@ test('standin dataOp stub strips note from list/add/update projections while sil
   )
 })
 
-test('standin editRoundTrip saves date-only memory without onNoteInput and deletes via in-app confirmation sheet', async () => {
+test('standin editRoundTrip switches to memory segment, saves date-only memory without onNoteInput, and deletes via in-app confirmation sheet', async () => {
   const { editRoundTrip } = await loadModule('tests/tools/standinSession.mjs')
   assert.equal(typeof editRoundTrip, 'function')
 
   const calls = []
+  let segment = 'period'
   let confirmationPhase = 'closed'
   const log = []
   const records = new Set()
   const harness = {
-    async goto(route) { calls.push(['goto', route]) },
+    async goto(route) {
+      calls.push(['goto', route])
+      segment = 'period'
+    },
     async stubLog() { return log },
-    async openFrom(method, arg) { calls.push(['openFrom', method, arg || null]) },
+    async openFrom(method, arg) {
+      calls.push(['openFrom', method, arg || null])
+      if (method === 'addMemory' || method === 'editMemory') {
+        assert.equal(segment, 'memory', `editRoundTrip must switch record tab to memory segment before ${method}`)
+      }
+    },
     async callMethod(method, arg) {
       calls.push(['callMethod', method, arg || null])
       assert.notEqual(method, 'onNoteInput', 'editRoundTrip must not call retired onNoteInput')
       assert.notEqual(method, 'delete', 'editRoundTrip must tap in-app delete button rather than hanging callMethod')
+      if (method === 'selectSegment') {
+        segment = arg?.currentTarget?.dataset?.segment || segment
+      }
       if (method === 'save') {
         records.add('standin-memories-new-1')
         log.push({ seq: log.length + 1, name: 'dataOp', action: 'add', collection: 'memories', outcome: 'ok' })
@@ -607,7 +619,7 @@ test('standin editRoundTrip saves date-only memory without onNoteInput and delet
       }
     },
     async until(predicate) { assert.equal(await predicate(), true) },
-    async pageData() { return { confirmationPhase, ids: [...records] } },
+    async pageData() { return { segment, confirmationPhase, ids: [...records] } },
     async waitForRoute(route) { calls.push(['waitForRoute', route]) },
     async mockWx() { throw new Error('editRoundTrip must not mock wx.showModal for in-app delete confirmation') },
     async restoreWx() { throw new Error('editRoundTrip must not restore unmocked wx.showModal') }
@@ -707,4 +719,74 @@ test('aestheticRuntimeProof surface validators enforce zero textarea/invite/shar
       assert.equal(pageSources.includes(token), true, `WXML templates must define class token "${token}" from "${selector}"`)
     }
   }
+})
+
+test('selectorRect avoids selectViewport().fields() bridge clone errors and reads rect, viewportHeight and scrollTop', async t => {
+  const { selectorRect } = await loadModule('tests/tools/standinAutomator.mjs')
+  const prevGetCurrentPages = global.getCurrentPages
+  const prevWx = global.wx
+  t.after(() => {
+    global.getCurrentPages = prevGetCurrentPages
+    global.wx = prevWx
+  })
+
+  const calls = []
+  const makeQuery = () => {
+    const results = []
+    let target = null
+    const query = {
+      select(selector) {
+        target = selector
+        return query
+      },
+      selectViewport() {
+        target = ':viewport'
+        return query
+      },
+      fields() {
+        throw new Error('An object could not be cloned.')
+      },
+      boundingClientRect() {
+        calls.push(`${target}.boundingClientRect`)
+        if (target === '.calendar-swipe') {
+          results.push({ left: 12, top: 140, width: 366, height: 392 })
+        } else if (target === ':viewport') {
+          results.push({ width: 390, height: 762 })
+        } else {
+          results.push(null)
+        }
+        return query
+      },
+      scrollOffset() {
+        calls.push(`${target}.scrollOffset`)
+        results.push({ scrollLeft: 0, scrollTop: 28 })
+        return query
+      },
+      exec(cb) {
+        cb(results)
+      }
+    }
+    return query
+  }
+
+  global.getCurrentPages = () => [{ createSelectorQuery: makeQuery }]
+  global.wx = { createSelectorQuery: makeQuery }
+
+  const rect = await selectorRect('.calendar-swipe')
+  assert.deepEqual(rect, {
+    left: 12,
+    top: 140,
+    width: 366,
+    height: 392,
+    scrollTop: 28,
+    viewportHeight: 762
+  })
+  assert.deepEqual(calls, [
+    '.calendar-swipe.boundingClientRect',
+    ':viewport.boundingClientRect',
+    ':viewport.scrollOffset'
+  ])
+
+  const missing = await selectorRect('.does-not-exist')
+  assert.equal(missing, null)
 })
