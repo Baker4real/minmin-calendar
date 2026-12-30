@@ -75,7 +75,9 @@ export function installStandin(cfg) {
     blocked: 0,
     log: [],
     nextId: 1,
-    nextCreatedAt: seedStore.memories.length + 1,
+    nextCreatedAt: seedStore.memories.reduce(function (max, doc) {
+      return typeof doc.createdAt === 'number' && doc.createdAt > max ? doc.createdAt : max
+    }, seedStore.memories.length) + 1,
     pendingInit: prev && prev.pendingInit ? prev.pendingInit : null
   }
   var FIELDS = {
@@ -340,7 +342,9 @@ export function updateStandinScenario(token, cfg, resetStore) {
       return doc
     })
     st.store = { periods: JSON.parse(JSON.stringify(cfg.records.periods)), memories: nextMemories }
-    st.nextCreatedAt = nextMemories.length + 1
+    st.nextCreatedAt = nextMemories.reduce(function (max, doc) {
+      return typeof doc.createdAt === 'number' && doc.createdAt > max ? doc.createdAt : max
+    }, nextMemories.length) + 1
   }
   return true
 }

@@ -33,7 +33,7 @@ const periodTabWxml = readSource('pages/period/period.wxml')
  * - Memories in June 2026:
  *   - 2026-06-03: 1 entry (coexists with silk period band)
  *   - 2026-06-10: 1 entry (wrong-date sole record for empty-day auto-close)
- *   - 2026-06-12: 2 entries (reverse _id vs createdAt order + whitespace note -> 未写正文)
+ *   - 2026-06-12: 2 entries (reverse _id vs createdAt order; legacy note ignored)
  *   - 2026-06-18: 9 entries (2 legacy missing/invalid createdAt -> _id fallback + 7 timestamped)
  *   - 2026-06-19: 10 entries (Dragon Boat Festival 端午 + ♥9+ coexistence)
  * - Older months:

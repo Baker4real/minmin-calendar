@@ -359,7 +359,7 @@ function createRoomRecordsSync() {
     const statuses = new Set(adopted.map(key => snapshot.collections[key].roomStatus).filter(Boolean))
     const { validation } = request
     let freshStatus = ''
-    // 两份列表互相矛盾时，任何一次查询都不能维持旧的邀请或作者。
+    // 两份列表互相矛盾时，任何一次查询都不能维持旧的多端同步状态。
     if (statuses.size > 1) {
       listedStatus = ''
     } else if (statuses.size === 1) {

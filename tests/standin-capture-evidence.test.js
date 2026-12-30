@@ -673,4 +673,38 @@ test('aestheticRuntimeProof surface validators enforce zero textarea/invite/shar
   for (const patch of [{ textareas: 1 }, { shareButtons: 1 }, { tabs: 1 }]) {
     assert.throws(() => verifyBindSurface({ ...cleanBind, ...patch }))
   }
+
+  // Shift-left selector lock: every positive DOM selector queried by aestheticRuntimeProof.mjs must exist in real WXML.
+  const repoRoot = path.resolve(__dirname, '..')
+  const proofSource = fs.readFileSync(path.join(repoRoot, 'tests/tools/aestheticRuntimeProof.mjs'), 'utf8')
+  const pageSources = [
+    'pages/index/index.wxml',
+    'pages/shared/nav-bar.wxml',
+    'pages/shared/brand-hearts.wxml',
+    'pages/period/period.wxml',
+    'pages/period/edit/edit.wxml',
+    'pages/memory/edit/edit.wxml',
+    'pages/settings/settings.wxml',
+    'pages/bind/bind.wxml',
+    'pages/shared/form-controls.wxml'
+  ].map(rel => fs.readFileSync(path.join(repoRoot, rel), 'utf8')).join('\n')
+  const positiveSelectors = [
+    '.settings-preferences',
+    '.settings-group',
+    '.density-control',
+    '.nav-pair-mark',
+    '.nav-title-paired',
+    '.month-card.quiet-card',
+    '.segment-option',
+    '.memory-count-stepper',
+    '.memory-count-btn',
+    '.status-options .segment-option',
+    '.tab-bar .tab'
+  ]
+  for (const selector of positiveSelectors) {
+    assert.equal(proofSource.includes(selector), true, `aestheticRuntimeProof should query ${selector}`)
+    for (const token of selector.split(/\s+/).flatMap(part => part.split('.').filter(Boolean))) {
+      assert.equal(pageSources.includes(token), true, `WXML templates must define class token "${token}" from "${selector}"`)
+    }
+  }
 })

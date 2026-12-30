@@ -4419,6 +4419,59 @@ test('memory multi-count save: reopened same-day draft reconciles already-settle
   }
 })
 
+test('memory multi-count save: hiding or unloading reopened Page 2 without saving after Page 1 partially settled does not resurrect total-count draft', async (t) => {
+  const memory = records[1]
+  const key = draftKey(memory, 'new')
+  const app = setup(t)
+  const { page: page1, home } = await openEditor(app, memory, { date: '2026-09-20' })
+  await app.dispatch(page1, 'increaseCount')
+  await app.dispatch(page1, 'increaseCount')
+  assert.equal(page1.data.count, 3)
+
+  const m1 = { _id: 'm-resurrect-1', date: '2026-09-20', createdByMe: true }
+  const addRoute = cloudRoute(app, memory, 'add')
+  addRoute.replyOnce({ code: 0, record: m1 })
+  const secondStep = addRoute.defer()
+  const page1Save = app.dispatch(page1, 'save')
+  await app.settle()
+
+  // User leaves Page 1 while step 2 is in-flight -> writes count=3 draft and registers pendingDraftAdds.
+  await app.dispatch(page1, 'goBack')
+  await app.settle()
+  assert.ok(app.storage[key], 'Page 1 persisted count=3 draft while step 2 is in-flight')
+
+  // User immediately reopens same-date Page 2 (restores count=3 + binds restoredAdd = addEntry).
+  app.wx.navigateTo({ url: editUrl(memory, { date: '2026-09-20' }) })
+  await app.settle()
+  const page2 = app.currentPage
+  assert.equal(page2.data.count, 3)
+  assert.equal(page2.data.draftRestored, true)
+
+  // Step 2 fails while Page 2 is open without tapping save -> Page 1 settles with savedCount=1 and clears draft.
+  cloudRoute(app, memory, 'list').reject(new Error('list offline'))
+  secondStep.reject(new Error('network blip'))
+  await page1Save
+  await app.settle()
+  assert.equal(app.storage[key], undefined, 'Page 1 cleared total-count draft after partial save')
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: [m1] })
+
+  // User hides and then leaves Page 2 WITHOUT tapping save: must NOT resurrect the stale count=3 draft.
+  page2.onHide()
+  await app.settle()
+  assert.equal(app.storage[key], undefined, 'onHide on Page 2 must not resurrect stale count=3 draft')
+  await app.dispatch(page2, 'goBack')
+  await app.settle()
+  assert.equal(app.storage[key], undefined, 'onUnload on Page 2 must not resurrect stale count=3 draft')
+
+  // Opening Page 3 starts fresh at count=1 with draftRestored=false (no stale total-count resurrection).
+  app.wx.navigateTo({ url: editUrl(memory, { date: '2026-09-20' }) })
+  await app.settle()
+  const page3 = app.currentPage
+  assert.equal(page3.data.count, 1)
+  assert.equal(page3.data.draftRestored, false)
+  assert.equal(cell(home, '2026-09-20').isMemory, true)
+})
+
 test('memory stepper blocks stepping while date picker, confirmation sheet, or submitted state is active, and unlocks after modal dismissal', async (t) => {
   const memory = records[1]
   const app = setup(t)

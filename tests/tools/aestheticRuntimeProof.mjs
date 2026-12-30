@@ -154,7 +154,7 @@ async function main() {
       const periodEditor = {
         textareas: (await page.$$('textarea')).length,
         shareButtons: (await page.$$('[open-type="share"]')).length,
-        statusOptions: (await page.$$('.status-option')).length
+        statusOptions: (await page.$$('.status-options .segment-option')).length
       }
       await confirmLoaded(h)
       return { runtime, home, quietPeriodCards, totalMemories, mountedBefore, mountedAfter, settings, memoryEditor, periodEditor }

@@ -350,7 +350,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   }
 
   function persistDraft() {
-    if (draftDiscarded || (restoredAdd?.saved && matchesRestoredAdd())) return
+    if (draftDiscarded || ((restoredAdd?.saved || restoredAdd?.savedCount > 0) && matchesRestoredAdd())) return
     const values = recordDraft.pickDraftFields(state, activeDraftFields(state.isEdit))
     if (!state.isEdit) {
       if (!formRoom || room.getRoomCode() !== formRoom) return
