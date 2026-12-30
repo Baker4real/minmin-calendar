@@ -84,7 +84,6 @@ function buildHomeCalendarState({
   memories = [],
   today = util.formatDate(new Date()),
   targetDay,
-  roomPaired = false,
   periodsSynced = true,
   memoriesSynced = true,
   recordChange = null,
@@ -138,14 +137,14 @@ function buildHomeCalendarState({
 
   const day = Math.min(targetDay || util.parseDate(today).getDate(), util.getDaysInMonth(year, month))
   const selectedDate = util.formatDate(new Date(year, month, day))
-  const quickEntries = buildHomeQuickEntries({ periods, periodsSynced, today, selectedDate, roomPaired })
+  const quickEntries = buildHomeQuickEntries({ periods, periodsSynced, today, selectedDate })
   const periodRanges = periods.map(period => periodCoverage.projectPeriodRange(period, today))
-  const dayDetailsByDate = buildDayDetailsByDate(days, { periods, periodRanges, memories, today, roomPaired, periodsSynced, memoriesSynced })
+  const dayDetailsByDate = buildDayDetailsByDate(days, { periods, periodRanges, memories, today, periodsSynced, memoriesSynced })
   const reviewReady = periodsSynced && memoriesSynced
   const reviewDates = reviewReady ? buildReviewDates(periodRanges, memories, today) : []
   return {
     hasRecords: periods.length > 0 || memories.length > 0 || !reviewReady,
-    ...buildDaySelection(selectedDate, dayDetailsByDate, today, reviewDates, { periods, periodsSynced, roomPaired, prediction }),
+    ...buildDaySelection(selectedDate, dayDetailsByDate, today, reviewDates, { periods, periodsSynced, prediction }),
     reviewDates,
     reviewSyncHint: reviewReady ? '' : '同步后可回顾',
     periodQuickAction: quickEntries.periodQuickAction,
@@ -255,7 +254,7 @@ function withHomeStatusAria(homeStatus) {
 }
 
 // 首页与记录 tab 共用同一个经期快捷入口投影。没有进行中时始终按今天新建；有进行中时打开同一条并带记结束意图。
-function buildPeriodQuickEntry(periods, { today, periodsSynced = true, roomPaired = false } = {}) {
+function buildPeriodQuickEntry(periods, { today, periodsSynced = true } = {}) {
   const quickAction = cycle.buildPeriodQuickAction(periods, { today })
   const label = periodsSynced ? quickAction.label : quickAction.mode === 'complete' ? '记结束' : '记经期'
   return {
@@ -263,7 +262,7 @@ function buildPeriodQuickEntry(periods, { today, periodsSynced = true, roomPaire
     ariaLabel: label,
     mode: quickAction.mode,
     action: quickAction.mode === 'complete'
-      ? buildPeriodEntry(periods, today, today, { completeOngoing: true, roomPaired })
+      ? buildPeriodEntry(periods, today, today, { completeOngoing: true })
       : { url: recordEditRoute.buildPeriodEditUrl({ startDate: today }) }
   }
 }
@@ -277,10 +276,9 @@ function buildHomeQuickEntries({
   periods = [],
   periodsSynced = true,
   today,
-  selectedDate = today,
-  roomPaired = false
+  selectedDate = today
 } = {}) {
-  const periodEntry = buildPeriodQuickEntry(periods, { today, periodsSynced, roomPaired })
+  const periodEntry = buildPeriodQuickEntry(periods, { today, periodsSynced })
   const otherDay = Boolean(selectedDate && today && selectedDate !== today)
   let periodQuickLabel = periodEntry.label
   let periodQuickAriaLabel = periodEntry.ariaLabel
@@ -521,7 +519,7 @@ function dayRecordCount(label, count, synced) {
   return count ? label + ' ' + util.formatQuantity(count, '条') : ''
 }
 
-function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, roomPaired, periodsSynced, memoriesSynced }) {
+function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, periodsSynced, memoriesSynced }) {
   const details = {}
   const periodKeys = buildStableDetailKeys(periods, 'period',
     (period, index) => buildPeriodDetailFingerprint(period, today, periodRanges[index]))
@@ -587,7 +585,7 @@ function buildDayDetailsByDate(days, { periods, periodRanges, memories, today, r
       memoriesSynced,
       actions
     })
-    const periodAction = isFuture ? null : buildPeriodEntry(periods, day.date, today, { completeOngoing: true, roomPaired })
+    const periodAction = isFuture ? null : buildPeriodEntry(periods, day.date, today, { completeOngoing: true })
     details[day.date] = {
       title,
       summary: summaryState.summary,

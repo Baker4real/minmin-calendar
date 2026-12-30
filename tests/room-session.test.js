@@ -384,7 +384,7 @@ test('RoomSession joinRoom keeps a room-code refusal the user can act on', async
 
   const result = await session.joinRoom('ROOM04')
 
-  assert.deepEqual(result, { code: -1, reason: 'other-failure', msg: '房间不存在，请检查房间码' })
+  assert.deepEqual(result, { code: -1, reason: 'other-failure', msg: '同步空间不存在，请检查同步码' })
   assert.deepEqual(logs, [])
 })
 
@@ -404,7 +404,7 @@ test('RoomSession createRoom keeps the still-in-a-room refusal the bind page use
 
   const result = await session.createRoom()
 
-  assert.deepEqual(result, { code: -1, reason: 'already-in-other-room', msg: '你已加入其他房间，请先解除绑定后再创建新房间' })
+  assert.deepEqual(result, { code: -1, reason: 'already-in-other-room', msg: '当前设备已连接其他同步空间，请先解除绑定后再新建' })
   assert.deepEqual(logs, [])
 })
 

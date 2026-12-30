@@ -1809,7 +1809,7 @@ test('both edit pages omit free-text inputs, author badges, and keyboard insets 
       assert.equal(actionBar.attrs['aria-hidden'], undefined)
       const actions = sharedTemplateData(spec, 'sharedRecordActions', 'actionsClass', 'record-actions-fixed', page.data)
       assert.equal(Object.hasOwn(actions, 'actionsHidden'), false)
-      assert.equal(renderWxmlClasses(actionBar.attrs.class, { actionsHidden: false, ...actions }).includes('record-actions-hidden'), false)
+      assert.equal(renderWxmlClasses(actionBar.attrs.class, actions).includes('record-actions-hidden'), false)
       assert.equal(page.onNoteFocus, undefined)
       assert.equal(page.onNoteInput, undefined)
 
@@ -4193,14 +4193,23 @@ test('memory multi-count save: step 2 failure stops step 3, keeps step 1, update
       assert.equal(app.storage[key], undefined, 'original total-count draft must be cleared immediately')
       assert.equal(page.data.count, 2, 'form count updated to remaining 2')
       assert.equal(page.data.draftRestored, false)
-      assert.equal(page.data.saving, false)
+      assert.equal(page.data.saving, true, 'saving stays true while partial-failure modal awaits user dismissal')
       assert.equal(page.data.submitted, false)
       const modal = app.wx.modals.at(-1)
       assert.ok(modal, 'partial failure shows an explicit modal')
       assert.match(modal.content, /已记录 1 次，剩余 2 次未保存/)
 
+      // While partial-failure modal is still open, stepper and date changes must be blocked.
+      await app.dispatch(page, 'increaseCount')
+      assert.equal(page.data.count, 2, 'increaseCount cannot mutate count during partial-failure modal')
+      await app.dispatch(page, 'decreaseCount')
+      assert.equal(page.data.count, 2, 'decreaseCount cannot mutate count during partial-failure modal')
+      page.onDateChange(value('2026-09-18'))
+      assert.equal(page.data.date, '2026-09-20', 'changeField cannot mutate date during partial-failure modal')
+
       app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
       await firstAttempt
+      assert.equal(page.data.saving, false, 'saving clears once partial-failure modal closes')
       assert.equal(app.currentPage, page)
 
       // Tapping Save again dispatches ONLY the remaining 2 adds without duplicating step 1.
@@ -4266,6 +4275,220 @@ test('memory multi-count save: unloading or switching Rooms mid-batch immediatel
   })
 })
 
+test('memory multi-count save: reopened same-day draft reconciles partial saved count when in-flight step fails before Page 2 saves (path A)', async (t) => {
+  const memory = records[1]
+  const key = draftKey(memory, 'new')
+  const app = setup(t)
+  const m1 = { _id: 'm-path-a-1', date: '2026-09-20', createdByMe: true }
+  const m2 = { _id: 'm-path-a-2', date: '2026-09-20', createdByMe: true }
+  const m3 = { _id: 'm-path-a-3', date: '2026-09-20', createdByMe: true }
+
+  const { home, page: page1 } = await openEditor(app, memory, { date: '2026-09-20' })
+  await app.dispatch(page1, 'increaseCount')
+  await app.dispatch(page1, 'increaseCount')
+  assert.equal(page1.data.count, 3)
+
+  const addRoute = cloudRoute(app, memory, 'add')
+  addRoute.replyOnce({ code: 0, record: m1 })
+  const step2 = addRoute.defer()
+  cloudRoute(app, memory, 'list').replyOnce({ code: 0, data: [m1] })
+
+  const page1Save = app.dispatch(page1, 'save')
+  await app.settle()
+  assert.equal(writes(app).length, 2, 'step 1 succeeded and step 2 is in flight')
+
+  // Leave Page 1 while step 2 is still in flight, then reopen same-day editor (Page 2).
+  await app.dispatch(page1, 'goBack')
+  await app.settle()
+  assert.deepEqual(JSON.parse(app.storage[key]), { roomCode: 'ROOM01', date: '2026-09-20', count: 3 })
+
+  app.wx.navigateTo({ url: editUrl(memory, { date: '2026-09-20' }) })
+  await app.settle()
+  const page2 = app.currentPage
+  assert.equal(page2.data.draftRestored, true)
+  assert.equal(page2.data.count, 3)
+
+  // User taps save on Page 2 BEFORE step 2 settles, then step 2 fails with save-not-applied (non-cancelled).
+  const page2Save = app.dispatch(page2, 'save')
+  await app.settle()
+  step2.reject(new Error('network blip'))
+  await page1Save
+  await app.settle()
+
+  assert.equal(writes(app).length, 2, 'reconciling Page 1 must not dispatch new writes yet')
+  assert.equal(app.storage[key], undefined, 'original count=3 draft must be cleared')
+  assert.equal(page2.data.count, 2, 'Page 2 deducts savedCount=1 to remaining=2')
+  assert.equal(page2.data.draftRestored, false)
+  assert.equal(page2.data.saving, true, 'saving stays true while partial-saved modal awaits dismissal')
+  const modal = app.wx.modals.at(-1)
+  assert.ok(modal, 'partial-saved modal is presented')
+  assert.match(modal.content, /已记录 1 次，剩余 2 次未保存/)
+
+  app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+  await page2Save
+  assert.equal(page2.data.saving, false)
+
+  // Retrying on Page 2 writes ONLY the remaining 2 records without duplicating m1.
+  const retryAdd = cloudRoute(app, memory, 'add')
+  retryAdd.replyOnce({ code: 0, record: m2 })
+  retryAdd.replyOnce({ code: 0, record: m3 })
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: [m1, m2, m3] })
+  await app.dispatch(page2, 'save')
+  assert.equal(writes(app).length, 4, 'only 2 remaining adds dispatched on retry')
+  assert.deepEqual(app.wx.toasts.at(-1), { title: '已记录 2 次', icon: 'none' })
+  await app.advance(1000)
+  assert.equal(app.currentPage, home)
+  assert.equal(cell(home, '2026-09-20').memoryCountLabel, '3', 'exact total of 3 records with zero duplicates')
+})
+
+test('memory multi-count save: reopened same-day draft reconciles already-settled partial save before Page 2 taps save (path B)', async (t) => {
+  const memory = records[1]
+  const key = draftKey(memory, 'new')
+
+  for (const settleKind of ['unloaded-stop', 'step2-failed']) {
+    await t.test(settleKind, async (t) => {
+      const app = setup(t)
+      const m1 = { _id: `m-path-b-${settleKind}-1`, date: '2026-09-20', createdByMe: true }
+      const m2 = { _id: `m-path-b-${settleKind}-2`, date: '2026-09-20', createdByMe: true }
+      const m3 = { _id: `m-path-b-${settleKind}-3`, date: '2026-09-20', createdByMe: true }
+
+      const { home, page: page1 } = await openEditor(app, memory, { date: '2026-09-20' })
+      await app.dispatch(page1, 'increaseCount')
+      await app.dispatch(page1, 'increaseCount')
+      assert.equal(page1.data.count, 3)
+
+      const addRoute = cloudRoute(app, memory, 'add')
+      const deferred = settleKind === 'unloaded-stop'
+        ? addRoute.defer()
+        : (addRoute.replyOnce({ code: 0, record: m1 }), addRoute.defer())
+      if (settleKind === 'step2-failed') {
+        cloudRoute(app, memory, 'list').reject(new Error('list offline'))
+      }
+
+      const page1Save = app.dispatch(page1, 'save')
+      await app.settle()
+
+      // Unload Page 1 while in flight and open Page 2 BEFORE Page 1 settles.
+      await app.dispatch(page1, 'goBack')
+      await app.settle()
+      app.wx.navigateTo({ url: editUrl(memory, { date: '2026-09-20' }) })
+      await app.settle()
+      const page2 = app.currentPage
+      assert.equal(page2.data.draftRestored, true)
+      assert.equal(page2.data.count, 3)
+
+      // Page 1 settles BEFORE user taps save on Page 2.
+      if (settleKind === 'unloaded-stop') {
+        deferred.resolve({ code: 0, record: m1 })
+      } else {
+        deferred.reject(new Error('timeout'))
+      }
+      await page1Save
+      await app.settle()
+      const writesBeforePage2Tap = writes(app).length
+
+      // Now user taps save on Page 2: must reconcile savedCount=1 instead of writing 3 duplicate records.
+      const page2Save = app.dispatch(page2, 'save')
+      await app.settle()
+
+      assert.equal(writes(app).length, writesBeforePage2Tap, 'must not skip reconciliation and issue fresh writes')
+      assert.equal(app.storage[key], undefined)
+      assert.equal(page2.data.count, 2, 'Page 2 reduces count from 3 to remaining 2')
+      assert.equal(page2.data.draftRestored, false)
+      assert.equal(page2.data.saving, true, 'saving stays true while partial-saved modal awaits dismissal')
+      const modal = app.wx.modals.at(-1)
+      assert.ok(modal)
+      assert.match(modal.content, /已记录 1 次，剩余 2 次未保存/)
+
+      app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+      await page2Save
+      assert.equal(page2.data.saving, false)
+
+      // Tapping save again writes ONLY the remaining 2 records.
+      const retryAdd = cloudRoute(app, memory, 'add')
+      retryAdd.replyOnce({ code: 0, record: m2 })
+      retryAdd.replyOnce({ code: 0, record: m3 })
+      cloudRoute(app, memory, 'list').reply({ code: 0, data: [m1, m2, m3] })
+      await app.dispatch(page2, 'save')
+      assert.equal(writes(app).length, writesBeforePage2Tap + 2, 'only 2 remaining adds dispatched')
+      assert.deepEqual(app.wx.toasts.at(-1), { title: '已记录 2 次', icon: 'none' })
+      await app.advance(1000)
+      assert.equal(app.currentPage, home)
+      assert.equal(cell(home, '2026-09-20').memoryCountLabel, '3', 'exact total of 3 records with zero duplicates')
+    })
+  }
+})
+
+test('memory stepper blocks stepping while date picker, confirmation sheet, or submitted state is active, and unlocks after modal dismissal', async (t) => {
+  const memory = records[1]
+  const app = setup(t)
+  const { page } = await openEditor(app, memory, { date: '2026-09-20' })
+
+  // 1. Positive control: idle stepper increments/decrements normally.
+  await app.dispatch(page, 'increaseCount')
+  assert.equal(page.data.count, 2)
+
+  // 2. Date picker mounted blocks both stepper buttons.
+  await app.dispatch(page, 'openMemoryDatePicker', { timeStamp: 100 })
+  await app.settle()
+  assert.equal(page.data.datePickerMounted, true)
+  await app.dispatch(page, 'increaseCount')
+  assert.equal(page.data.count, 2, 'increaseCount must ignore taps while datePickerMounted is true')
+  await app.dispatch(page, 'decreaseCount')
+  assert.equal(page.data.count, 2, 'decreaseCount must ignore taps while datePickerMounted is true')
+  await app.dispatch(page, 'onDatePickerClose', { timeStamp: 120 })
+  await app.advance(200)
+  assert.equal(page.data.datePickerMounted, false)
+
+  // 3. Confirmation sheet mounted blocks both stepper buttons.
+  page.setData({ confirmationMounted: true })
+  await app.dispatch(page, 'increaseCount')
+  assert.equal(page.data.count, 2, 'increaseCount must ignore taps while confirmationMounted is true')
+  await app.dispatch(page, 'decreaseCount')
+  assert.equal(page.data.count, 2, 'decreaseCount must ignore taps while confirmationMounted is true')
+  page.setData({ confirmationMounted: false })
+
+  // 4. After partial-failure modal closes, user can freely edit date and count again before retrying.
+  const m1 = { _id: 'm-modal-guard-1', date: '2026-09-20', createdByMe: true }
+  const addRoute = cloudRoute(app, memory, 'add')
+  addRoute.replyOnce({ code: 0, record: m1 })
+  const step2 = addRoute.defer()
+  cloudRoute(app, memory, 'list').replyOnce({ code: 0, data: [m1] })
+  const saving = app.dispatch(page, 'save')
+  await app.settle()
+  step2.reject(new Error('network error'))
+  await app.settle()
+  assert.equal(page.data.saving, true)
+  assert.equal(page.data.count, 1)
+  await app.dispatch(page, 'increaseCount')
+  page.onDateChange(value('2026-09-18'))
+  assert.equal(page.data.count, 1, 'stepper blocked during partial-failure modal')
+  assert.equal(page.data.date, '2026-09-20', 'date edit blocked during partial-failure modal')
+  app.respond('showModal', app.wx.modals.length - 1, { confirm: true })
+  await saving
+  assert.equal(page.data.saving, false)
+  await app.dispatch(page, 'increaseCount')
+  await changeEditorDate(app, page, 'onDateChange', '2026-09-19')
+  assert.equal(page.data.count, 2, 'stepper unlocked after partial-failure modal dismissal')
+  assert.equal(page.data.date, '2026-09-19', 'date edit unlocked after partial-failure modal dismissal')
+
+  // 5. Submitted state blocks both stepper buttons and changeField.
+  const m2 = { _id: 'm-modal-guard-2', date: '2026-09-19', createdByMe: true }
+  const m3 = { _id: 'm-modal-guard-3', date: '2026-09-19', createdByMe: true }
+  const retryAdd = cloudRoute(app, memory, 'add')
+  retryAdd.replyOnce({ code: 0, record: m2 })
+  retryAdd.replyOnce({ code: 0, record: m3 })
+  cloudRoute(app, memory, 'list').reply({ code: 0, data: [m1, m2, m3] })
+  await app.dispatch(page, 'save')
+  assert.equal(page.data.submitted, true)
+  await app.dispatch(page, 'increaseCount')
+  assert.equal(page.data.count, 2, 'increaseCount blocked while submitted is true')
+  await app.dispatch(page, 'decreaseCount')
+  assert.equal(page.data.count, 2, 'decreaseCount blocked while submitted is true')
+  page.onDateChange(value('2026-09-18'))
+  assert.equal(page.data.date, '2026-09-19', 'changeField blocked while submitted is true')
+})
+
 test('memory edit mode: hides stepper, shows same-day sequence notice, zero-write unchanged save, moves to occupied date, and neutral delete with 3-way timeout read-back', async (t) => {
   const memory = records[1]
 
@@ -4312,6 +4535,40 @@ test('memory edit mode: hides stepper, shows same-day sequence notice, zero-writ
     app.wx.navigateTo({ url: editUrl(memory, { id: 'm-solo', date: '2026-09-12' }) })
     await app.settle()
     assert.equal(app.currentPage.data.memorySequenceNotice, '当天第 3\xA0次')
+  })
+
+  await t.test('changing date before save previews target-day sequence count when target day has existing entries', async (t) => {
+    const app = setup(t)
+    const initial = [
+      { _id: 'm-a', date: '2026-09-12', createdByMe: true },
+      { _id: 'm-b', date: '2026-09-12', createdByMe: false },
+      { _id: 'm-solo', date: '2026-09-15', createdByMe: true }
+    ]
+    cloudRoute(app, memory, 'list').reply({ code: 0, data: initial, roomStatus: 'paired' })
+
+    const { page: soloEditor } = await openEditor(app, memory, { id: 'm-solo', date: '2026-09-15' })
+    assert.equal(soloEditor.data.memorySequenceNotice, '单次日期打点')
+
+    await changeEditorDate(app, soloEditor, 'onDateChange', '2026-09-12')
+    assert.equal(soloEditor.data.memorySequenceNotice, '保存后为当天第 3\xA0次')
+
+    await changeEditorDate(app, soloEditor, 'onDateChange', '2026-09-14')
+    assert.equal(soloEditor.data.memorySequenceNotice, '单次日期打点')
+
+    await changeEditorDate(app, soloEditor, 'onDateChange', '2026-09-15')
+    assert.equal(soloEditor.data.memorySequenceNotice, '单次日期打点')
+
+    app.wx.navigateTo({ url: editUrl(memory, { id: 'm-b', date: '2026-09-12' }) })
+    await app.settle()
+    const multiEditor = app.currentPage
+    assert.equal(multiEditor.data.memorySequenceNotice, '当天第 2\xA0次')
+
+    await changeEditorDate(app, multiEditor, 'onDateChange', '2026-09-15')
+    assert.equal(multiEditor.data.memorySequenceNotice, '保存后为当天第 2\xA0次')
+
+    await changeEditorDate(app, multiEditor, 'onDateChange', '2026-09-12')
+    assert.equal(multiEditor.data.memorySequenceNotice, '当天第 2\xA0次')
+    assert.deepEqual(writes(app), [])
   })
 
   await t.test('delete confirmation has neutral copy without note or author and preserves 3-way timeout read-back', async (t) => {

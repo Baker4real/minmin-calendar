@@ -611,14 +611,17 @@ test('bind page does not offer unbind for ordinary create/join failures', async 
   await app.dispatch(page, 'onCodeInput', { detail: { value: 'room01' } })
   await app.dispatch(page, 'joinRoom')
   assert.equal(page.data.joinCode, 'ROOM01')
-  assert.equal(page.data.errorMsg, '房间不存在，请检查房间码')
+  assert.equal(page.data.errorMsg, '同步空间不存在，请检查同步码')
   assert.equal(page.data.needUnbind, false)
 })
 
 test('create and join failures render their error strip with an alert role', async (t) => {
   const errorStrip = wxmlOpeningTags(readPageFile('pages/bind/bind.wxml')).find(tag => tag.classes.includes('error-msg'))
   assert.ok(errorStrip, 'bind page has an error strip')
-  for (const [action, message] of [['createRoom', '创建失败'], ['joinRoom', '房间不存在，请检查房间码']]) {
+  for (const [action, message, expected] of [
+    ['createRoom', '创建失败', '创建失败'],
+    ['joinRoom', '房间不存在，请检查房间码', '同步空间不存在，请检查同步码']
+  ]) {
     await t.test(action, async (t) => {
       const app = bindPlatform(t, { [action]: { code: -1, msg: message } })
       const page = app.launch('/pages/bind/bind')
@@ -628,7 +631,7 @@ test('create and join failures render their error strip with an alert role', asy
         await app.dispatch(page, 'onCodeInput', { detail: { value: 'ROOM01' } })
       }
       await app.dispatch(page, action)
-      assert.equal(page.data.errorMsg, message)
+      assert.equal(page.data.errorMsg, expected)
       assert.equal(Boolean(evaluateWxmlExpression(errorStrip.attrs['wx:if'].slice(2, -2), page.data)), true)
       assert.equal(errorStrip.attrs['aria-role'], 'alert')
     })
@@ -2164,7 +2167,7 @@ test('bind hero height shrinks for create, uses a 360rpx baseline for join, and 
   await app.dispatch(page, 'onCodeInput', { detail: { value: 'WRONG1' } })
   assert.equal(heroHeight(page.data), '360rpx')
   await app.dispatch(page, 'joinRoom')
-  assert.equal(page.data.errorMsg, '房间不存在，请检查房间码')
+  assert.equal(page.data.errorMsg, '同步空间不存在，请检查同步码')
   assert.equal(heroHeight(page.data), '360rpx')
   assert.equal(checkFeedbackVisible(page.data), false, 'join failure stays in the fixed join heading slot')
   assert.equal(visibleAlerts(page.data).length, 1)
@@ -2207,7 +2210,7 @@ test('join replay blocks under-six input, preserves code after wrong-code failur
   assert.equal(visibleJoinAction(page.data).attrs.bindtap, 'joinRoom')
   await app.dispatch(page, 'joinRoom')
   assert.equal(page.data.joinCode, 'AB12CD')
-  assert.equal(page.data.errorMsg, '房间不存在，请检查房间码')
+  assert.equal(page.data.errorMsg, '同步空间不存在，请检查同步码')
   assert.equal(page.data.needUnbind, false)
   assert.equal(page.data.loading, false)
 

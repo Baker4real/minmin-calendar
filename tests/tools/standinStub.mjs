@@ -57,17 +57,25 @@ export function installStandin(cfg) {
   if (!original) return { ok: false, reason: 'wx.cloud descriptor missing' }
   if (!original.configurable) return { ok: false, reason: 'wx.cloud is not configurable' }
   var clone = function (v) { return JSON.parse(JSON.stringify(v)) }
+  var seedStore = {
+    periods: clone(cfg.scenario.records.periods),
+    memories: clone(cfg.scenario.records.memories).map(function (doc, idx) {
+      if (typeof doc.createdAt !== 'number') doc.createdAt = idx + 1
+      return doc
+    })
+  }
   var state = {
     token: cfg.token,
     ctxId: cfg.ctxId,
     pid: cfg.pid,
     original: original,
     scenario: clone(cfg.scenario),
-    store: { periods: clone(cfg.scenario.records.periods), memories: clone(cfg.scenario.records.memories) },
+    store: seedStore,
     seq: 0,
     blocked: 0,
     log: [],
     nextId: 1,
+    nextCreatedAt: seedStore.memories.length + 1,
     pendingInit: prev && prev.pendingInit ? prev.pendingInit : null
   }
   var FIELDS = {
@@ -91,7 +99,14 @@ export function installStandin(cfg) {
   }
   var sortDesc = function (collection, list) {
     var key = collection === 'periods' ? 'startDate' : 'date'
-    return list.slice().sort(function (a, b) { return String(b[key] || '').localeCompare(String(a[key] || '')) })
+    return list.slice().sort(function (a, b) {
+      var dateCmp = String(b[key] || '').localeCompare(String(a[key] || ''))
+      if (dateCmp !== 0 || collection !== 'memories') return dateCmp
+      var aTime = typeof a.createdAt === 'number' ? a.createdAt : Number.MAX_SAFE_INTEGER
+      var bTime = typeof b.createdAt === 'number' ? b.createdAt : Number.MAX_SAFE_INTEGER
+      if (aTime !== bTime) return aTime - bTime
+      return String(a._id || '').localeCompare(String(b._id || ''))
+    })
   }
   var roomDoc = function () {
     var paired = state.scenario.room === 'paired'
@@ -136,7 +151,12 @@ export function installStandin(cfg) {
       var added = pick(collection, data.data)
       added._id = 'standin-' + collection + '-new-' + (state.nextId++)
       added.createdByMe = true
-      list.unshift(added)
+      if (collection === 'memories') {
+        added.createdAt = state.nextCreatedAt++
+        list.push(added)
+      } else {
+        list.unshift(added)
+      }
       return ok({ code: 0, id: added._id, record: project(collection, added) })
     }
     if (data.action === 'update') {
@@ -314,7 +334,14 @@ export function updateStandinScenario(token, cfg, resetStore) {
   var st = (Object.getOwnPropertyDescriptor(wx, '__standinState') || {}).value
   if (!st || st.token !== token) return false
   st.scenario = JSON.parse(JSON.stringify(cfg))
-  if (resetStore) st.store = { periods: JSON.parse(JSON.stringify(cfg.records.periods)), memories: JSON.parse(JSON.stringify(cfg.records.memories)) }
+  if (resetStore) {
+    var nextMemories = JSON.parse(JSON.stringify(cfg.records.memories)).map(function (doc, idx) {
+      if (typeof doc.createdAt !== 'number') doc.createdAt = idx + 1
+      return doc
+    })
+    st.store = { periods: JSON.parse(JSON.stringify(cfg.records.periods)), memories: nextMemories }
+    st.nextCreatedAt = nextMemories.length + 1
+  }
   return true
 }
 

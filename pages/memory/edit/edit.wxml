@@ -14,7 +14,7 @@
         <text class="draft-discard micro-notice-action" hover-start-time="20" hover-stay-time="70" hover-class="draft-discard-hover" bindtap="discardDraft" aria-role="button" aria-label="{{draftDiscardText}}">{{draftDiscardText}}</text>
       </view>
       <view class="form-item" id="field-date">
-        <template is="sharedDateField" data="{{label: '日期', journal: true, value: date, displayValue: dateJournalLabel, placeholder: '', ariaLabel: '日期，' + dateLabel + '，点按修改', error: fieldErrors.date, maxDate: maxDate, saving: saving, tapHandler: 'openMemoryDatePicker', focused: datePickerMounted && datePickerName === '日期'}}" />
+        <template is="sharedDateField" data="{{label: '日期', journal: true, value: date, displayValue: dateJournalLabel, placeholder: '', ariaLabel: '日期，' + dateLabel + '，点按修改', error: fieldErrors.date, maxDate: maxDate, saving: saving || deleting || submitted, tapHandler: 'openMemoryDatePicker', focused: datePickerMounted && datePickerName === '日期'}}" />
       </view>
       <view wx:if="{{!isEdit}}" class="form-item memory-count-section">
         <view class="form-label-row">
@@ -22,25 +22,25 @@
         </view>
         <view class="memory-count-stepper">
           <view
-            class="memory-count-btn{{count <= 1 || saving ? ' disabled' : ''}}"
+            class="memory-count-btn{{count <= 1 || saving || deleting || submitted ? ' disabled' : ''}}"
             hover-start-time="20"
             hover-stay-time="70"
             hover-class="memory-count-btn-hover"
             bindtap="decreaseCount"
             aria-role="button"
             aria-label="减少次数"
-            aria-disabled="{{count <= 1 || saving}}"
+            aria-disabled="{{count <= 1 || saving || deleting || submitted}}"
           >−</view>
           <view class="memory-count-value" aria-role="status" aria-label="已选 {{count}} 次">{{count}} 次</view>
           <view
-            class="memory-count-btn{{count >= 9 || saving ? ' disabled' : ''}}"
+            class="memory-count-btn{{count >= 9 || saving || deleting || submitted ? ' disabled' : ''}}"
             hover-start-time="20"
             hover-stay-time="70"
             hover-class="memory-count-btn-hover"
             bindtap="increaseCount"
             aria-role="button"
             aria-label="增加次数"
-            aria-disabled="{{count >= 9 || saving}}"
+            aria-disabled="{{count >= 9 || saving || deleting || submitted}}"
           >+</view>
         </view>
         <text class="memory-count-hint">只记录日期与次数，不存文字内容</text>

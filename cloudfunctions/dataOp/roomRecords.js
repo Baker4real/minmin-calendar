@@ -293,7 +293,7 @@ function normalizeRecord(collection, rawData, options = {}) {
     return { code: -1, msg: '不支持的数据集合' }
   }
 
-  const data = stripReservedFields(rawData)
+  const data = stripNonWritableFields(rawData)
   const fields = collection === 'periods' ? PERIOD_FIELDS : MEMORY_FIELDS
   const unknownFields = Object.keys(data).filter(key => !fields.includes(key))
   if (unknownFields.length > 0) {
@@ -355,7 +355,7 @@ function normalizeMemoryRecord(data, { today = '' } = {}) {
   }
 }
 
-function stripReservedFields(rawData) {
+function stripNonWritableFields(rawData) {
   const data = { ...(rawData || {}) }
   RESERVED_FIELDS.forEach(key => {
     delete data[key]

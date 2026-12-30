@@ -1183,11 +1183,11 @@ test('both edit pages reserve one-save fixed-bar geometry with an opaque jade su
     assert.match(surface, /^#[\da-f]{6}$/i, 'opaque save surface')
     assert.match(fixed.padding, /var\(--safe-bottom,\s*env\(safe-area-inset-bottom/)
     assert.equal(findDecls(rules, '.record-actions-fixed .btns')['margin-top'], '0')
-    const hidden = findDecls(rules, '.record-actions-fixed.record-actions-hidden')
-    assert.equal(hidden.display, undefined, 'fixed actions stay mounted while the keyboard hides them')
-    assert.equal(hidden.opacity, '0')
-    assert.equal(hidden.transform, 'translateY(100%)')
-    assert.equal(hidden['pointer-events'], 'none')
+    assert.equal(
+      rules.some(rule => rule.selectors.includes('.record-actions-fixed.record-actions-hidden')),
+      false,
+      `${kind} retires .record-actions-fixed.record-actions-hidden`
+    )
 
     const content = findDecls(rules, '.content')
     assert.match(content.padding, /calc\(144rpx \+ var\(--safe-bottom,\s*env\(safe-area-inset-bottom/)

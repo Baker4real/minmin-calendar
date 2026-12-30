@@ -24,7 +24,7 @@ const MEDIA_LIMIT = 200 * 1024
 const MAIN_PACKAGE_BUDGET = 1.5 * 1024 * 1024 * 0.9
 
 const ignoredByPackOptions = relPath => isIgnoredByPackOptions(relPath, config)
-const packaged = listPackagedFiles(repoRoot, { config })
+const packaged = listPackagedFiles(repoRoot, { config, tracked: process.env.MINMIN_VERIFY_TRACKED === '1' })
 
 test('design tool state stays outside uploads and the DevTools watcher even on a clean checkout', () => {
   assert.ok(ignoredByPackOptions('.impeccable/questions/roll.json'))
@@ -44,11 +44,13 @@ test('only mini program roots go into the upload package', () => {
   assert.deepEqual(unexpected, [], 'Add these paths to packOptions.ignore in project.config.json, or to PACKAGE_ROOTS if the mini program loads them at runtime')
 })
 
-test('retired share module and invite artwork are absent from disk and upload package', () => {
+test('retired share/layout modules and invite artwork are absent from disk and upload package', () => {
   assert.equal(fs.existsSync(path.join(repoRoot, 'images/invite-card.png')), false, 'images/invite-card.png must be removed')
   assert.equal(fs.existsSync(path.join(repoRoot, 'utils/roomShare.js')), false, 'utils/roomShare.js must be removed')
+  assert.equal(fs.existsSync(path.join(repoRoot, 'utils/memoryEditorLayout.js')), false, 'utils/memoryEditorLayout.js must be removed')
   assert.equal(packaged.some(file => file.rel === 'images/invite-card.png'), false, 'images/invite-card.png must not be packaged')
   assert.equal(packaged.some(file => file.rel === 'utils/roomShare.js'), false, 'utils/roomShare.js must not be packaged')
+  assert.equal(packaged.some(file => file.rel === 'utils/memoryEditorLayout.js'), false, 'utils/memoryEditorLayout.js must not be packaged')
 })
 
 test('unused application icon stays in source control but out of the upload package', () => {

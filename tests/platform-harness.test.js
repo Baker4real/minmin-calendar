@@ -265,6 +265,6 @@ test('real bind page waits for the programmed cloud response and joins through i
   assert.equal(page.data.tab, 'join')
   await app.dispatch(page, 'onCodeInput', { detail: { value: 'room09' } })
   await app.dispatch(page, 'joinRoom')
-  assert.equal(page.data.errorMsg, '房间不存在，请检查房间码')
+  assert.equal(page.data.errorMsg, '同步空间不存在，请检查同步码')
   assert.deepEqual(app.cloud.calls.map(({ name }) => name), ['getMyRoom', 'joinRoom'])
 })

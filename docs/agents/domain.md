@@ -38,7 +38,7 @@ This repository uses a single-context documentation layout.
 - [月刻 · 墨玉基础改版](../specs/2026-12-12-jade-calendar-redesign.md)记录圆盘、跨月回顾和月度唱片的设计依据。[全站精修与流光丝缎](../specs/2026-12-14-jade-silk-polish.md)记录后续设计与工单。两份规格中的示意图只用于设计对照。实际行为以当前代码、工单状态和微信验收记录为准。
 - 核对六月样图时，运行 `node tests/fixtures/jade-calendar.cjs` 获取五月至七月的合成数据投影。日期标记按天，欢乐时光按条，跨月预测看相邻两月。
 
-- The app is a private two-person calendar, not a public social product.
+- The app is a personal calendar and menstrual-health tracking tool with multi-device cloud sync via a six-character sync code, not a public social product.
 - "Happy time" is represented by memory records and should not share marker semantics with "today."
 - Period prediction is a lightweight calendar estimate, not medical advice.
 - On an overlap day (period + prediction), calendar projection suppresses prediction for that cell only. The homepage no longer has a 预测下次 block; the status line carries that estimate. Legend and prediction explanation remain.

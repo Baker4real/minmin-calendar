@@ -11,20 +11,26 @@ const COMPLIANCE_RULES = Object.freeze({
 const TEXTAREA_PATTERN = /<\s*textarea(?=[\s/>]|$)/gi
 
 const WECHAT_SHARE_PATTERNS = [
-  /\bopen-type\s*=\s*(?:"(?:\s*share\s*|[^"]*\{\{[^}]*['"]share['"][^}]*\}\}[^"]*)"|'(?:\s*share\s*|[^']*\{\{[^}]*["']share["'][^}]*\}\}[^']*)')/gi,
+  /\bopen-type\s*=\s*(?:"(?:\s*share\s*|[^"]*\{\{[\s\S]*?\}\}[^"]*)"|'(?:\s*share\s*|[^']*\{\{[\s\S]*?\}\}[^']*)'|share(?=[\s/>]|$)|\{\{[\s\S]*?\}\})/gi,
   /\bonShareAppMessage\b/g,
   /\bonShareTimeline\b/g,
-  /\bwx\s*\.\s*showShareMenu\b|\bshowShareMenu\b/g,
-  /\bwx\s*\.\s*shareFileMessage\b|\bshareFileMessage\b/g
+  /\bonAddToFavorites\b/g,
+  /\b(?:wx\s*\.\s*)?showShareMenu\b/g,
+  /\b(?:wx\s*\.\s*)?updateShareMenu\b/g,
+  /\b(?:wx\s*\.\s*)?showShareImageMenu\b/g,
+  /\b(?:wx\s*\.\s*)?shareFileMessage\b/g,
+  /\b(?:wx\s*\.\s*)?shareVideoMessage\b/g
 ]
 
 const RETIRED_SHARE_ASSET_PATH_PATTERNS = [
   /(?:^|\/)roomshare\.js$/i,
+  /(?:^|\/)memoryeditorlayout\.js$/i,
   /(?:^|\/)invite-card\.[a-z0-9]+$/i
 ]
 
 const RETIRED_SHARE_ASSET_REF_PATTERNS = [
-  /roomShare/gi,
+  /\broomShare\b/gi,
+  /\bmemoryEditorLayout\b/gi,
   /invite-card(?:\.[a-z0-9]+)?/gi
 ]
 

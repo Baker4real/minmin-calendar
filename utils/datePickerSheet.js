@@ -178,10 +178,6 @@ function datePickerSheet(page) {
       }
       confirmDraft = config.onConfirm
       const content = buildDatePickerContent(config)
-      if (page.data.noteFocused) {
-        content.noteFocused = false
-        if (typeof wx.hideKeyboard === 'function') wx.hideKeyboard()
-      }
       range = { min: content._datePickerMin, max: content._datePickerMax }
       delete content._datePickerMin
       delete content._datePickerMax

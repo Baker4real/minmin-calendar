@@ -143,12 +143,6 @@
 .record-actions-fixed .btns {
   margin-top: 0;
 }
-.record-actions-fixed.record-actions-hidden {
-  opacity: 0;
-  transform: translateY(100%);
-  pointer-events: none;
-  transition: opacity var(--duration-exit) var(--ease-out), transform var(--duration-exit) var(--ease-out);
-}
 .btn-premium,
 .btn-danger {
   line-height: var(--line-height-assist);
@@ -162,7 +156,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .record-actions-fixed,
-  .record-actions-fixed.record-actions-hidden,
   .form-picker,
   .draft-discard,
   .start-date-owner-action {

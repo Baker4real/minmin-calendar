@@ -900,7 +900,7 @@ test('Stories S9-S13, S23: empty/populated today & past quick-add, busy lock, em
   assert.equal(dayCell(uHome, '2026-06-16').isMemory, false)
 })
 
-test('Stories S14, S15, S17, S20, S21: existing Memory editor first-screen layout, long-note auto-height & fixed save-only bar, occupied date-move & 3-way delete timeout read-back for Period and Memory', async t => {
+test('Stories S14, S15, S17, S20, S21: existing Memory editor first-screen layout, date + count stepper & fixed save-only bar, occupied date-move & 3-way delete timeout read-back for Period and Memory', async t => {
   const fixture = createPairedHappyTimeFixture()
   const { periodsRes, memoriesRes } = await listFromCloud(fixture)
 

@@ -486,7 +486,6 @@ const homePage = withPageVisibility({
       periods: collections.periods.records,
       memories: collections.memories.records,
       today,
-      roomPaired,
       periodsSynced: collections.periods.synced,
       memoriesSynced: collections.memories.synced,
       recordChange,
@@ -845,15 +844,14 @@ const homePage = withPageVisibility({
     if (!this.isCurrentHomeRoom()) return
     this._targetDay = util.parseDate(date).getDate()
     this._explicitDate = date
-    const { collections, roomPaired } = roomRecordsSync.getState()
+    const { collections } = roomRecordsSync.getState()
     const day = (this.data.days || []).find(item => !item.isEmpty && item.date === date)
     const shouldSheen = Boolean(day && day.isPeriod) && !fromReview && !this.data.calendarReducedMotion
     const sheenPatch = shouldSheen ? this.startPeriodSheen(date) : this.cancelPeriodSheen()
     this.commitCalendar({
       ...buildDaySelection(date, this._dayDetailsByDate, this._calendarToday, this._reviewDates, {
         periods: collections.periods.records,
-        periodsSynced: collections.periods.synced,
-        roomPaired
+        periodsSynced: collections.periods.synced
       }),
       ...sheenPatch
     })

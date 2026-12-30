@@ -41,6 +41,26 @@ export function verifyMemoryEditorSurface(memoryEditor) {
   }
 }
 
+export function verifyPeriodEditorSurface(periodEditor) {
+  if (
+    periodEditor.textareas !== 0 ||
+    periodEditor.shareButtons !== 0 ||
+    periodEditor.statusOptions < 2
+  ) {
+    throw new Error(`unexpected period editor surface: ${JSON.stringify(periodEditor)}`)
+  }
+}
+
+export function verifyBindSurface(bind) {
+  if (
+    bind.textareas !== 0 ||
+    bind.shareButtons !== 0 ||
+    bind.tabs !== 2
+  ) {
+    throw new Error(`unexpected bind surface: ${JSON.stringify(bind)}`)
+  }
+}
+
 async function settingsSurface(h, roomStatus) {
   await h.goto('pages/settings/settings', { waitFor: data => data.roomCodeLoaded && data.roomStatus === roomStatus, settle: 0 })
   const page = await h.page()
@@ -71,7 +91,7 @@ async function main() {
     const loaded = await h.evaluate(function () { return require('utils/__captureProbe.js') })
     return confirmRuntimeProbe(ROOT, probe, loaded)
   }
-  const output = { schemaVersion: 2, source, paired: null, waiting: null }
+  const output = { schemaVersion: 2, ok: false, source, paired: null, waiting: null, unbound: null }
 
   {
     const { result } = await withStandin({
@@ -80,7 +100,10 @@ async function main() {
       scenario: { room: 'paired', records, latencyMs: 0 }
     }, async h => {
       const runtime = await confirmLoaded(h)
-      await h.goto('pages/index/index', { settle: 0 })
+      await h.goto('pages/index/index', {
+        waitFor: data => data.loading === false && data.hasLoadedHomeData === true && data.noRoom === false,
+        settle: 0
+      })
       let page = await h.page()
       const home = {
         roomPaired: (await page.data()).roomPaired,
@@ -110,7 +133,10 @@ async function main() {
         throw new Error('only periods should be visible on return')
       }
       const settings = await settingsSurface(h, 'paired')
-      await h.goto('pages/memory/edit/edit?date=2026-11-27', { settle: 0 })
+      await h.goto('pages/memory/edit/edit?date=2026-11-27', {
+        waitFor: data => data.isEdit === false && data.count === 1,
+        settle: 0
+      })
       page = await h.page()
       const memoryEditor = {
         textareas: (await page.$$('textarea')).length,
@@ -120,8 +146,18 @@ async function main() {
         count: (await page.data()).count,
         shareButtons: (await page.$$('[open-type="share"]')).length
       }
+      await h.goto('pages/period/edit/edit?startDate=2026-11-27', {
+        waitFor: data => data.isEdit === false && data.startDate === '2026-11-27',
+        settle: 0
+      })
+      page = await h.page()
+      const periodEditor = {
+        textareas: (await page.$$('textarea')).length,
+        shareButtons: (await page.$$('[open-type="share"]')).length,
+        statusOptions: (await page.$$('.status-option')).length
+      }
       await confirmLoaded(h)
-      return { runtime, home, quietPeriodCards, totalMemories, mountedBefore, mountedAfter, settings, memoryEditor }
+      return { runtime, home, quietPeriodCards, totalMemories, mountedBefore, mountedAfter, settings, memoryEditor, periodEditor }
     })
     output.paired = result
   }
@@ -133,7 +169,10 @@ async function main() {
       scenario: { room: 'waiting', records, latencyMs: 0 }
     }, async h => {
       const runtime = await confirmLoaded(h)
-      await h.goto('pages/index/index', { settle: 0 })
+      await h.goto('pages/index/index', {
+        waitFor: data => data.loading === false && data.hasLoadedHomeData === true && data.noRoom === false,
+        settle: 0
+      })
       const page = await h.page()
       const home = {
         roomPaired: (await page.data()).roomPaired,
@@ -148,14 +187,47 @@ async function main() {
     output.waiting = result
   }
 
+  {
+    const { result } = await withStandin({
+      ws: args.ws,
+      outDir: path.join(path.dirname(args.out), 'unbound'),
+      scenario: { room: 'none', records: { periods: [], memories: [] }, latencyMs: 0 }
+    }, async h => {
+      const runtime = await confirmLoaded(h)
+      await h.goto('pages/bind/bind', {
+        waitFor: data => data.revealed === true && data.bound === false,
+        settle: 0
+      })
+      const page = await h.page()
+      const bind = {
+        textareas: (await page.$$('textarea')).length,
+        shareButtons: (await page.$$('[open-type="share"]')).length,
+        tabs: (await page.$$('.tab-bar .tab')).length
+      }
+      await confirmLoaded(h)
+      return { runtime, bind }
+    })
+    output.unbound = result
+  }
+
+  try {
+    const { paired, waiting, unbound } = output
+    verifyHomeSurface(paired.home, 'paired')
+    verifyHomeSurface(waiting.home, 'waiting')
+    if (paired.quietPeriodCards < 1) throw new Error('period month cards missing')
+    if (!(paired.mountedBefore < paired.totalMemories && paired.mountedAfter === paired.totalMemories)) throw new Error('lazy rows did not retain the default month and mount the first expansion')
+    verifyMemoryEditorSurface(paired.memoryEditor)
+    verifyPeriodEditorSurface(paired.periodEditor)
+    verifyBindSurface(unbound.bind)
+    output.ok = true
+  } catch (error) {
+    output.ok = false
+    output.error = error.message
+    writeFileSync(args.out, JSON.stringify(output, null, 2))
+    throw error
+  }
   writeFileSync(args.out, JSON.stringify(output, null, 2))
   console.log(JSON.stringify(output))
-  const { paired, waiting } = output
-  verifyHomeSurface(paired.home, 'paired')
-  verifyHomeSurface(waiting.home, 'waiting')
-  if (paired.quietPeriodCards < 1) throw new Error('period month cards missing')
-  if (!(paired.mountedBefore < paired.totalMemories && paired.mountedAfter === paired.totalMemories)) throw new Error('lazy rows did not retain the default month and mount the first expansion')
-  verifyMemoryEditorSurface(paired.memoryEditor)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

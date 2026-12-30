@@ -173,12 +173,13 @@ const EDIT_KINDS = {
       return Object.keys(errors).length ? errors : null
     },
     buildPayload: ({ date }) => ({ date }),
-    describeForm(state, today) {
-      const sequence = state.isEdit ? resolveMemorySameDaySequence(state.id, state.date) : ''
+    describeForm(state, today, _periods, baseline) {
       return {
         dateLabel: util.formatDisplayDate(state.date, { today }),
         dateJournalLabel: util.formatDisplayDate(state.date, { today, fullWeekday: true }),
-        memorySequenceNotice: state.isEdit ? (sequence ? `当天${sequence}` : '单次日期打点') : ''
+        memorySequenceNotice: state.isEdit
+          ? resolveMemorySequenceNotice(state.id, state.date, baseline && baseline.date)
+          : ''
       }
     },
     successTitle: '已记录',
@@ -211,6 +212,26 @@ function resolveMemorySameDaySequence(id, date) {
   const matched = memories.find(item => item && String(item._id || item.id || '') === targetId)
   if (!matched || (date && matched.date !== date)) return ''
   return recordPresentation.findMemorySameDaySequence(memories, targetId).sequenceLabel
+}
+
+// 欢乐时光编辑页同日次序提示：保持原日期时派生当前次序；修改到其他日期且未保存时按目标日已有其他记录数预览。
+function resolveMemorySequenceNotice(id, date, originalDate) {
+  const targetId = id != null ? String(id) : ''
+  if (!targetId) return '单次日期打点'
+  const memories = roomRecordsSync.readCurrentRoom().collections.memories.records
+  const matched = memories.find(item => item && String(item._id || item.id || '') === targetId)
+  if (matched && (!date || matched.date === date)) {
+    const sequence = recordPresentation.findMemorySameDaySequence(memories, targetId).sequenceLabel
+    return sequence ? `当天${sequence}` : '单次日期打点'
+  }
+  const movedToDifferentDate = matched ? matched.date !== date : Boolean(originalDate && date !== originalDate)
+  if (movedToDifferentDate && util.isValidDateString(date)) {
+    const otherCount = memories.filter(
+      item => item && String(item._id || item.id || '') !== targetId && item.date === date
+    ).length
+    if (otherCount >= 1) return `保存后为当天第 ${util.formatQuantity(otherCount + 1, '次')}`
+  }
+  return '单次日期打点'
 }
 
 // 统一构造删除确认面板参数，供编辑会话与后续首页快捷删除复用。
@@ -304,7 +325,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     state = { ...state, ...update }
     render({
       ...state,
-      ...config.describeForm(state, today(), heldPeriods())
+      ...config.describeForm(state, today(), heldPeriods(), baseline)
     })
   }
 
@@ -438,7 +459,59 @@ function openRecordEditSession({ kind, route, render, confirm }) {
   publish()
   if (config.overlapOwner) loadUnsyncedPeriods()
 
-  async function saveMultiMemory({ payload, targetCount }) {
+  function settleSavingAdd(entry, { saved, savedCount, outcome }) {
+    if (!entry) return
+    entry.saved = saved
+    entry.savedCount = savedCount
+    entry.settled = true
+    entry.outcome = outcome
+  }
+
+  function releaseSavingAdd(entry) {
+    if (entry && pendingDraftAdds.get(draftKey) === entry) pendingDraftAdds.delete(draftKey)
+    if (savingAdd === entry) savingAdd = null
+  }
+
+  async function presentPartialMemorySaved({ outcome, savedCount, remaining }) {
+    if (!outcome || outcome.kind === 'cancelled') {
+      return wxPrompts.present({
+        mode: 'acknowledge',
+        title: '部分已记录',
+        content: `已记录 ${savedCount} 次，剩余 ${remaining} 次未保存。再次点击保存可继续记录剩余次数`,
+        result: { kind: 'partial', savedCount, remainingCount: remaining }
+      }, {
+        wx,
+        navigateToBind: createNavigateToBind(wx)
+      })
+    }
+    const basePresentation = roomAccessOutcome.presentRoomAccessFailure(outcome, 'save')
+    const partialSummary = `已记录 ${savedCount} 次，剩余 ${remaining} 次未保存`
+    return wxPrompts.present({
+      ...basePresentation,
+      mode: basePresentation.mode === 'navigate-to-bind' ? 'navigate-to-bind' : 'acknowledge',
+      title: basePresentation.mode === 'navigate-to-bind' ? basePresentation.title : '部分已记录',
+      content: `${partialSummary}。${basePresentation.content}`,
+      result: { ...basePresentation.result, savedCount, remainingCount: remaining }
+    }, {
+      wx,
+      navigateToBind: createNavigateToBind(wx)
+    })
+  }
+
+  async function reconcilePartialOriginalAdd({ outcome, savedCount }) {
+    const remaining = Math.max(0, state.count - savedCount)
+    clearOwnedDraft()
+    restoredAdd = null
+    if (remaining === 0) {
+      clearDraftAndStopPersistence()
+      wx.navigateBack()
+      return { kind: 'unchanged' }
+    }
+    publish({ count: remaining, draftRestored: false })
+    return await presentPartialMemorySaved({ outcome, savedCount, remaining })
+  }
+
+  async function saveMultiMemory({ payload, targetCount, addEntry }) {
     const syncedIds = roomRecordsSync.getSyncedRecordIds(config.collection)
     const knownIds = syncedIds ? new Set(syncedIds) : null
     const { client, isCurrentRoom } = createMutationClient(formRoom)
@@ -446,10 +519,12 @@ function openRecordEditSession({ kind, route, render, confirm }) {
     let stepOutcome = null
     for (let step = 0; step < targetCount; step += 1) {
       if (unloaded || changedRoom() || !isCurrentRoom()) {
+        const roomChanged = changedRoom() || !isCurrentRoom()
+        const result = { kind: roomChanged ? 'superseded' : 'cancelled', savedCount }
+        settleSavingAdd(addEntry, { saved: false, savedCount, outcome: result })
         if (savedCount > 0) clearOwnedDraft()
-        if (savingAdd) savingAdd.saved = false
-        if (!unloaded && (changedRoom() || !isCurrentRoom())) return leaveStaleForm()
-        return { kind: unloaded ? 'cancelled' : 'superseded', savedCount }
+        if (!unloaded && roomChanged) return leaveStaleForm()
+        return result
       }
       stepOutcome = await executeSingleAddStep({
         client,
@@ -459,33 +534,26 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         isCurrentRoom
       })
       if (stepOutcome.kind !== 'success') {
-        if (savingAdd) savingAdd.saved = false
         if (stepOutcome.kind !== 'room-repair' && !isCurrentRoom()) {
+          const result = { kind: 'superseded', savedCount }
+          settleSavingAdd(addEntry, { saved: false, savedCount, outcome: result })
           if (savedCount > 0) clearOwnedDraft()
           publish({ saving: false })
-          return { kind: 'superseded', savedCount }
+          return result
         }
+        const failureResult = { ...stepOutcome, savedCount }
+        settleSavingAdd(addEntry, { saved: false, savedCount, outcome: failureResult })
         if (unloaded) {
           if (savedCount > 0) clearOwnedDraft()
-          return { ...stepOutcome, savedCount }
+          return failureResult
         }
         if (savedCount > 0) {
           const remaining = targetCount - savedCount
           clearOwnedDraft()
+          releaseSavingAdd(addEntry)
           restoredAdd = null
-          publish({ saving: false, count: remaining, draftRestored: false })
-          const basePresentation = roomAccessOutcome.presentRoomAccessFailure(stepOutcome, 'save')
-          const partialSummary = `已记录 ${savedCount} 次，剩余 ${remaining} 次未保存`
-          return wxPrompts.present({
-            ...basePresentation,
-            mode: basePresentation.mode === 'navigate-to-bind' ? 'navigate-to-bind' : 'acknowledge',
-            title: basePresentation.mode === 'navigate-to-bind' ? basePresentation.title : '部分已记录',
-            content: `${partialSummary}。${basePresentation.content}`,
-            result: { ...basePresentation.result, savedCount, remainingCount: remaining }
-          }, {
-            wx,
-            navigateToBind: createNavigateToBind(wx)
-          })
+          publish({ count: remaining, draftRestored: false })
+          return await presentPartialMemorySaved({ outcome: stepOutcome, savedCount, remaining })
         }
         publish({ saving: false })
         return handleFailureOutcome({
@@ -496,20 +564,25 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         })
       }
       if (!isCurrentRoom()) {
-        if (savingAdd) savingAdd.saved = false
+        const result = { kind: 'superseded', savedCount }
+        settleSavingAdd(addEntry, { saved: false, savedCount, outcome: result })
         if (savedCount > 0) clearOwnedDraft()
         publish({ saving: false })
-        return { kind: 'superseded', savedCount }
+        return result
       }
       savedCount += 1
+      if (addEntry) addEntry.savedCount = savedCount
       const change = recordPageSync.savedRecordChange({ collection: config.collection, isEdit: false, outcome: stepOutcome })
       if (change) roomRecordsSync.applyRecordChange(change)
       const savedRecord = recordPageSync.getSavedRecord(stepOutcome)
       if (knownIds && savedRecord && savedRecord._id) knownIds.add(String(savedRecord._id))
     }
     const current = isCurrentRoom()
-    if (savingAdd) savingAdd.saved = current
-    if (!current) return { kind: 'superseded', savedCount }
+    const finalResult = current
+      ? { kind: 'success', savedCount, result: stepOutcome && stepOutcome.result }
+      : { kind: 'superseded', savedCount }
+    settleSavingAdd(addEntry, { saved: current, savedCount, outcome: finalResult })
+    if (!current) return finalResult
     clearDraftAndStopPersistence()
     if (!unloaded) {
       wx.vibrateShort({ type: 'light' })
@@ -517,12 +590,12 @@ function openRecordEditSession({ kind, route, render, confirm }) {
       setTimeout(() => { if (!unloaded) wx.navigateBack() }, 1000)
       publish({ saving: false, submitted: true })
     }
-    return { kind: 'success', savedCount, result: stepOutcome && stepOutcome.result }
+    return finalResult
   }
 
   return {
     changeField(field, value) {
-      if (state.saving || !activeDraftFields(state.isEdit).includes(field)) return
+      if (busy() || !activeDraftFields(state.isEdit).includes(field)) return
       const update = config.changeField ? config.changeField(state, field, value, today()) : { [field]: value }
       if (!update) return
       const next = { ...state, ...update }
@@ -558,36 +631,28 @@ function openRecordEditSession({ kind, route, render, confirm }) {
       savePreparing = true
       publish({ saving: true })
       try {
-        if (originalAdd && originalAdd.saved === undefined) {
-          const original = await originalAdd.request
-          if (unloaded) return { kind: 'cancelled' }
-          if (changedRoom()) return leaveStaleForm()
-          if (original.kind === 'superseded') return original
-          if (originalAdd.saved) {
-            clearDraftAndStopPersistence()
-            wx.navigateBack()
-            return { kind: 'unchanged' }
-          }
-          if (kind === 'memory' && original.kind === 'cancelled' && original.savedCount > 0) {
-            const remaining = Math.max(0, state.count - original.savedCount)
-            clearOwnedDraft()
-            restoredAdd = null
-            if (remaining === 0) {
+        if (originalAdd) {
+          let original = originalAdd.outcome
+          if (!originalAdd.settled) {
+            original = await originalAdd.request
+            if (unloaded) return { kind: 'cancelled' }
+            if (changedRoom()) return leaveStaleForm()
+            if (original && original.kind === 'superseded') return original
+            if (originalAdd.saved) {
+              clearDraftAndStopPersistence()
               wx.navigateBack()
               return { kind: 'unchanged' }
             }
-            publish({ saving: false, count: remaining, draftRestored: false })
-            return wxPrompts.present({
-              mode: 'acknowledge',
-              title: '部分已记录',
-              content: `已记录 ${original.savedCount} 次，剩余 ${remaining} 次未保存。再次点击保存可继续记录剩余次数`,
-              result: { kind: 'partial', savedCount: original.savedCount, remainingCount: remaining }
-            }, {
-              wx,
-              navigateToBind: createNavigateToBind(wx)
-            })
+            const savedCount = Math.max(original?.savedCount || 0, originalAdd.savedCount || 0)
+            if (kind === 'memory' && savedCount > 0) {
+              return await reconcilePartialOriginalAdd({ outcome: original, savedCount })
+            }
+            return await handleFailureOutcome({ outcome: original, operation: 'save', wxApi: wx, navigateToBind: createNavigateToBind(wx) })
           }
-          return handleFailureOutcome({ outcome: original, operation: 'save', wxApi: wx, navigateToBind: createNavigateToBind(wx) })
+          if (kind === 'memory' && originalAdd.savedCount > 0 && (!original || original.kind !== 'superseded')) {
+            return await reconcilePartialOriginalAdd({ outcome: original, savedCount: originalAdd.savedCount })
+          }
+          restoredAdd = null
         }
         const overlap = await resolveNewPeriodOverlap()
         if (unloaded) return { kind: 'cancelled' }
@@ -603,8 +668,17 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         const payload = config.buildPayload(state)
         const currentDraftValues = normalizedDraftFields(state)
         if (kind === 'memory' && !isEdit && state.count > MEMORY_COUNT_MIN) {
-          const request = saveMultiMemory({ payload, targetCount: state.count })
-          savingAdd = { request, draftValues: currentDraftValues }
+          const addEntry = {
+            request: null,
+            draftValues: currentDraftValues,
+            saved: undefined,
+            savedCount: 0,
+            settled: false,
+            outcome: null
+          }
+          savingAdd = addEntry
+          const request = saveMultiMemory({ payload, targetCount: state.count, addEntry })
+          addEntry.request = request
           return await request
         }
         // 只在新增前留本房间的身份快照。未同步时无法排除同日同内容的历史记录。
@@ -625,11 +699,21 @@ function openRecordEditSession({ kind, route, render, confirm }) {
           mergedContent: config.mergedContent,
           successDelay: 1000
         })
-        if (!isEdit) savingAdd = { request, draftValues: currentDraftValues }
+        if (!isEdit) {
+          savingAdd = {
+            request,
+            draftValues: currentDraftValues,
+            saved: undefined,
+            savedCount: 0,
+            settled: false,
+            outcome: null
+          }
+        }
         const outcome = await request
         // 合并说明弹窗也可能跨过换房，交回共享记录前再核实一次。
         const current = isCurrentRoom()
-        if (savingAdd) savingAdd.saved = current && (outcome.kind === 'success' || outcome.kind === 'merged')
+        const saved = current && (outcome.kind === 'success' || outcome.kind === 'merged')
+        settleSavingAdd(savingAdd, { saved, savedCount: saved ? 1 : 0, outcome })
         if (!current) return outcome
         if (outcome.kind === 'merged') {
           const record = recordPageSync.getSavedRecord(outcome)
@@ -642,8 +726,7 @@ function openRecordEditSession({ kind, route, render, confirm }) {
         if (change) roomRecordsSync.applyRecordChange(change)
         return outcome
       } finally {
-        if (savingAdd && pendingDraftAdds.get(draftKey) === savingAdd) pendingDraftAdds.delete(draftKey)
-        savingAdd = null
+        releaseSavingAdd(savingAdd)
         savePreparing = false
         if (state.saving) publish({ saving: false })
       }

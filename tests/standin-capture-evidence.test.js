@@ -556,6 +556,24 @@ test('standin dataOp stub strips note from list/add/update projections while sil
   assert.equal(updated.result.code, 0)
   assert.equal(updated.result.record.date, '2026-06-19')
   assert.equal(Object.hasOwn(updated.result.record, 'note'), false)
+
+  const seqIds = []
+  for (let i = 0; i < 3; i++) {
+    const res = await global.wx.cloud.callFunction({
+      name: 'dataOp',
+      data: { action: 'add', collection: 'memories', roomCode: stub.FAKE_ROOM_CODE, data: { date: '2026-06-20' } }
+    })
+    seqIds.push(res.result.id)
+  }
+  const sameDayList = await global.wx.cloud.callFunction({
+    name: 'dataOp',
+    data: { action: 'list', collection: 'memories', roomCode: stub.FAKE_ROOM_CODE }
+  })
+  assert.deepEqual(
+    sameDayList.result.data.filter(item => item.date === '2026-06-20').map(item => item._id),
+    seqIds,
+    'same-day memories should preserve ascending creation order matching real dataOp'
+  )
 })
 
 test('standin editRoundTrip saves date-only memory without onNoteInput and deletes via in-app confirmation sheet', async () => {
@@ -607,10 +625,17 @@ test('standin editRoundTrip saves date-only memory without onNoteInput and delet
   assert.ok(calls.some(entry => entry[0] === 'tapSelector' && entry[1] === '.confirmation-panel .btn-danger'))
 })
 
-test('aestheticRuntimeProof surface validators enforce zero textarea/invite/share and structured memory stepper', async () => {
-  const { verifyHomeSurface, verifyMemoryEditorSurface } = await loadModule('tests/tools/aestheticRuntimeProof.mjs')
+test('aestheticRuntimeProof surface validators enforce zero textarea/invite/share and structured editors/bind', async () => {
+  const {
+    verifyHomeSurface,
+    verifyMemoryEditorSurface,
+    verifyPeriodEditorSurface,
+    verifyBindSurface
+  } = await loadModule('tests/tools/aestheticRuntimeProof.mjs')
   assert.equal(typeof verifyHomeSurface, 'function')
   assert.equal(typeof verifyMemoryEditorSurface, 'function')
+  assert.equal(typeof verifyPeriodEditorSurface, 'function')
+  assert.equal(typeof verifyBindSurface, 'function')
 
   verifyHomeSurface({ roomPaired: true, pairMarks: 1, pairedTitles: 1, partnerInvites: 0, shareButtons: 0 }, 'paired')
   verifyHomeSurface({ roomPaired: false, pairMarks: 0, partnerInvites: 0, shareButtons: 0 }, 'waiting')
@@ -635,5 +660,17 @@ test('aestheticRuntimeProof surface validators enforce zero textarea/invite/shar
     { shareButtons: 1 }
   ]) {
     assert.throws(() => verifyMemoryEditorSurface({ ...cleanMemory, ...patch }))
+  }
+
+  const cleanPeriod = { textareas: 0, shareButtons: 0, statusOptions: 3 }
+  verifyPeriodEditorSurface(cleanPeriod)
+  for (const patch of [{ textareas: 1 }, { shareButtons: 1 }, { statusOptions: 1 }]) {
+    assert.throws(() => verifyPeriodEditorSurface({ ...cleanPeriod, ...patch }))
+  }
+
+  const cleanBind = { textareas: 0, shareButtons: 0, tabs: 2 }
+  verifyBindSurface(cleanBind)
+  for (const patch of [{ textareas: 1 }, { shareButtons: 1 }, { tabs: 1 }]) {
+    assert.throws(() => verifyBindSurface({ ...cleanBind, ...patch }))
   }
 })

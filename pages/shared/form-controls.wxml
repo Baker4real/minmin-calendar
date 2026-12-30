@@ -45,7 +45,7 @@
 </template>
 
 <template name="sharedRecordActions">
-  <view class="record-actions {{actionsClass}}{{actionsHidden ? ' record-actions-hidden' : ''}}">
+  <view class="record-actions {{actionsClass}}">
     <view class="btns">
       <view wx:if="{{!saving && !deleting && !submitted}}" class="btn-premium button-primary" bindtap="save" aria-role="button" aria-label="保存" hover-start-time="20" hover-stay-time="70" hover-class="btn-premium-hover">保存</view>
       <view wx:elif="{{saving}}" class="btn-premium loading button-primary" aria-role="button" aria-disabled="true">保存中...</view>

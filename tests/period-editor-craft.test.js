@@ -155,7 +155,7 @@ test('period end date stays mounted in a two-layer grid with inert, screen-reade
     tag.tag === 'template' && tag.attrs.is === 'sharedDateField' &&
     (tag.attrs.data || '').includes("tapHandler: 'openEndDatePicker'"))
   assert.ok(invocation)
-  assert.match(invocation.attrs.data, /saving: saving \|\| status !== 'known-end'/)
+  assert.match(invocation.attrs.data, /saving: saving \|\| deleting \|\| submitted \|\| status !== 'known-end'/)
 
   assert.match(readRaw(WXSS), /@import '\.\.\/\.\.\/shared\/disclosure\.wxss';/)
   const rules = parseWxssRules(readSource(path.join(repoRoot, WXSS), 'utf8'))
@@ -179,7 +179,7 @@ test('period end date stays mounted in a two-layer grid with inert, screen-reade
   }
 })
 
-test('period fixed save bar exits and returns through opacity and full downward translation without display none', () => {
+test('period fixed save bar stays permanently visible without retired note-focus hiding', () => {
   const rules = parseWxssRules(readSource(path.join(repoRoot, WXSS), 'utf8'))
   const transition = selector => rules.find(rule => rule.selectors.includes(selector) && rule.decls.transition !== 'none')?.decls.transition
   const visible = declarations(WXSS, '.record-actions-fixed')
@@ -189,19 +189,15 @@ test('period fixed save bar exits and returns through opacity and full downward 
     transition('.record-actions-fixed'),
     'opacity var(--duration-enter) var(--ease-out), transform var(--duration-enter) var(--ease-out)'
   )
-
-  const hidden = declarations(WXSS, '.record-actions-fixed.record-actions-hidden')
-  assert.equal(hidden.display, undefined, 'the save bar stays mounted throughout focus changes')
-  assert.equal(hidden.opacity, '0')
-  assert.equal(hidden.transform, 'translateY(100%)')
-  assert.equal(hidden['pointer-events'], 'none')
   assert.equal(
-    transition('.record-actions-fixed.record-actions-hidden'),
-    'opacity var(--duration-exit) var(--ease-out), transform var(--duration-exit) var(--ease-out)'
+    rules.some(rule => rule.selectors.includes('.record-actions-fixed.record-actions-hidden')),
+    false,
+    'retired note-focus hiding rule is removed'
   )
-  for (const selector of ['.record-actions-fixed', '.record-actions-fixed.record-actions-hidden']) {
-    assert.ok(rules.some(rule => rule.selectors.includes(selector) && rule.decls.transition === 'none'), `${selector} switches immediately under reduced motion`)
-  }
+  assert.ok(
+    rules.some(rule => rule.selectors.includes('.record-actions-fixed') && rule.decls.transition === 'none'),
+    '.record-actions-fixed switches immediately under reduced motion'
+  )
   assert.match(declarations(WXSS, '.content').padding, /calc\(144rpx \+ var\(--safe-bottom/, 'the fixed-bar content reserve stays unchanged')
   assert.doesNotMatch(declarations(WXSS, '.content').padding, /--keyboard-inset/, 'period editor no longer reserves a keyboard inset')
 })

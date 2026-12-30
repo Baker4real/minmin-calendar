@@ -59,12 +59,27 @@ const USER_FAILURE_COPY = {
   unknown: '这次没有完成，请重试'
 }
 
+// 兼容已部署云函数返回的旧「房间 / 房间码」业务提示，在面向用户展示层统一收敛为中性多端同步用语。
+const NEUTRAL_ROOM_COPY_MAP = {
+  '请填写房间码': '请填写同步码',
+  '房间不存在，请检查房间码': '同步空间不存在，请检查同步码',
+  '这是你自己的房间': '不能重复加入当前设备所在的同步空间',
+  '房间已满': '该同步空间已达到两台设备上限',
+  '你已加入其他房间，请先解除绑定后再创建新房间': '当前设备已连接其他同步空间，请先解除绑定后再新建',
+  '你已加入其他房间，请先解除绑定后再加入新房间': '当前设备已连接其他同步空间，请先解除绑定后再连接',
+  '房间码生成失败，请重试': '同步码生成失败，请重试',
+  '房间恢复失败，请重试': '同步空间恢复失败，请重试'
+}
+
 function presentUserFailure(raw, logger) {
   const text = raw == null ? '' : String(raw).trim()
   const sink = logger && typeof logger.error === 'function' ? logger : console
   if (!text) {
     sink.error(raw || 'room action failed')
     return USER_FAILURE_COPY.unknown
+  }
+  if (Object.prototype.hasOwnProperty.call(NEUTRAL_ROOM_COPY_MAP, text)) {
+    return NEUTRAL_ROOM_COPY_MAP[text]
   }
   const category = classifyUserFailure(text)
   if (!category) return text

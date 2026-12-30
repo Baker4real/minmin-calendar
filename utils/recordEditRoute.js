@@ -87,13 +87,12 @@ function parseSymptoms(value) {
   return decoded.split(',').filter(Boolean)
 }
 
-function decodeOption(value, { fallback = '' } = {}) {
+function decodeOption(value) {
   if (!value) return ''
-  const stringValue = String(value)
   try {
-    return decodeURIComponent(stringValue)
+    return decodeURIComponent(String(value))
   } catch (error) {
-    return fallback === 'raw' ? stringValue : fallback
+    return ''
   }
 }
 

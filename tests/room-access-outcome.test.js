@@ -90,7 +90,23 @@ test('presentUserFailure keeps legacy cloud error classification and neutral syn
     )
     assert.equal(
       roomAccess.presentUserFailure('你已加入其他房间，请先解除绑定后再创建新房间'),
-      '你已加入其他房间，请先解除绑定后再创建新房间'
+      '当前设备已连接其他同步空间，请先解除绑定后再新建'
+    )
+    assert.equal(
+      roomAccess.presentUserFailure('房间不存在，请检查房间码'),
+      '同步空间不存在，请检查同步码'
+    )
+    assert.equal(
+      roomAccess.presentUserFailure('这是你自己的房间'),
+      '不能重复加入当前设备所在的同步空间'
+    )
+    assert.equal(
+      roomAccess.presentUserFailure('房间已满'),
+      '该同步空间已达到两台设备上限'
+    )
+    assert.equal(
+      roomAccess.presentUserFailure('房间码生成失败，请重试'),
+      '同步码生成失败，请重试'
     )
     assert.equal(roomAccess.presentUserFailure('参数错误'), '参数错误')
     assert.equal(roomAccess.presentUserFailure('服务器忙'), '服务器忙')

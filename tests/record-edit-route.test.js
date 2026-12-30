@@ -279,7 +279,7 @@ test('memory edit page routes its shared date field into the custom panel', () =
   assert.doesNotMatch(memoryEditWxml, /<picker mode="date"/)
   const raw = fs.readFileSync(path.join(__dirname, '..', 'pages/memory/edit/edit.wxml'), 'utf8')
   assert.match(raw, /bodyTemplate: 'datePickerSheetBody'/)
-  assert.match(raw, /<template is="sharedDateField" data="\{\{label: '日期', journal: true, value: date, displayValue: dateJournalLabel,[\s\S]*maxDate: maxDate, saving: saving, tapHandler: 'openMemoryDatePicker', focused: datePickerMounted && datePickerName === '日期'\}\}" \/>/)
+  assert.match(raw, /<template is="sharedDateField" data="\{\{label: '日期', journal: true, value: date, displayValue: dateJournalLabel,[\s\S]*maxDate: maxDate, saving: saving \|\| deleting \|\| submitted, tapHandler: 'openMemoryDatePicker', focused: datePickerMounted && datePickerName === '日期'\}\}" \/>/)
 })
 
 test('parseMemoryEditOptions ignores malformed legacy note route parameters', () => {

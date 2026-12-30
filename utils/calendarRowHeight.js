@@ -13,13 +13,13 @@ const STICKY_NAV_CHROME_RPX = 42
 const STICKY_CONTROL_RPX = 88
 const STICKY_CONTROL_FLOOR_PX = 44
 
-// 首屏文档流：吸顶区占位、可缩圆盘（另以 px 计算）、选日摘要、可选的欢迎/邀请与行内重试、周头、网格上下内边距、记录入口。
+// 首屏文档流：吸顶区占位、可缩圆盘（另以 px 计算）、选日摘要、可选的一次性连接提示与行内重试、周头、网格上下内边距、记录入口。
 // 月份固定占位 42rpx + max(88rpx, 44px)（375px 及以上为 130rpx），摘要后的状态行自占 max(88rpx, 44px)，
 // 滚动时一起留在顶栏下；内嵌「今」不占独立行（issue #336）。
 const FIRST_SCREEN_RPX = {
   stickySpacer: STICKY_NAV_CHROME_RPX + 2 * STICKY_CONTROL_RPX,
   daySummary: 88,
-  // 一次性配对欢迎条与等待邀请条共用：上下外边距 8 + 8，caption 26rpx × 1.4 的两行，加内边距 13.2 + 17.2
+  // 一次性连接提示条槽位：上下外边距 8 + 8，caption 26rpx × 1.4 的两行，加内边距 13.2 + 17.2
   partnerWelcome: 119.2,
   // 行内同步重试行：最小高 88 + 下外边距 8，文案一行
   refreshRetry: 96,

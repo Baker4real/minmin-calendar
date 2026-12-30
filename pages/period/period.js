@@ -174,8 +174,7 @@ Page(withPageVisibility({
   periodProjection(state, today) {
     const quickEntry = buildPeriodQuickEntry(state.collections.periods.records, {
       today,
-      periodsSynced: state.collections.periods.synced,
-      roomPaired: state.roomPaired
+      periodsSynced: state.collections.periods.synced
     })
     const periodGroups = periodMonthGroups.buildPeriodGroups(state.collections.periods.records, {
       today,
@@ -224,8 +223,7 @@ Page(withPageVisibility({
     const today = util.formatDate(new Date())
     const quickEntry = buildPeriodQuickEntry(periods, {
       today,
-      periodsSynced: state.collections.periods.synced,
-      roomPaired: state.roomPaired
+      periodsSynced: state.collections.periods.synced
     })
     if (!quickEntry.action || !quickEntry.action.url) return
     wx.navigateTo({ url: quickEntry.action.url })

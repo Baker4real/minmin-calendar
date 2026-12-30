@@ -57,11 +57,16 @@ test('both edit pages import shared form, notice, and fixed-action rules from on
     '.micro-notice', '.micro-notice-text', '.micro-notice-action',
     '.draft-notice', '.draft-discard', '.draft-discard:active', '.start-date-owner-action',
     '.btns', '.record-actions-fixed', '.record-actions-fixed .btns',
-    '.record-actions-fixed.record-actions-hidden', '.btn-premium', '.delete-zone'
+    '.btn-premium', '.delete-zone'
   ]
   for (const selector of selectors) {
     assert.ok(sharedRules.some(rule => rule.selectors.includes(selector)), `shared stylesheet owns ${selector}`)
   }
+  assert.equal(
+    sharedRules.some(rule => rule.selectors.includes('.record-actions-fixed.record-actions-hidden')),
+    false,
+    'shared stylesheet omits retired .record-actions-fixed.record-actions-hidden'
+  )
 
   for (const kind of ['period', 'memory']) {
     const page = readRaw(`pages/${kind}/edit/edit.wxss`)

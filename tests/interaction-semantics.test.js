@@ -50,7 +50,7 @@ function sharedChipInvocation(handler) {
     (tag.attrs.data || '').includes(`tapHandler: '${handler}'`))
   assert.ok(invocation, `expected ${handler} to use sharedChoiceChip`)
   const expression = /^\{\{([\s\S]*)\}\}$/.exec(invocation.attrs.data)
-  const scope = { item: { value: 'sample', label: '选项', hint: '后果' }, status: '', flow: '', selectedSymptoms: {}, saving: false }
+  const scope = { item: { value: 'sample', label: '选项', hint: '后果' }, status: '', flow: '', selectedSymptoms: {}, saving: false, deleting: false, submitted: false }
   return { invocation, data: evaluateWxmlExpression(`{${expression[1]}}`, scope) }
 }
 
@@ -168,21 +168,23 @@ test('memory edit omits textarea, exposes a structured 1-9 count stepper for new
   assert.equal(decrease.attrs['aria-role'], 'button')
   assert.equal(decrease.attrs['aria-label'], '减少次数')
   assert.equal(decrease.attrs['hover-class'], 'memory-count-btn-hover')
-  assert.equal(decrease.attrs['aria-disabled'], '{{count <= 1 || saving}}')
+  assert.equal(decrease.attrs['aria-disabled'], '{{count <= 1 || saving || deleting || submitted}}')
   assert.equal(increase.attrs['aria-role'], 'button')
   assert.equal(increase.attrs['aria-label'], '增加次数')
   assert.equal(increase.attrs['hover-class'], 'memory-count-btn-hover')
-  assert.equal(increase.attrs['aria-disabled'], '{{count >= 9 || saving}}')
+  assert.equal(increase.attrs['aria-disabled'], '{{count >= 9 || saving || deleting || submitted}}')
   assert.equal(countValue.attrs['aria-role'], 'status')
   assert.equal(countValue.attrs['aria-label'], '已选 {{count}} 次')
   assert.match(readPage('pages/memory/edit/edit.wxml'), />只记录日期与次数，不存文字内容</)
 
-  // Verify disabled boundary conditions at count = 1, 5, 9 and saving = true.
+  // Verify disabled boundary conditions at count = 1, 5, 9 and saving/deleting/submitted = true.
   for (const [scope, decDisabled, incDisabled] of [
-    [{ count: 1, saving: false }, true, false],
-    [{ count: 5, saving: false }, false, false],
-    [{ count: 9, saving: false }, false, true],
-    [{ count: 5, saving: true }, true, true]
+    [{ count: 1, saving: false, deleting: false, submitted: false }, true, false],
+    [{ count: 5, saving: false, deleting: false, submitted: false }, false, false],
+    [{ count: 9, saving: false, deleting: false, submitted: false }, false, true],
+    [{ count: 5, saving: true, deleting: false, submitted: false }, true, true],
+    [{ count: 5, saving: false, deleting: true, submitted: false }, true, true],
+    [{ count: 5, saving: false, deleting: false, submitted: true }, true, true]
   ]) {
     assert.equal(renderWxmlAttribute(decrease.attrs['aria-disabled'], scope), String(decDisabled))
     assert.equal(renderWxmlAttribute(decrease.attrs.class, scope).includes('disabled'), decDisabled)
@@ -911,6 +913,40 @@ test('edit pages name the save and delete operations and expose inert variants a
   const symptomChip = sharedChipInvocation('toggleSymptom')
   assert.equal(symptomChip.data.role, 'checkbox')
   assert.equal(symptomChip.data.chipClass, 'symptom-chip')
+})
+
+test('edit pages synchronize date-field and choice-chip disabled state across saving, deleting and submitted', () => {
+  const cases = [
+    { file: 'pages/memory/edit/edit.wxml', template: 'sharedDateField', handler: 'openMemoryDatePicker' },
+    { file: 'pages/period/edit/edit.wxml', template: 'sharedDateField', handler: 'openStartDatePicker' },
+    { file: 'pages/period/edit/edit.wxml', template: 'sharedDateField', handler: 'openEndDatePicker' },
+    { file: 'pages/period/edit/edit.wxml', template: 'sharedChoiceChip', handler: 'selectStatus' },
+    { file: 'pages/period/edit/edit.wxml', template: 'sharedChoiceChip', handler: 'selectFlow' },
+    { file: 'pages/period/edit/edit.wxml', template: 'sharedChoiceChip', handler: 'toggleSymptom' }
+  ]
+  for (const { file, template, handler } of cases) {
+    const raw = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+    const invocation = wxmlOpeningTags(raw).find(tag =>
+      tag.tag === 'template' && tag.attrs.is === template &&
+      (tag.attrs.data || '').includes(`tapHandler: '${handler}'`))
+    assert.ok(invocation, `${file} should bind ${handler} via ${template}`)
+    const expr = /^\{\{([\s\S]*)\}\}$/.exec(invocation.attrs.data)[1]
+    const baseScope = {
+      item: { value: 'x', label: '选项', hint: '说明', degreeDots: [] },
+      status: 'known-end', flow: '', selectedSymptoms: {}, fieldErrors: {},
+      startDate: '2026-09-20', startDateLabel: '9月20日', endDate: '2026-09-20', endDateLabel: '9月20日',
+      date: '2026-09-20', dateLabel: '9月20日', dateJournalLabel: '9月20日 星期日', maxDate: '2026-09-20',
+      datePickerMounted: false, datePickerName: '', saving: false, deleting: false, submitted: false
+    }
+    assert.equal(evaluateWxmlExpression(`{${expr}}`, baseScope).saving, false, `${file} ${handler} idle`)
+    for (const busyKey of ['saving', 'deleting', 'submitted']) {
+      assert.equal(
+        evaluateWxmlExpression(`{${expr}}`, { ...baseScope, [busyKey]: true }).saving,
+        true,
+        `${file} ${handler} must disable when ${busyKey} is true`
+      )
+    }
+  }
 })
 
 test('flow options stay checkboxes and announce single selection with tap-again cancellation', () => {

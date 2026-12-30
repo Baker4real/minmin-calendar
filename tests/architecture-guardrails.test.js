@@ -48,7 +48,7 @@ const DEAD_EXPORT_EXEMPT = {
     FLOW_VALUES: '云端经量允许值枚举，由 tests/room-records.test.js 与前端 cycle.js 对锁一致',
     SYMPTOM_VALUES: '云端症状允许值枚举，由 tests/room-records.test.js 与前端 cycle.js 对锁一致',
     PERIOD_STATUS_VALUES: '云端经期状态枚举，由 tests/room-records.test.js 校验契约一致',
-    normalizeRecord: '云端记录归一化公开 seam（保留用于记录归一化与备注截断契约验证）'
+    normalizeRecord: '云端记录归一化公开 seam（保留用于记录归一化与纯结构化白名单契约验证）'
   },
   'utils/calendarRowHeight.js': {
     CALENDAR_LEDGER: '首页几何账本与 WXSS 槽位对锁常量，由 tests/narrow-screen-geometry.test.js 与 tests/calendar-micro-labels.test.js 校验',
@@ -947,8 +947,18 @@ test('synthetic violations: personal compliance flags WeChat share attributes an
     },
     {
       file: 'pages/bind/bind.wxml',
+      content: '<button open-type=share>Invite</button>',
+      expectedMatch: 'open-type=share'
+    },
+    {
+      file: 'pages/bind/bind.wxml',
       content: '<button open-type="{{canShare ? \'share\' : \'\'}}">Invite</button>',
       expectedMatch: 'open-type="{{canShare ? \'share\' : \'\'}}"'
+    },
+    {
+      file: 'pages/settings/settings.wxml',
+      content: '<button open-type="{{type}}">Dynamic</button>',
+      expectedMatch: 'open-type="{{type}}"'
     },
     {
       file: 'pages/index/index.js',
@@ -961,14 +971,34 @@ test('synthetic violations: personal compliance flags WeChat share attributes an
       expectedMatch: 'onShareTimeline'
     },
     {
+      file: 'pages/index/index.js',
+      content: 'Page({ onAddToFavorites() { return { title: "x" } } })',
+      expectedMatch: 'onAddToFavorites'
+    },
+    {
       file: 'pages/settings/settings.js',
       content: 'Page({ onLoad() { wx.showShareMenu({ withShareTicket: true }) } })',
       expectedMatch: 'wx.showShareMenu'
     },
     {
+      file: 'pages/settings/settings.js',
+      content: 'Page({ onLoad() { wx.updateShareMenu({ withShareTicket: true }) } })',
+      expectedMatch: 'wx.updateShareMenu'
+    },
+    {
+      file: 'pages/settings/settings.js',
+      content: 'Page({ onShare() { wx.showShareImageMenu({ path: "/tmp/a.png" }) } })',
+      expectedMatch: 'wx.showShareImageMenu'
+    },
+    {
       file: 'utils/settingsFlow.js',
       content: 'function run(wxApi) { return wx.shareFileMessage({ filePath: "/tmp/a.json" }) }',
       expectedMatch: 'wx.shareFileMessage'
+    },
+    {
+      file: 'utils/settingsFlow.js',
+      content: 'function run() { return wx.shareVideoMessage({ videoPath: "/tmp/a.mp4" }) }',
+      expectedMatch: 'wx.shareVideoMessage'
     }
   ]
 
@@ -988,19 +1018,22 @@ test('synthetic violations: personal compliance flags WeChat share attributes an
   assert.deepEqual(clean.violations, [])
 })
 
-test('synthetic violations: personal compliance flags retired share module, invite artwork paths and their code/template references', () => {
+test('synthetic violations: personal compliance flags retired share/layout modules, invite artwork paths and their code/template references', () => {
   const retiredPaths = scanPersonalCompliance([
     { file: 'utils/roomShare.js', content: 'module.exports = {}' },
+    { file: 'utils/memoryEditorLayout.js', content: 'module.exports = {}' },
     { file: 'images/invite-card.png', content: null }
   ])
   assert.equal(retiredPaths.ok, false)
   assert.deepEqual(retiredPaths.violations, [
     { file: 'images/invite-card.png', rule: 'no-retired-share-assets', match: 'images/invite-card.png' },
+    { file: 'utils/memoryEditorLayout.js', rule: 'no-retired-share-assets', match: 'utils/memoryEditorLayout.js' },
     { file: 'utils/roomShare.js', rule: 'no-retired-share-assets', match: 'utils/roomShare.js' }
   ])
 
   const retiredRefs = scanPersonalCompliance([
     { file: 'pages/bind/bind.js', content: "const share = require('../../utils/roomShare')" },
+    { file: 'pages/memory/edit/edit.js', content: "const layout = require('../../../utils/memoryEditorLayout')" },
     { file: 'pages/bind/bind.wxml', content: '<image src="/images/invite-card.png" />' },
     { file: 'pages/bind/bind.wxss', content: ".hero { background: url('/images/invite-card.png'); }" }
   ])
@@ -1008,7 +1041,8 @@ test('synthetic violations: personal compliance flags retired share module, invi
   assert.deepEqual(retiredRefs.violations, [
     { file: 'pages/bind/bind.js', rule: 'no-retired-share-assets', match: 'roomShare' },
     { file: 'pages/bind/bind.wxml', rule: 'no-retired-share-assets', match: 'invite-card.png' },
-    { file: 'pages/bind/bind.wxss', rule: 'no-retired-share-assets', match: 'invite-card.png' }
+    { file: 'pages/bind/bind.wxss', rule: 'no-retired-share-assets', match: 'invite-card.png' },
+    { file: 'pages/memory/edit/edit.js', rule: 'no-retired-share-assets', match: 'memoryEditorLayout' }
   ])
 
   const clean = scanPersonalCompliance([
@@ -1017,6 +1051,42 @@ test('synthetic violations: personal compliance flags retired share module, invi
   ])
   assert.equal(clean.ok, true)
   assert.deepEqual(clean.violations, [])
+})
+
+test('synthetic violations: personal compliance ignores comments inside inline <wxs> while flagging real <wxs> violations', () => {
+  const commentedWxs = scanPersonalCompliance([
+    {
+      file: 'pages/index/index.wxml',
+      content: [
+        '<wxs module="safe">',
+        '  // onShareAppMessage wx.updateShareMenu 发给 TA',
+        '  /* 未写正文 memoryEditorLayout */',
+        '  module.exports = { label: "同步空间" }',
+        '</wxs>'
+      ].join('\n')
+    }
+  ])
+  assert.equal(commentedWxs.ok, true)
+  assert.deepEqual(commentedWxs.violations, [])
+
+  const violatingWxs = scanPersonalCompliance([
+    {
+      file: 'pages/index/index.wxml',
+      content: [
+        '<wxs module="bad">',
+        '  // comment ignored',
+        '  var text = "发给 TA"',
+        '  var api = onAddToFavorites',
+        '  module.exports = { text: text, api: api }',
+        '</wxs>'
+      ].join('\n')
+    }
+  ])
+  assert.equal(violatingWxs.ok, false)
+  assert.deepEqual(violatingWxs.violations, [
+    { file: 'pages/index/index.wxml', rule: 'no-retired-social-ugc-copy', match: '发给 TA' },
+    { file: 'pages/index/index.wxml', rule: 'no-wechat-share', match: 'onAddToFavorites' }
+  ])
 })
 
 test('synthetic violations: personal compliance flags every retired social and UGC high-risk phrase across packaged text files', () => {

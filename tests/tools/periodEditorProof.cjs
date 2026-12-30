@@ -34,7 +34,7 @@ function render(data) {
           .replace(/<view wx:for="\{\{degreeDots\}\}"[^>]+><\/view>/, dot => dot.repeat(props.degreeDots?.length || 0))
         return renderWxmlAttribute(body, {
           journal: false, letter: letter.exports, syncStatusMounted: false, refreshing: false, syncStatusText: '', syncStatusPhase: '',
-          showPairMark: false, degreeDots: null, actionsHidden: false, ...props
+          showPairMark: false, degreeDots: null, ...props
         })
       }).join('')
     })

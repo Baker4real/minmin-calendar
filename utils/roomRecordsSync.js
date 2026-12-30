@@ -109,7 +109,7 @@ function createRoomRecordsSync() {
     return getState()
   }
 
-  // 设置查询只能撤销与新确认冲突的旧列表状态，不能代替列表确认作者或开启首页邀请。
+  // 设置查询只能撤销与新确认冲突的旧列表状态，不能代替列表确认多端同步态。
   function beginRoomLookup() {
     const order = ++pairingSequence
     const startGeneration = generation
@@ -120,10 +120,10 @@ function createRoomRecordsSync() {
       if (order < confirmedPairing) return false
       confirmedPairing = order
       if (listedStatus && listedStatus !== status) {
-        const hadAuthors = listedStatus === 'paired'
+        const wasPaired = listedStatus === 'paired'
         listedStatus = ''
         pairingInvalidated = true
-        publish(hadAuthors)
+        publish(wasPaired)
       }
       return true
     }

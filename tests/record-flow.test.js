@@ -449,8 +449,8 @@ test('record edit pages isolate delete loading, constrain period dates, and cont
   assert.match(memoryEditWxml, /wx:else class="btn-premium disabled button-primary"[^>]*>保存</)
   const periodRawWxml = readRawPageFile('pages/period/edit/edit.wxml')
   assert.doesNotMatch(periodEditWxml, /<picker mode="date"/)
-  assert.match(periodRawWxml, /startDate: startDate, maxDate: maxDate, saving: saving \|\| status !== 'known-end', tapHandler: 'openEndDatePicker'/)
-  assert.match(periodRawWxml, /maxDate: maxDate, saving: saving, tapHandler: 'openStartDatePicker'/)
+  assert.match(periodRawWxml, /startDate: startDate, maxDate: maxDate, saving: saving \|\| deleting \|\| submitted \|\| status !== 'known-end', tapHandler: 'openEndDatePicker'/)
+  assert.match(periodRawWxml, /maxDate: maxDate, saving: saving \|\| deleting \|\| submitted, tapHandler: 'openStartDatePicker'/)
   // 结束日期字段常驻并在收起时读屏隐藏；开始日期选择器上限为今天
   assert.match(periodRawWxml, /class="form-item disclosure-grid end-date-disclosure[^"]*" id="field-endDate" aria-hidden="\{\{status !== 'known-end'\}\}"/)
   assert.match(periodEditWxml, /bindtap="\{\{tapHandler\}\}"/)
@@ -506,8 +506,8 @@ test('record edit templates keep fields and delete locked while saving', () => {
     assert.equal(lockedDates.length, dateFields, 'every date field is disabled while saving')
     assert.equal((wxml.match(/<textarea\b/g) || []).length, 0)
   }
-  assert.match(memoryEditWxml, /aria-disabled="\{\{count <= 1 \|\| saving\}\}"/)
-  assert.match(memoryEditWxml, /aria-disabled="\{\{count >= 9 \|\| saving\}\}"/)
+  assert.match(memoryEditWxml, /aria-disabled="\{\{count <= 1 \|\| saving \|\| deleting \|\| submitted\}\}"/)
+  assert.match(memoryEditWxml, /aria-disabled="\{\{count >= 9 \|\| saving \|\| deleting \|\| submitted\}\}"/)
   for (const wxml of [periodEditWxml, memoryEditWxml]) {
     assert.match(wxml, /wx:if="\{\{isEdit && !deleting && !saving && !submitted\}\}"[^>]*bindtap="delete"/)
   }

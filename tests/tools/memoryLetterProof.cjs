@@ -32,7 +32,7 @@ function render(data) {
   const module = { exports: {} }
   new Function('module', wxs)(module)
   const letter = renderWxmlAttribute(content, {
-    actionsHidden: false, count: 1, ...data, ...props('sharedDateField'), ...props('sharedRecordDelete'), ...props('sharedRecordActions'),
+    count: 1, ...data, ...props('sharedDateField'), ...props('sharedRecordDelete'), ...props('sharedRecordActions'),
     letter: module.exports
   })
   return header + '<view class="content"' + letter + '</view>'
