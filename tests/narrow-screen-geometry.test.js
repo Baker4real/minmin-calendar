@@ -992,16 +992,18 @@ test('the clickable partner welcome copy fits two rpx lines and its box matches 
   const lineHeight = Number(appTokens['--line-height-assist'])
 
   // 文案恰好两行：CJK 与全角标点 1em；拉丁字母 0.5–0.7em、空格 0.25–0.5em、♥ 0.5–1em 取上下界。
-  // 超长时缩短说明文字，caption 字号不变。
+  // 必须按实际左/右内边距（含左侧 104rpx 图标槽）扣减，并预留 2em 跨平台字体与禁则折行余量，防止 Linux CI 折成三行。
   const contentPadRpx = horizontalPaddingRpx(findDecls(rules, '.content'))[0]
-  const copyWidth = 750 - 2 * contentPadRpx - 2 * narrowLengthRpx(padding[1]) - 2 * borderRpx
+  const padLeftRpx = bar['padding-left'] ? narrowLengthRpx(bar['padding-left']) : narrowLengthRpx(padding[1])
+  const padRightRpx = bar['padding-right'] ? narrowLengthRpx(bar['padding-right']) : narrowLengthRpx(padding[1])
+  const copyWidth = 750 - 2 * contentPadRpx - padLeftRpx - padRightRpx - 2 * borderRpx
   const lineEm = copyWidth / fontRpx
   let minEm = 0
   let maxEm = 0
   for (const ch of welcome[1]) {
     if (/[　-鿿＀-￯]/.test(ch)) { minEm += 1; maxEm += 1 } else if (ch === ' ') { minEm += 0.25; maxEm += 0.5 } else if (/[A-Za-z]/.test(ch)) { minEm += 0.5; maxEm += 0.7 } else { minEm += 0.5; maxEm += 1 }
   }
-  assert.ok(minEm > lineEm && maxEm <= 2 * lineEm, `welcome copy ${minEm}–${maxEm}em must wrap to exactly two ${lineEm.toFixed(2)}em lines`)
+  assert.ok(minEm > lineEm && maxEm <= 2 * lineEm - 2, `welcome copy ${minEm}–${maxEm}em must wrap to two ${lineEm.toFixed(2)}em lines with cross-platform slack`)
 
   const boxRpx = narrowLengthRpx(padding[0]) + 2 * fontRpx * lineHeight + narrowLengthRpx(padding[2]) + 2 * borderRpx
   assert.ok(Math.abs(boxRpx - 103.2) < 1e-9, `welcome box ${boxRpx}rpx includes its borders`)

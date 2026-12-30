@@ -76,7 +76,7 @@ test('partner welcome uses neutral connected copy and the whole row opens the le
   const wxml = readIndexWxml()
   const welcome = /<view wx:if="\{\{partnerWelcome\}\}" class="partner-welcome"[^>]*bindtap="openLegendSheet"[^>]*aria-role="button"[^>]*aria-label="已连上另一端。点按打开日历图例"[^>]*>([^<]+)<\/view>/.exec(wxml)
   assert.ok(welcome, 'expected the whole welcome row to open the legend')
-  assert.equal(welcome[1], '已连上另一端。色带是经期，♥ 是欢乐时光打点，「预」是可能开始的日子。左上角也能看图例。')
+  assert.equal(welcome[1], '已连上另一端。色带是经期，♥ 是欢乐时光，「预」是可能开始的日子。左上角看图例。')
   assert.match(welcome[0], /hover-class="partner-welcome-hover"/)
 })
 
